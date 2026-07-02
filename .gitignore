@@ -1,0 +1,12 @@
+node_modules/
+out/
+release/
+dist/
+*.log
+.DS_Store
+.env
+.env.local
+*.db
+*.db-shm
+*.db-wal
+media/

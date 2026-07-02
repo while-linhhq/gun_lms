@@ -1,0 +1,66 @@
+name: Build Windows Installer
+
+# Build the .exe on a real Windows runner so better-sqlite3's native
+# module is compiled for the Windows ABI (cross-building from Linux
+# produces an ELF .node that crashes on Windows).
+
+on:
+  # Manual trigger from the Actions tab.
+  workflow_dispatch:
+  # Auto-build + publish a release when a version tag is pushed.
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Rebuild native modules for Electron (Windows ABI)
+        run: pnpm exec electron-builder install-app-deps
+
+      - name: Typecheck
+        run: pnpm run typecheck
+
+      - name: Build app bundle
+        run: pnpm run build
+
+      - name: Package Windows installer (NSIS)
+        run: pnpm exec electron-builder --win --x64
+        env:
+          # Skip code-signing; produces an unsigned installer.
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GunLMS-Windows-Installer
+          path: release/*.exe
+          if-no-files-found: error
+
+      # When triggered by a version tag, attach the installer to a GitHub Release.
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/*.exe
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
