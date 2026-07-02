@@ -3,6 +3,10 @@ out/
 release/
 dist/
 *.tsbuildinfo
+
+# Stray tool installers / large binaries
+awscliv2.zip
+*.zip
 *.log
 .DS_Store
 .env
