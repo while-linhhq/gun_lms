@@ -7,8 +7,9 @@ import { ipc } from '@/lib/ipc';
 import { useCreate, useRemove } from '@/lib/hooks';
 import type { AthleteDetailed, AthleteRow } from '@/lib/types';
 import {
-  Card, PageHeader, Button, Input, Select, Label, Textarea, Modal, Badge, Spinner, EmptyState, Avatar, cn,
+  Card, PageHeader, Button, Input, Select, Label, Textarea, Modal, Badge, Spinner, EmptyState, Avatar, AvatarUpload, cn,
 } from '@/components/ui';
+import { fileToAvatarDataUrl } from '@/lib/image';
 
 function ageFrom(dob: string | null): number | null {
   if (!dob) return null;
@@ -31,9 +32,20 @@ export function AthletesPage() {
   const [q, setQ] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const emptyForm = {
-    full_name: '', gender: 'male', dob: '', join_date: '', phone: '', status: 'active', notes: '',
+    full_name: '', gender: 'male', dob: '', join_date: '', phone: '', status: 'active', notes: '', avatar_path: '' as string,
   };
   const [form, setForm] = useState(emptyForm);
+  const [avatarErr, setAvatarErr] = useState<string | null>(null);
+
+  const pickAvatar = async (file: File) => {
+    setAvatarErr(null);
+    try {
+      const dataUrl = await fileToAvatarDataUrl(file);
+      setForm((prev) => ({ ...prev, avatar_path: dataUrl }));
+    } catch (err) {
+      setAvatarErr(err instanceof Error ? err.message : 'Lỗi xử lý ảnh.');
+    }
+  };
 
   const submit = async () => {
     if (!form.full_name.trim()) return;
@@ -45,9 +57,11 @@ export function AthletesPage() {
       phone: form.phone || null,
       status: form.status,
       notes: form.notes || null,
+      avatar_path: form.avatar_path || null,
     });
     await qc.invalidateQueries({ queryKey: ['athletes'] });
     setForm(emptyForm);
+    setAvatarErr(null);
     setOpen(false);
   };
 
@@ -208,6 +222,15 @@ export function AthletesPage() {
 
       <Modal open={open} onClose={() => setOpen(false)} title="Thêm vận động viên">
         <div className="space-y-3">
+          <div className="flex justify-center pb-1">
+            <AvatarUpload
+              name={form.full_name || 'VĐV'}
+              value={form.avatar_path || null}
+              onFile={pickAvatar}
+              onClear={() => setForm({ ...form, avatar_path: '' })}
+              error={avatarErr}
+            />
+          </div>
           <div>
             <Label>Họ và tên <span className="text-[var(--ring-red)]">*</span></Label>
             <Input

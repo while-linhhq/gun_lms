@@ -69,6 +69,60 @@ export function Avatar({
   );
 }
 
+/**
+ * Avatar picker: shows a portrait preview (image or initials) with buttons to
+ * choose / replace / remove the photo. `value` is a data URL (or null); the
+ * parent stores it in the athlete's `avatar_path`. `onPick` receives the
+ * chosen File — the caller is responsible for converting it to a data URL.
+ */
+export function AvatarUpload({
+  name,
+  value,
+  onFile,
+  onClear,
+  size = 96,
+  error,
+}: {
+  name: string;
+  value?: string | null;
+  onFile: (file: File) => void;
+  onClear: () => void;
+  size?: number;
+  error?: string | null;
+}) {
+  const inputRef = React.useRef<HTMLInputElement>(null);
+  return (
+    <div className="flex items-center gap-4">
+      <Avatar name={name} src={value} size={size} />
+      <div className="flex flex-col gap-2">
+        <input
+          ref={inputRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) onFile(file);
+            e.target.value = '';
+          }}
+        />
+        <div className="flex gap-2">
+          <Button type="button" onClick={() => inputRef.current?.click()}>
+            {value ? 'Đổi ảnh' : 'Chọn ảnh'}
+          </Button>
+          {value && (
+            <Button type="button" variant="ghost" onClick={onClear}>
+              Xóa ảnh
+            </Button>
+          )}
+        </div>
+        <p className="text-xs text-[var(--text-faint)]">Ảnh chân dung 3:4, tối đa 8MB.</p>
+        {error && <p className="text-xs text-[var(--ring-red)]">{error}</p>}
+      </div>
+    </div>
+  );
+}
+
 export function Card({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
     <div

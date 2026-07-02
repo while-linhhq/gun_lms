@@ -17,8 +17,9 @@ import type {
 } from '@/lib/types';
 import {
   Card, HeroCard, PageHeader, Button, Input, Textarea, Select, Label, Modal,
-  Badge, Spinner, Avatar, SectionLabel, cn,
+  Badge, Spinner, Avatar, AvatarUpload, SectionLabel, cn,
 } from '@/components/ui';
+import { fileToAvatarDataUrl } from '@/lib/image';
 
 type Tab = 'overview' | 'performance' | 'psychology' | 'health';
 
@@ -258,7 +259,19 @@ function EditModal({
     join_date: athlete.join_date ?? '',
     status: athlete.status ?? 'active',
     notes: athlete.notes ?? '',
+    avatar_path: athlete.avatar_path ?? '',
   });
+  const [avatarErr, setAvatarErr] = useState<string | null>(null);
+
+  const pickAvatar = async (file: File) => {
+    setAvatarErr(null);
+    try {
+      const dataUrl = await fileToAvatarDataUrl(file);
+      setF((prev) => ({ ...prev, avatar_path: dataUrl }));
+    } catch (err) {
+      setAvatarErr(err instanceof Error ? err.message : 'Lỗi xử lý ảnh.');
+    }
+  };
 
   const submit = async () => {
     if (!f.full_name.trim()) return;
@@ -272,6 +285,7 @@ function EditModal({
         join_date: f.join_date || null,
         status: f.status,
         notes: f.notes || null,
+        avatar_path: f.avatar_path || null,
       },
     });
     onClose();
@@ -280,6 +294,15 @@ function EditModal({
   return (
     <Modal open={open} onClose={onClose} title="Sửa hồ sơ vận động viên">
       <div className="space-y-3">
+        <div className="flex justify-center pb-1">
+          <AvatarUpload
+            name={f.full_name || 'VĐV'}
+            value={f.avatar_path || null}
+            onFile={pickAvatar}
+            onClear={() => setF({ ...f, avatar_path: '' })}
+            error={avatarErr}
+          />
+        </div>
         <div>
           <Label>Họ và tên</Label>
           <Input value={f.full_name} onChange={(e) => setF({ ...f, full_name: e.target.value })} />
