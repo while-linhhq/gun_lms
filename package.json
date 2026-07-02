@@ -6,7 +6,7 @@
   "main": "./out/main/index.js",
   "type": "module",
   "scripts": {
-    "dev": "electron-vite dev",
+    "dev": "cross-env ELECTRON_DISABLE_SANDBOX=1 electron-vite dev",
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "dev:web": "vite --config vite.config.web.ts",
@@ -37,6 +37,7 @@
     "@types/react-dom": "^18.3.5",
     "@types/sql.js": "^1.4.11",
     "@vitejs/plugin-react": "^4.3.4",
+    "cross-env": "^10.1.0",
     "drizzle-kit": "^0.30.1",
     "electron": "^33.3.1",
     "electron-builder": "^25.1.8",
