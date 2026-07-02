@@ -7,7 +7,7 @@ import { ipc } from '@/lib/ipc';
 import { useCreate, useRemove } from '@/lib/hooks';
 import type { AthleteDetailed, AthleteRow } from '@/lib/types';
 import {
-  Card, PageHeader, Button, Input, Select, Label, Modal, Badge, Spinner, EmptyState, Avatar, cn,
+  Card, PageHeader, Button, Input, Select, Label, Textarea, Modal, Badge, Spinner, EmptyState, Avatar, cn,
 } from '@/components/ui';
 
 function ageFrom(dob: string | null): number | null {
@@ -30,15 +30,24 @@ export function AthletesPage() {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
-  const [form, setForm] = useState({
-    full_name: '', gender: 'male', dob: '', join_date: '', phone: '', notes: '',
-  });
+  const emptyForm = {
+    full_name: '', gender: 'male', dob: '', join_date: '', phone: '', status: 'active', notes: '',
+  };
+  const [form, setForm] = useState(emptyForm);
 
   const submit = async () => {
     if (!form.full_name.trim()) return;
-    await create.mutateAsync({ ...form, status: 'active' });
+    await create.mutateAsync({
+      full_name: form.full_name.trim(),
+      gender: form.gender,
+      dob: form.dob || null,
+      join_date: form.join_date || null,
+      phone: form.phone || null,
+      status: form.status,
+      notes: form.notes || null,
+    });
     await qc.invalidateQueries({ queryKey: ['athletes'] });
-    setForm({ full_name: '', gender: 'male', dob: '', join_date: '', phone: '', notes: '' });
+    setForm(emptyForm);
     setOpen(false);
   };
 
@@ -200,7 +209,7 @@ export function AthletesPage() {
       <Modal open={open} onClose={() => setOpen(false)} title="Thêm vận động viên">
         <div className="space-y-3">
           <div>
-            <Label>Họ và tên</Label>
+            <Label>Họ và tên <span className="text-[var(--ring-red)]">*</span></Label>
             <Input
               value={form.full_name}
               onChange={(e) => setForm({ ...form, full_name: e.target.value })}
@@ -227,12 +236,24 @@ export function AthletesPage() {
             </div>
             <div>
               <Label>Số điện thoại</Label>
-              <Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+              <Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="0912 345 678" />
             </div>
           </div>
           <div>
+            <Label>Trạng thái</Label>
+            <Select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+              <option value="active">Đang tập</option>
+              <option value="inactive">Nghỉ</option>
+            </Select>
+          </div>
+          <div>
             <Label>Ghi chú</Label>
-            <Input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Ghi chú về VĐV" />
+            <Textarea
+              rows={3}
+              value={form.notes}
+              onChange={(e) => setForm({ ...form, notes: e.target.value })}
+              placeholder="Nội dung sở trường, đặc điểm, ghi chú về VĐV..."
+            />
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <Button onClick={() => setOpen(false)}>Hủy</Button>
