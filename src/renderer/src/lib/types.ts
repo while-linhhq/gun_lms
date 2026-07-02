@@ -181,3 +181,24 @@ export interface DashboardStats {
   topDeclined: TrendRow[];
   lowStock: ResourceRow[];
 }
+
+export interface AttendanceWeek {
+  week: string;
+  present: number;
+  absent: number;
+  late: number;
+}
+
+export interface AmmoMonth {
+  month: string;
+  live_ammo: number;
+  dry_fire: number;
+}
+
+export interface ScoreDiscipline {
+  discipline_name: string;
+  max_score: number | null;
+  avg_score: number;
+  athlete_count: number;
+}
+

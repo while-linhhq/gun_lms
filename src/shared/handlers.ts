@@ -234,6 +234,56 @@ export function createHandlers(db: DbLike): HandlerMap {
     return { id };
   };
 
+  // ---- Analytics: chart data ----
+
+  // Attendance by week — last 8 weeks
+  h['analytics:attendanceByWeek'] = () => {
+    const rows = db.prepare(`
+      SELECT
+        strftime('%Y-W%W', s.session_date) AS week,
+        SUM(CASE WHEN sr.attendance_status = 'present' THEN 1 ELSE 0 END) AS present,
+        SUM(CASE WHEN sr.attendance_status = 'absent'  THEN 1 ELSE 0 END) AS absent,
+        SUM(CASE WHEN sr.attendance_status = 'late'    THEN 1 ELSE 0 END) AS late
+      FROM session_records sr
+      JOIN sessions s ON s.id = sr.session_id
+      WHERE s.session_date >= date('now', '-56 days')
+      GROUP BY week ORDER BY week ASC
+    `).all() as { week: string; present: number; absent: number; late: number }[];
+    return rows;
+  };
+
+  // Ammo consumption by month — last 6 months
+  h['analytics:ammoByMonth'] = () => {
+    const rows = db.prepare(`
+      SELECT
+        strftime('%Y-%m', s.session_date) AS month,
+        COALESCE(SUM(sr.live_ammo), 0) AS live_ammo,
+        COALESCE(SUM(sr.dry_fire),  0) AS dry_fire
+      FROM session_records sr
+      JOIN sessions s ON s.id = sr.session_id
+      WHERE s.session_date >= date('now', '-180 days')
+      GROUP BY month ORDER BY month ASC
+    `).all() as { month: string; live_ammo: number; dry_fire: number }[];
+    return rows;
+  };
+
+  // Avg score per discipline — active disciplines only
+  h['analytics:scoreByDiscipline'] = () => {
+    const rows = db.prepare(`
+      SELECT
+        d.name  AS discipline_name,
+        d.max_score,
+        ROUND(AVG(sr.performance_score), 1) AS avg_score,
+        COUNT(DISTINCT sr.athlete_id)       AS athlete_count
+      FROM session_records sr
+      JOIN sessions s    ON s.id = sr.session_id
+      JOIN disciplines d ON d.id = s.discipline_id
+      WHERE sr.performance_score IS NOT NULL AND d.is_active = 1
+      GROUP BY d.id ORDER BY avg_score DESC
+    `).all() as { discipline_name: string; max_score: number | null; avg_score: number; athlete_count: number }[];
+    return rows;
+  };
+
   // ---- Analytics ----
   h['analytics:progress'] = (athleteId: number, disciplineId: number) => {
     return db.prepare(`
