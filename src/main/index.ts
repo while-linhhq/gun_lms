@@ -3,6 +3,10 @@ import path from 'node:path';
 import { getDb, rawDb } from './db';
 import { registerIpc, seedDemo } from './ipc';
 
+// App icon (packaged builds embed it via electron-builder; this covers the
+// dev window and the Linux AppImage taskbar entry).
+const ICON_PATH = path.join(__dirname, '../../build/icon.png');
+
 function createWindow(): void {
   const mainWindow = new BrowserWindow({
     width: 1400,
@@ -12,6 +16,7 @@ function createWindow(): void {
     show: false,
     autoHideMenuBar: true,
     title: 'Gun LMS',
+    icon: ICON_PATH,
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
       sandbox: false,
@@ -30,6 +35,8 @@ function createWindow(): void {
   // electron-vite injects ELECTRON_RENDERER_URL in dev.
   if (process.env['ELECTRON_RENDERER_URL']) {
     mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL']);
+    // Open DevTools automatically in dev for a browser-like inspect workflow.
+    mainWindow.webContents.openDevTools();
   } else {
     mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
   }

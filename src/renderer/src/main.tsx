@@ -11,12 +11,29 @@ const queryClient = new QueryClient({
   },
 });
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <HashRouter>
-        <App />
-      </HashRouter>
-    </QueryClientProvider>
-  </React.StrictMode>,
-);
+function mount() {
+  ReactDOM.createRoot(document.getElementById('root')!).render(
+    <React.StrictMode>
+      <QueryClientProvider client={queryClient}>
+        <HashRouter>
+          <App />
+        </HashRouter>
+      </QueryClientProvider>
+    </React.StrictMode>,
+  );
+}
+
+// Outside Electron (plain browser dev server) there is no preload bridge, so
+// window.api is absent. Install the sql.js browser harness before mounting so
+// the UI can run against a real in-browser SQLite DB.
+if (typeof window !== 'undefined' && !window.api) {
+  import('./browser-mock')
+    .then((m) => m.installBrowserMock())
+    .then(mount)
+    .catch((err) => {
+      console.error('[browser-mock] failed to init', err);
+      mount();
+    });
+} else {
+  mount();
+}
