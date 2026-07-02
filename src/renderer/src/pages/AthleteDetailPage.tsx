@@ -68,7 +68,7 @@ export function AthleteDetailPage() {
       {/* Profile header */}
       <HeroCard className="mb-5 p-5">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-          <Avatar name={athlete.full_name} src={athlete.avatar_path} size={72} />
+          <Avatar name={athlete.full_name} src={athlete.avatar_path} size={108} />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl font-bold text-[var(--text)]">{athlete.full_name}</h1>

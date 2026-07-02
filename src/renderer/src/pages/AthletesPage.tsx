@@ -138,7 +138,7 @@ export function AthletesPage() {
                   >
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-3">
-                        <Avatar name={a.full_name} src={a.avatar_path} size={40} />
+                        <Avatar name={a.full_name} src={a.avatar_path} size={60} />
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 font-semibold text-[var(--text)]">
                             {a.full_name}

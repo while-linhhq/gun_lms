@@ -29,7 +29,11 @@ function hashIndex(str: string, mod: number): number {
   return h % mod;
 }
 
-/** Circular avatar: shows the image at src, else coloured initials from the name. */
+/**
+ * Portrait avatar (3:4 aspect, ID-photo style): shows the image at src,
+ * else coloured initials from the name. `size` is the width in px; height
+ * is derived as width * 4/3.
+ */
 export function Avatar({
   name,
   src,
@@ -39,23 +43,25 @@ export function Avatar({
   src?: string | null;
   size?: number;
 }) {
+  const width = size;
+  const height = Math.round((size * 4) / 3);
   const bg = AVATAR_COLORS[hashIndex(name, AVATAR_COLORS.length)];
   if (src) {
     return (
       <img
         src={src}
         alt={name}
-        width={size}
-        height={size}
-        className="shrink-0 rounded-full object-cover ring-2 ring-white shadow-[var(--shadow-sm)]"
-        style={{ width: size, height: size }}
+        width={width}
+        height={height}
+        className="shrink-0 rounded-lg object-cover ring-2 ring-white shadow-[var(--shadow-sm)]"
+        style={{ width, height }}
       />
     );
   }
   return (
     <div
-      className="flex shrink-0 items-center justify-center rounded-full font-semibold text-white ring-2 ring-white shadow-[var(--shadow-sm)]"
-      style={{ width: size, height: size, background: bg, fontSize: size * 0.38 }}
+      className="flex shrink-0 items-center justify-center rounded-lg font-semibold text-white ring-2 ring-white shadow-[var(--shadow-sm)]"
+      style={{ width, height, background: bg, fontSize: width * 0.42 }}
       aria-label={name}
     >
       {initials(name)}
