@@ -27,14 +27,23 @@ export function seedDemo(db: DbLike): void {
       discIds.push(insDisc.run(classId, d[0], d[1], d[2], d[3], d[4], d[5]).lastInsertRowid as number);
     }
 
-    const names = ['Nguyễn Văn An', 'Trần Thị Bình', 'Lê Hoàng Cường', 'Phạm Thu Dung', 'Vũ Minh Đức', 'Hoàng Thị En'];
+    const athleteSeed = [
+      { name: 'Nguyễn Văn An', dob: '2004-03-12', phone: '0912 345 001', join: '2022-01-15', notes: 'VĐV trọng điểm nội dung 10m hơi. Tâm lý thi đấu ổn định.' },
+      { name: 'Trần Thị Bình', dob: '2005-07-28', phone: '0912 345 002', join: '2022-06-01', notes: 'Kỹ thuật ngắm tốt, cần cải thiện kiểm soát hơi thở.' },
+      { name: 'Lê Hoàng Cường', dob: '2003-11-05', phone: '0912 345 003', join: '2021-09-10', notes: 'Đội trưởng. Kinh nghiệm thi đấu giải quốc gia.' },
+      { name: 'Phạm Thu Dung', dob: '2006-02-19', phone: '0912 345 004', join: '2023-03-20', notes: 'VĐV trẻ triển vọng, tiến bộ nhanh 6 tháng gần đây.' },
+      { name: 'Vũ Minh Đức', dob: '2004-09-30', phone: '0912 345 005', join: '2022-02-28', notes: 'Ổn định, phù hợp nội dung bắn chậm 50m.' },
+      { name: 'Hoàng Thị En', dob: '2005-05-14', phone: '0912 345 006', join: '2022-08-15', notes: 'Thành tích cao nhất đội nội dung 10m hơi.' },
+    ];
     const athleteIds: number[] = [];
     const insAth = db.prepare(`
-      INSERT INTO athletes (class_id, full_name, gender, join_date, status)
-      VALUES (?, ?, ?, ?, 'active')
+      INSERT INTO athletes (class_id, full_name, gender, dob, phone, join_date, status, notes)
+      VALUES (?, ?, ?, ?, ?, ?, 'active', ?)
     `);
-    names.forEach((n, i) => {
-      athleteIds.push(insAth.run(classId, n, i % 2 === 0 ? 'male' : 'female', '2025-01-15').lastInsertRowid as number);
+    athleteSeed.forEach((a, i) => {
+      athleteIds.push(
+        insAth.run(classId, a.name, i % 2 === 0 ? 'male' : 'female', a.dob, a.phone, a.join, a.notes).lastInsertRowid as number,
+      );
     });
 
     // Technical errors taxonomy.

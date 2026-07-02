@@ -5,6 +5,64 @@ export function cn(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(' ');
 }
 
+// Deterministic avatar palette (Olympic ring colours) keyed off the name.
+const AVATAR_COLORS = [
+  '#0081c8', // ring blue
+  '#009f3d', // ring green
+  '#d9971a', // gold deep
+  '#ee334e', // ring red
+  '#5b3a8f', // violet
+  '#0b7285', // teal
+];
+
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  // Vietnamese names: family name first, given name last — use last two words.
+  return (parts[parts.length - 2][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+function hashIndex(str: string, mod: number): number {
+  let h = 0;
+  for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0;
+  return h % mod;
+}
+
+/** Circular avatar: shows the image at src, else coloured initials from the name. */
+export function Avatar({
+  name,
+  src,
+  size = 40,
+}: {
+  name: string;
+  src?: string | null;
+  size?: number;
+}) {
+  const bg = AVATAR_COLORS[hashIndex(name, AVATAR_COLORS.length)];
+  if (src) {
+    return (
+      <img
+        src={src}
+        alt={name}
+        width={size}
+        height={size}
+        className="shrink-0 rounded-full object-cover ring-2 ring-white shadow-[var(--shadow-sm)]"
+        style={{ width: size, height: size }}
+      />
+    );
+  }
+  return (
+    <div
+      className="flex shrink-0 items-center justify-center rounded-full font-semibold text-white ring-2 ring-white shadow-[var(--shadow-sm)]"
+      style={{ width: size, height: size, background: bg, fontSize: size * 0.38 }}
+      aria-label={name}
+    >
+      {initials(name)}
+    </div>
+  );
+}
+
 export function Card({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
     <div

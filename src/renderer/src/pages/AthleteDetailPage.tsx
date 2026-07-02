@@ -1,33 +1,56 @@
-// Athlete detail: 3-dimension profile (performance / psychology / health).
+// Athlete detail: profile header + overview + 3-dimension tabs (performance / psychology / health).
 import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Plus } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import {
+  ArrowLeft, Plus, Pencil, Phone, Cake, CalendarDays, Target,
+  TrendingUp, TrendingDown, Crosshair, Activity, Award,
+} from 'lucide-react';
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
 } from 'recharts';
-import { useGet, useList, useCreate } from '@/lib/hooks';
+import { useList, useCreate, useUpdate } from '@/lib/hooks';
 import { ipc } from '@/lib/ipc';
-import { useQuery } from '@tanstack/react-query';
 import type {
   AthleteRow, DisciplineRow, PsychologyRow, HealthRow, ProgressPoint,
+  AthleteProfile,
 } from '@/lib/types';
 import {
-  Card, PageHeader, Button, Input, Textarea, Select, Label, Modal, Badge, Spinner, cn,
+  Card, HeroCard, PageHeader, Button, Input, Textarea, Select, Label, Modal,
+  Badge, Spinner, Avatar, SectionLabel, cn,
 } from '@/components/ui';
 
-type Tab = 'performance' | 'psychology' | 'health';
+type Tab = 'overview' | 'performance' | 'psychology' | 'health';
+
+function ageFromDob(dob?: string | null): number | null {
+  if (!dob) return null;
+  const d = new Date(dob);
+  if (Number.isNaN(d.getTime())) return null;
+  const diff = Date.now() - d.getTime();
+  return Math.floor(diff / (365.25 * 24 * 3600 * 1000));
+}
 
 export function AthleteDetailPage() {
   const { id } = useParams();
   const athleteId = Number(id);
   const nav = useNavigate();
-  const { data: athlete, isLoading } = useGet<AthleteRow>('athletes', athleteId);
-  const [tab, setTab] = useState<Tab>('performance');
+  const [tab, setTab] = useState<Tab>('overview');
+  const [editOpen, setEditOpen] = useState(false);
+
+  const { data: profile, isLoading } = useQuery({
+    queryKey: ['athletes', 'profile', athleteId],
+    queryFn: () => ipc<AthleteProfile | null>('athletes:profile', athleteId),
+    enabled: Number.isFinite(athleteId),
+  });
 
   if (isLoading) return <Spinner />;
-  if (!athlete) return <p>Không tìm thấy VĐV.</p>;
+  if (!profile) return <p className="text-[var(--text-muted)]">Không tìm thấy VĐV.</p>;
+
+  const { athlete, stats } = profile;
+  const age = ageFromDob(athlete.dob);
 
   const tabs: { key: Tab; label: string }[] = [
+    { key: 'overview', label: 'Tổng quan' },
     { key: 'performance', label: 'Thành tích' },
     { key: 'psychology', label: 'Tâm lý' },
     { key: 'health', label: 'Y sinh / Sức khỏe' },
@@ -41,11 +64,59 @@ export function AthleteDetailPage() {
       >
         <ArrowLeft size={15} /> Danh sách VĐV
       </button>
-      <PageHeader
-        title={athlete.full_name}
-        subtitle={`${athlete.gender === 'female' ? 'Nữ' : 'Nam'} • Vào đội ${athlete.join_date || '—'}`}
-      />
 
+      {/* Profile header */}
+      <HeroCard className="mb-5 p-5">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+          <Avatar name={athlete.full_name} src={athlete.avatar_path} size={72} />
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl font-bold text-[var(--text)]">{athlete.full_name}</h1>
+              <Badge color={athlete.status === 'active' ? 'green' : 'gray'}>
+                {athlete.status === 'active' ? 'Đang tập' : 'Nghỉ'}
+              </Badge>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-[var(--text-muted)]">
+              <span className="inline-flex items-center gap-1.5">
+                <Target size={14} className="text-[var(--accent)]" />
+                {athlete.gender === 'female' ? 'Nữ' : 'Nam'}
+              </span>
+              {age != null && (
+                <span className="inline-flex items-center gap-1.5">
+                  <Cake size={14} className="text-[var(--accent)]" />
+                  {age} tuổi ({athlete.dob})
+                </span>
+              )}
+              {athlete.phone && (
+                <span className="inline-flex items-center gap-1.5">
+                  <Phone size={14} className="text-[var(--accent)]" />
+                  {athlete.phone}
+                </span>
+              )}
+              <span className="inline-flex items-center gap-1.5">
+                <CalendarDays size={14} className="text-[var(--accent)]" />
+                Vào đội {athlete.join_date || '—'}
+              </span>
+              {athlete.class_name && (
+                <span className="inline-flex items-center gap-1.5">
+                  <Award size={14} className="text-[var(--accent)]" />
+                  {athlete.class_name}
+                </span>
+              )}
+            </div>
+          </div>
+          <Button variant="gold" onClick={() => setEditOpen(true)}>
+            <Pencil size={15} /> Sửa hồ sơ
+          </Button>
+        </div>
+        {athlete.notes && (
+          <p className="mt-4 rounded-lg bg-[var(--bg-subtle)] px-4 py-2.5 text-sm text-[var(--text-muted)]">
+            {athlete.notes}
+          </p>
+        )}
+      </HeroCard>
+
+      {/* Tabs */}
       <div className="mb-5 flex gap-1 border-b border-[var(--border)]">
         {tabs.map((t) => (
           <button
@@ -63,13 +134,200 @@ export function AthleteDetailPage() {
         ))}
       </div>
 
+      {tab === 'overview' && <OverviewTab profile={profile} />}
       {tab === 'performance' && <PerformanceTab athleteId={athleteId} />}
       {tab === 'psychology' && <PsychologyTab athleteId={athleteId} />}
       {tab === 'health' && <HealthTab athleteId={athleteId} />}
+
+      <EditModal open={editOpen} onClose={() => setEditOpen(false)} athlete={athlete} />
     </div>
   );
 }
 
+// ---- Overview: stat cards + per-discipline breakdown + latest psych/health ----
+function OverviewTab({ profile }: { profile: AthleteProfile }) {
+  const { stats, byDiscipline, latestPsych, latestHealth } = profile;
+
+  const cards = [
+    { label: 'Buổi tập', value: stats.session_count, icon: CalendarDays, ring: 'var(--ring-blue)' },
+    { label: 'Chuyên cần', value: `${stats.attendance_rate}%`, icon: Activity, ring: 'var(--ring-green)' },
+    { label: 'Điểm TB', value: stats.avg_score ?? '—', icon: Crosshair, ring: 'var(--gold-deep)' },
+    { label: 'Điểm cao nhất', value: stats.best_score ?? '—', icon: Award, ring: 'var(--ring-red)' },
+  ];
+
+  return (
+    <div className="space-y-5">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {cards.map((c) => (
+          <Card key={c.label} className="p-4">
+            <div className="flex items-center gap-3">
+              <div
+                className="flex h-10 w-10 items-center justify-center rounded-lg"
+                style={{ background: `color-mix(in srgb, ${c.ring} 15%, transparent)` }}
+              >
+                <c.icon size={20} style={{ color: c.ring }} />
+              </div>
+              <div>
+                <p className="text-xs uppercase tracking-wide text-[var(--text-muted)]">{c.label}</p>
+                <p className="tabular text-2xl font-bold text-[var(--text)]">{c.value}</p>
+              </div>
+            </div>
+          </Card>
+        ))}
+      </div>
+
+      <div>
+        <SectionLabel>Thành tích theo nội dung</SectionLabel>
+        {byDiscipline.length === 0 ? (
+          <Card className="p-6 text-center text-sm text-[var(--text-muted)]">Chưa có dữ liệu điểm số.</Card>
+        ) : (
+          <Card className="overflow-hidden">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-[var(--border)] text-left text-xs uppercase tracking-wide text-[var(--text-muted)]">
+                  <th className="px-4 py-2.5 font-medium">Nội dung</th>
+                  <th className="px-4 py-2.5 font-medium">Số buổi</th>
+                  <th className="px-4 py-2.5 font-medium">Điểm TB</th>
+                  <th className="px-4 py-2.5 font-medium">Cao nhất</th>
+                </tr>
+              </thead>
+              <tbody>
+                {byDiscipline.map((d) => (
+                  <tr key={d.discipline_id} className="border-b border-[var(--border)] last:border-0">
+                    <td className="px-4 py-2.5 font-medium text-[var(--text)]">{d.discipline_name}</td>
+                    <td className="tabular px-4 py-2.5 text-[var(--text-muted)]">{d.session_count}</td>
+                    <td className="tabular px-4 py-2.5 font-semibold text-[var(--accent)]">{d.avg_score ?? '—'}</td>
+                    <td className="tabular px-4 py-2.5 text-[var(--text-muted)]">{d.best_score ?? '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
+        )}
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-2">
+        <div>
+          <SectionLabel>Tâm lý gần nhất</SectionLabel>
+          {latestPsych ? (
+            <Card className="p-4">
+              <p className="mb-2 text-xs text-[var(--text-muted)]">{latestPsych.assessed_at}</p>
+              <div className="flex flex-wrap gap-1.5">
+                <Badge color="blue">Tự tin {latestPsych.confidence}</Badge>
+                <Badge color="amber">Lo âu {latestPsych.anxiety}</Badge>
+                <Badge color="green">Tập trung {latestPsych.focus}</Badge>
+                <Badge color="blue">Động lực {latestPsych.motivation}</Badge>
+              </div>
+              {latestPsych.note && <p className="mt-2 text-sm text-[var(--text-muted)]">{latestPsych.note}</p>}
+            </Card>
+          ) : (
+            <Card className="p-4 text-sm text-[var(--text-muted)]">Chưa có đánh giá.</Card>
+          )}
+        </div>
+        <div>
+          <SectionLabel>Sức khỏe gần nhất</SectionLabel>
+          {latestHealth ? (
+            <Card className="p-4">
+              <p className="mb-2 text-xs text-[var(--text-muted)]">{latestHealth.recorded_at}</p>
+              <div className="flex flex-wrap gap-4 text-sm text-[var(--text-muted)]">
+                {latestHealth.height && <span>Cao: {latestHealth.height}cm</span>}
+                {latestHealth.weight && <span>Nặng: {latestHealth.weight}kg</span>}
+                {latestHealth.resting_hr && <span>Nhịp tim: {latestHealth.resting_hr}bpm</span>}
+              </div>
+              {latestHealth.injury_status && <div className="mt-2"><Badge color="red">{latestHealth.injury_status}</Badge></div>}
+            </Card>
+          ) : (
+            <Card className="p-4 text-sm text-[var(--text-muted)]">Chưa có dữ liệu.</Card>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---- Edit profile modal ----
+function EditModal({
+  open, onClose, athlete,
+}: { open: boolean; onClose: () => void; athlete: AthleteRow }) {
+  const update = useUpdate<AthleteRow>('athletes');
+  const [f, setF] = useState({
+    full_name: athlete.full_name,
+    gender: athlete.gender ?? 'male',
+    dob: athlete.dob ?? '',
+    phone: athlete.phone ?? '',
+    join_date: athlete.join_date ?? '',
+    status: athlete.status ?? 'active',
+    notes: athlete.notes ?? '',
+  });
+
+  const submit = async () => {
+    if (!f.full_name.trim()) return;
+    await update.mutateAsync({
+      id: athlete.id,
+      payload: {
+        full_name: f.full_name,
+        gender: f.gender,
+        dob: f.dob || null,
+        phone: f.phone || null,
+        join_date: f.join_date || null,
+        status: f.status,
+        notes: f.notes || null,
+      },
+    });
+    onClose();
+  };
+
+  return (
+    <Modal open={open} onClose={onClose} title="Sửa hồ sơ vận động viên">
+      <div className="space-y-3">
+        <div>
+          <Label>Họ và tên</Label>
+          <Input value={f.full_name} onChange={(e) => setF({ ...f, full_name: e.target.value })} />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <Label>Giới tính</Label>
+            <Select value={f.gender} onChange={(e) => setF({ ...f, gender: e.target.value })}>
+              <option value="male">Nam</option>
+              <option value="female">Nữ</option>
+            </Select>
+          </div>
+          <div>
+            <Label>Ngày sinh</Label>
+            <Input type="date" value={f.dob} onChange={(e) => setF({ ...f, dob: e.target.value })} />
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <Label>Số điện thoại</Label>
+            <Input value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
+          </div>
+          <div>
+            <Label>Ngày vào đội</Label>
+            <Input type="date" value={f.join_date} onChange={(e) => setF({ ...f, join_date: e.target.value })} />
+          </div>
+        </div>
+        <div>
+          <Label>Trạng thái</Label>
+          <Select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>
+            <option value="active">Đang tập</option>
+            <option value="inactive">Nghỉ</option>
+          </Select>
+        </div>
+        <div>
+          <Label>Ghi chú</Label>
+          <Textarea rows={3} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} />
+        </div>
+        <div className="flex justify-end gap-2 pt-2">
+          <Button onClick={onClose}>Hủy</Button>
+          <Button variant="primary" onClick={submit} disabled={update.isPending}>Lưu</Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+// ---- Performance tab (progress chart) ----
 function PerformanceTab({ athleteId }: { athleteId: number }) {
   const { data: disciplines } = useList<DisciplineRow>('disciplines');
   const [discId, setDiscId] = useState<number | null>(null);
@@ -81,26 +339,38 @@ function PerformanceTab({ athleteId }: { athleteId: number }) {
     enabled: active != null,
   });
 
+  const delta = points && points.length >= 2
+    ? +(points[points.length - 1].score - points[0].score).toFixed(1)
+    : null;
+
   return (
     <div className="space-y-4">
-      <div className="w-64">
-        <Label>Nội dung bắn</Label>
-        <Select value={active ?? ''} onChange={(e) => setDiscId(Number(e.target.value))}>
-          {disciplines?.map((d) => (
-            <option key={d.id} value={d.id}>{d.name}</option>
-          ))}
-        </Select>
+      <div className="flex items-end gap-4">
+        <div className="w-64">
+          <Label>Nội dung bắn</Label>
+          <Select value={active ?? ''} onChange={(e) => setDiscId(Number(e.target.value))}>
+            {disciplines?.map((d) => (
+              <option key={d.id} value={d.id}>{d.name}</option>
+            ))}
+          </Select>
+        </div>
+        {delta != null && (
+          <Badge color={delta >= 0 ? 'green' : 'red'}>
+            {delta >= 0 ? <TrendingUp size={13} /> : <TrendingDown size={13} />}
+            {delta >= 0 ? '+' : ''}{delta} điểm
+          </Badge>
+        )}
       </div>
       <Card className="p-4">
         <p className="mb-3 text-sm font-medium">Biểu đồ tiến bộ</p>
         {points && points.length > 0 ? (
           <ResponsiveContainer width="100%" height={280}>
             <LineChart data={points.map((p) => ({ ...p, date: p.session_date.slice(5) }))}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#eee" />
-              <XAxis dataKey="date" fontSize={12} />
-              <YAxis domain={['auto', 'auto']} fontSize={12} />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+              <XAxis dataKey="date" fontSize={12} stroke="var(--text-muted)" />
+              <YAxis domain={['auto', 'auto']} fontSize={12} stroke="var(--text-muted)" />
               <Tooltip />
-              <Line type="monotone" dataKey="score" stroke="#2383e2" strokeWidth={2} dot={{ r: 3 }} />
+              <Line type="monotone" dataKey="score" stroke="var(--accent)" strokeWidth={2} dot={{ r: 3 }} />
             </LineChart>
           </ResponsiveContainer>
         ) : (
@@ -111,6 +381,7 @@ function PerformanceTab({ athleteId }: { athleteId: number }) {
   );
 }
 
+// ---- Psychology tab ----
 function PsychologyTab({ athleteId }: { athleteId: number }) {
   const { data: rows } = useList<PsychologyRow>('athletePsychology', { athlete_id: athleteId });
   const create = useCreate<PsychologyRow>('athletePsychology');
@@ -167,6 +438,7 @@ function PsychologyTab({ athleteId }: { athleteId: number }) {
   );
 }
 
+// ---- Health tab ----
 function HealthTab({ athleteId }: { athleteId: number }) {
   const { data: rows } = useList<HealthRow>('athleteHealth', { athlete_id: athleteId });
   const create = useCreate<HealthRow>('athleteHealth');

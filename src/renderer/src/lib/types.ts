@@ -202,3 +202,40 @@ export interface ScoreDiscipline {
   athlete_count: number;
 }
 
+export interface AthleteDetailed extends AthleteRow {
+  class_name: string | null;
+  session_count: number;
+  attendance_rate: number;
+  avg_score: number | null;
+  best_score: number | null;
+  last_score: number | null;
+  main_discipline: string | null;
+  declining: boolean;
+}
+
+export interface AthleteDisciplineStat {
+  discipline_id: number;
+  discipline_name: string;
+  max_score: number | null;
+  session_count: number;
+  avg_score: number | null;
+  best_score: number | null;
+}
+
+export interface AthleteProfile {
+  athlete: AthleteRow & { class_name: string | null };
+  stats: {
+    session_count: number;
+    present: number;
+    absent: number;
+    late: number;
+    attendance_rate: number;
+    avg_score: number | null;
+    best_score: number | null;
+    total_ammo: number;
+  };
+  byDiscipline: AthleteDisciplineStat[];
+  latestPsych: PsychologyRow | null;
+  latestHealth: HealthRow | null;
+}
+

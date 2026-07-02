@@ -284,6 +284,136 @@ export function createHandlers(db: DbLike): HandlerMap {
     return rows;
   };
 
+  // ---- Athletes: enriched list + full profile ----
+
+  // List all athletes with derived stats for the roster table.
+  h['athletes:listDetailed'] = () => {
+    const athletes = db.prepare(`
+      SELECT a.*, c.name AS class_name
+      FROM athletes a
+      LEFT JOIN classes c ON c.id = a.class_id
+      ORDER BY a.full_name COLLATE NOCASE ASC
+    `).all() as any[];
+
+    return athletes.map((a) => {
+      const stat = db.prepare(`
+        SELECT
+          COUNT(*) AS total_records,
+          SUM(CASE WHEN attendance_status IN ('present','late') THEN 1 ELSE 0 END) AS present,
+          ROUND(AVG(performance_score), 1) AS avg_score,
+          MAX(performance_score) AS best_score
+        FROM session_records
+        WHERE athlete_id = ?
+      `).get(a.id) as {
+        total_records: number; present: number | null;
+        avg_score: number | null; best_score: number | null;
+      };
+
+      // Last score + main discipline (most sessions).
+      const mainDisc = db.prepare(`
+        SELECT d.name AS discipline_name, COUNT(*) AS n
+        FROM session_records sr
+        JOIN sessions s ON s.id = sr.session_id
+        JOIN disciplines d ON d.id = s.discipline_id
+        WHERE sr.athlete_id = ?
+        GROUP BY d.id ORDER BY n DESC LIMIT 1
+      `).get(a.id) as { discipline_name: string; n: number } | undefined;
+
+      // Declining flag: last 3 scores strictly descending.
+      const recent = (db.prepare(`
+        SELECT sr.performance_score AS score
+        FROM session_records sr
+        JOIN sessions s ON s.id = sr.session_id
+        WHERE sr.athlete_id = ? AND sr.performance_score IS NOT NULL
+        ORDER BY s.session_date DESC, s.id DESC LIMIT 3
+      `).all(a.id) as { score: number }[]).map((r) => r.score);
+      const declining = recent.length === 3 && recent[0] < recent[1] && recent[1] < recent[2];
+
+      const total = stat.total_records || 0;
+      const attendanceRate = total ? +(((stat.present ?? 0) / total) * 100).toFixed(0) : 0;
+
+      return {
+        ...a,
+        class_name: a.class_name ?? null,
+        session_count: total,
+        attendance_rate: attendanceRate,
+        avg_score: stat.avg_score ?? null,
+        best_score: stat.best_score ?? null,
+        last_score: recent[0] ?? null,
+        main_discipline: mainDisc?.discipline_name ?? null,
+        declining,
+      };
+    });
+  };
+
+  // Full profile aggregate for the detail header.
+  h['athletes:profile'] = (athleteId: number) => {
+    const athlete = db.prepare(`
+      SELECT a.*, c.name AS class_name
+      FROM athletes a
+      LEFT JOIN classes c ON c.id = a.class_id
+      WHERE a.id = ?
+    `).get(athleteId) as any;
+    if (!athlete) return null;
+
+    const stat = db.prepare(`
+      SELECT
+        COUNT(*) AS total_records,
+        SUM(CASE WHEN attendance_status IN ('present','late') THEN 1 ELSE 0 END) AS present,
+        SUM(CASE WHEN attendance_status = 'absent' THEN 1 ELSE 0 END) AS absent,
+        SUM(CASE WHEN attendance_status = 'late' THEN 1 ELSE 0 END) AS late,
+        ROUND(AVG(performance_score), 1) AS avg_score,
+        MAX(performance_score) AS best_score,
+        COALESCE(SUM(live_ammo), 0) AS total_ammo
+      FROM session_records WHERE athlete_id = ?
+    `).get(athleteId) as {
+      total_records: number; present: number | null; absent: number | null;
+      late: number | null; avg_score: number | null; best_score: number | null; total_ammo: number;
+    };
+
+    // Per-discipline breakdown.
+    const byDiscipline = db.prepare(`
+      SELECT
+        d.id AS discipline_id, d.name AS discipline_name, d.max_score,
+        COUNT(*) AS session_count,
+        ROUND(AVG(sr.performance_score), 1) AS avg_score,
+        MAX(sr.performance_score) AS best_score
+      FROM session_records sr
+      JOIN sessions s ON s.id = sr.session_id
+      JOIN disciplines d ON d.id = s.discipline_id
+      WHERE sr.athlete_id = ? AND sr.performance_score IS NOT NULL
+      GROUP BY d.id ORDER BY session_count DESC
+    `).all(athleteId) as any[];
+
+    const latestPsych = db.prepare(`
+      SELECT * FROM athlete_psychology WHERE athlete_id = ? ORDER BY assessed_at DESC LIMIT 1
+    `).get(athleteId) as any;
+
+    const latestHealth = db.prepare(`
+      SELECT * FROM athlete_health WHERE athlete_id = ? ORDER BY recorded_at DESC LIMIT 1
+    `).get(athleteId) as any;
+
+    const total = stat.total_records || 0;
+    const attendanceRate = total ? +(((stat.present ?? 0) / total) * 100).toFixed(0) : 0;
+
+    return {
+      athlete,
+      stats: {
+        session_count: total,
+        present: stat.present ?? 0,
+        absent: stat.absent ?? 0,
+        late: stat.late ?? 0,
+        attendance_rate: attendanceRate,
+        avg_score: stat.avg_score ?? null,
+        best_score: stat.best_score ?? null,
+        total_ammo: stat.total_ammo,
+      },
+      byDiscipline,
+      latestPsych: latestPsych ?? null,
+      latestHealth: latestHealth ?? null,
+    };
+  };
+
   // ---- Analytics ----
   h['analytics:progress'] = (athleteId: number, disciplineId: number) => {
     return db.prepare(`
