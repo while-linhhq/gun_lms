@@ -118,7 +118,7 @@ export function AthletesPage() {
             <thead>
               <tr className="border-b border-[var(--border)] bg-[var(--bg-subtle)] text-left text-xs uppercase tracking-wide text-[var(--text-muted)]">
                 <th className="px-4 py-2.5 font-semibold">Vận động viên</th>
-                <th className="px-4 py-2.5 font-semibold">Nội dung chính</th>
+                <th className="px-4 py-2.5 font-semibold">Mã số</th>
                 <th className="px-4 py-2.5 text-center font-semibold">Buổi tập</th>
                 <th className="px-4 py-2.5 text-center font-semibold">Chuyên cần</th>
                 <th className="px-4 py-2.5 text-right font-semibold">Điểm TB</th>
@@ -156,8 +156,8 @@ export function AthletesPage() {
                         </div>
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-[var(--text-muted)]">
-                      {a.main_discipline ?? '—'}
+                    <td className="px-4 py-3 tabular-nums text-[var(--text-muted)]">
+                      VĐV-{String(a.id).padStart(3, '0')}
                     </td>
                     <td className="px-4 py-3 text-center tabular-nums">{a.session_count}</td>
                     <td className="px-4 py-3 text-center">
