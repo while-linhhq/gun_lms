@@ -1,4 +1,4 @@
-// App shell: Notion-style sidebar + routed content.
+// App shell: Olympic-themed dark sidebar + routed content.
 import { NavLink, Route, Routes, Navigate } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -9,7 +9,6 @@ import {
   Boxes,
   LineChart,
   NotebookPen,
-  ClipboardList,
   Crosshair,
   type LucideIcon,
 } from 'lucide-react';
@@ -44,39 +43,87 @@ const NAV: NavItem[] = [
   { to: '/journal', label: 'Nhật ký HLV', icon: NotebookPen },
 ];
 
+/** Five Olympic rings, rendered compactly as a brand mark. */
+function OlympicRings({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 88 40" className={className} aria-hidden="true">
+      <g fill="none" strokeWidth="4">
+        <circle cx="16" cy="16" r="12" stroke="#0081c8" />
+        <circle cx="44" cy="16" r="12" stroke="#fcb131" />
+        <circle cx="72" cy="16" r="12" stroke="#009f3d" />
+        <circle cx="30" cy="28" r="12" stroke="#ee334e" />
+        <circle cx="58" cy="28" r="12" stroke="#ffffff" />
+      </g>
+    </svg>
+  );
+}
+
 function Sidebar() {
   return (
-    <aside className="flex h-full w-60 shrink-0 flex-col border-r border-[var(--border)] bg-[var(--bg-subtle)]">
-      <div className="flex items-center gap-2 px-4 py-4">
-        <div className="flex h-8 w-8 items-center justify-center rounded-md bg-[var(--accent)] text-white">
-          <ClipboardList size={18} />
+    <aside className="relative flex h-full w-64 shrink-0 flex-col overflow-hidden bg-[var(--navy)] text-white/90">
+      {/* subtle ambient glow */}
+      <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-[var(--ring-blue)]/20 blur-3xl" />
+      <div className="pointer-events-none absolute -bottom-20 -left-16 h-56 w-56 rounded-full bg-[var(--gold)]/10 blur-3xl" />
+
+      {/* Brand */}
+      <div className="relative flex items-center gap-3 px-5 pb-4 pt-5">
+        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 ring-1 ring-white/15 backdrop-blur">
+          <Crosshair size={22} className="text-[var(--gold)]" />
         </div>
-        <div>
-          <div className="text-sm font-semibold leading-tight">Gun LMS</div>
-          <div className="text-xs text-[var(--text-muted)]">Quản lý huấn luyện</div>
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 text-[15px] font-bold leading-tight tracking-tight">
+            Gun<span className="text-[var(--gold)]">LMS</span>
+          </div>
+          <div className="truncate text-[11px] font-medium uppercase tracking-[0.14em] text-white/45">
+            Shooting Team
+          </div>
         </div>
       </div>
-      <nav className="flex-1 space-y-0.5 px-2 py-2">
+
+      {/* Olympic ring strip */}
+      <div className="ring-strip mx-5 h-1 rounded-full opacity-90" />
+
+      <nav className="relative mt-4 flex-1 space-y-1 overflow-y-auto px-3 pb-4">
         {NAV.map((item) => (
           <NavLink
             key={item.to}
             to={item.to}
             className={({ isActive }) =>
               cn(
-                'flex items-center gap-2.5 rounded-md px-3 py-1.5 text-sm transition-colors',
+                'group relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-all',
                 isActive
-                  ? 'bg-[var(--bg-hover)] font-medium text-[var(--text)]'
-                  : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]',
+                  ? 'bg-white/10 font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
+                  : 'font-medium text-white/60 hover:bg-white/5 hover:text-white',
               )
             }
           >
-            <item.icon size={16} />
-            {item.label}
+            {({ isActive }) => (
+              <>
+                <span
+                  className={cn(
+                    'absolute left-0 top-1/2 h-6 w-1 -translate-y-1/2 rounded-r-full bg-[var(--gold)] transition-opacity',
+                    isActive ? 'opacity-100' : 'opacity-0',
+                  )}
+                />
+                <item.icon
+                  size={18}
+                  className={cn(
+                    'shrink-0 transition-colors',
+                    isActive ? 'text-[var(--gold)]' : 'text-white/50 group-hover:text-white/80',
+                  )}
+                />
+                {item.label}
+              </>
+            )}
           </NavLink>
         ))}
       </nav>
-      <div className="border-t border-[var(--border)] px-4 py-3 text-xs text-[var(--text-muted)]">
-        Offline • Dữ liệu lưu cục bộ
+
+      <div className="relative border-t border-white/10 px-5 py-3">
+        <div className="flex items-center gap-2 text-[11px] font-medium text-white/45">
+          <span className="h-1.5 w-1.5 rounded-full bg-[var(--ring-green)] shadow-[0_0_8px] shadow-[var(--ring-green)]" />
+          Offline • Dữ liệu lưu cục bộ
+        </div>
       </div>
     </aside>
   );

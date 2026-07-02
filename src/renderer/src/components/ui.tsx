@@ -1,4 +1,4 @@
-// Shared UI primitives — Notion-flavoured, Tailwind-only.
+// Shared UI primitives — Olympic / LMS theme.
 import React from 'react';
 
 export function cn(...parts: Array<string | false | null | undefined>): string {
@@ -7,7 +7,33 @@ export function cn(...parts: Array<string | false | null | undefined>): string {
 
 export function Card({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
-    <div className={cn('rounded-lg border border-[var(--border)] bg-white', className)}>
+    <div
+      className={cn(
+        'rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-sm)]',
+        className,
+      )}
+    >
+      {children}
+    </div>
+  );
+}
+
+/** Card with a gold accent top border — for hero/highlight use. */
+export function HeroCard({
+  children,
+  className,
+}: {
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <div
+      className={cn(
+        'relative overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-md)]',
+        className,
+      )}
+    >
+      <div className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-[var(--gold)] via-[var(--ring-yellow)] to-[var(--accent)]" />
       {children}
     </div>
   );
@@ -23,17 +49,20 @@ export function PageHeader({
   actions?: React.ReactNode;
 }) {
   return (
-    <div className="mb-6 flex items-start justify-between gap-4">
+    <div className="mb-7 flex items-start justify-between gap-4">
       <div>
-        <h1 className="text-2xl font-semibold text-[var(--text)]">{title}</h1>
-        {subtitle && <p className="mt-1 text-sm text-[var(--text-muted)]">{subtitle}</p>}
+        <h1 className="text-2xl font-bold tracking-tight text-[var(--text)]">{title}</h1>
+        {subtitle && (
+          <p className="mt-1 text-sm text-[var(--text-muted)]">{subtitle}</p>
+        )}
       </div>
       {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
     </div>
   );
 }
 
-type BtnVariant = 'primary' | 'default' | 'ghost' | 'danger';
+type BtnVariant = 'primary' | 'gold' | 'default' | 'ghost' | 'danger';
+
 export function Button({
   children,
   variant = 'default',
@@ -42,12 +71,17 @@ export function Button({
   ...rest
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: BtnVariant }) {
   const base =
-    'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
+    'inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold transition-all shadow-[var(--shadow-sm)] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]';
   const variants: Record<BtnVariant, string> = {
-    primary: 'bg-[var(--accent)] text-white hover:brightness-95',
-    default: 'border border-[var(--border)] bg-white text-[var(--text)] hover:bg-[var(--bg-subtle)]',
-    ghost: 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]',
-    danger: 'border border-red-200 bg-white text-red-600 hover:bg-red-50',
+    primary:
+      'bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] shadow-[var(--shadow-md)] hover:shadow-[0_6px_18px_rgba(0,87,183,0.30)]',
+    gold:
+      'bg-[var(--gold)] text-[var(--navy)] hover:bg-[var(--gold-deep)] shadow-[var(--shadow-md)] hover:shadow-[0_6px_18px_rgba(242,176,30,0.35)]',
+    default:
+      'border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--bg-hover)]',
+    ghost: 'shadow-none text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]',
+    danger:
+      'border border-red-200 bg-white text-red-600 hover:bg-red-50',
   };
   return (
     <button type={type} className={cn(base, variants[variant], className)} {...rest}>
@@ -60,7 +94,7 @@ export function Input({ className, ...rest }: React.InputHTMLAttributes<HTMLInpu
   return (
     <input
       className={cn(
-        'w-full rounded-md border border-[var(--border)] bg-white px-3 py-1.5 text-sm outline-none focus:border-[var(--accent)]',
+        'w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none transition-shadow placeholder:text-[var(--text-faint)] focus:border-[var(--accent)] focus:shadow-[var(--ring-focus)]',
         className,
       )}
       {...rest}
@@ -68,11 +102,14 @@ export function Input({ className, ...rest }: React.InputHTMLAttributes<HTMLInpu
   );
 }
 
-export function Textarea({ className, ...rest }: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
+export function Textarea({
+  className,
+  ...rest
+}: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
   return (
     <textarea
       className={cn(
-        'w-full rounded-md border border-[var(--border)] bg-white px-3 py-1.5 text-sm outline-none focus:border-[var(--accent)]',
+        'w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none transition-shadow placeholder:text-[var(--text-faint)] focus:border-[var(--accent)] focus:shadow-[var(--ring-focus)]',
         className,
       )}
       {...rest}
@@ -80,11 +117,15 @@ export function Textarea({ className, ...rest }: React.TextareaHTMLAttributes<HT
   );
 }
 
-export function Select({ className, children, ...rest }: React.SelectHTMLAttributes<HTMLSelectElement>) {
+export function Select({
+  className,
+  children,
+  ...rest
+}: React.SelectHTMLAttributes<HTMLSelectElement>) {
   return (
     <select
       className={cn(
-        'w-full rounded-md border border-[var(--border)] bg-white px-3 py-1.5 text-sm outline-none focus:border-[var(--accent)]',
+        'w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none transition-shadow focus:border-[var(--accent)] focus:shadow-[var(--ring-focus)]',
         className,
       )}
       {...rest}
@@ -95,25 +136,33 @@ export function Select({ className, children, ...rest }: React.SelectHTMLAttribu
 }
 
 export function Label({ children }: { children: React.ReactNode }) {
-  return <label className="mb-1 block text-xs font-medium text-[var(--text-muted)]">{children}</label>;
+  return (
+    <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+      {children}
+    </label>
+  );
 }
+
+type BadgeColor = 'gray' | 'green' | 'red' | 'blue' | 'amber' | 'gold' | 'navy';
 
 export function Badge({
   children,
   color = 'gray',
 }: {
   children: React.ReactNode;
-  color?: 'gray' | 'green' | 'red' | 'blue' | 'amber';
+  color?: BadgeColor;
 }) {
-  const colors = {
-    gray: 'bg-gray-100 text-gray-700',
-    green: 'bg-green-100 text-green-700',
-    red: 'bg-red-100 text-red-700',
-    blue: 'bg-blue-100 text-blue-700',
-    amber: 'bg-amber-100 text-amber-700',
+  const colors: Record<BadgeColor, string> = {
+    gray: 'bg-slate-100 text-slate-600',
+    green: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200',
+    red: 'bg-red-50 text-red-700 ring-1 ring-red-200',
+    blue: 'bg-blue-50 text-blue-700 ring-1 ring-blue-200',
+    amber: 'bg-amber-50 text-amber-700 ring-1 ring-amber-200',
+    gold: 'bg-[var(--gold)]/15 text-[var(--gold-deep)] ring-1 ring-[var(--gold)]/30',
+    navy: 'bg-[var(--navy)]/8 text-[var(--navy)] ring-1 ring-[var(--navy)]/15',
   };
   return (
-    <span className={cn('inline-flex rounded px-2 py-0.5 text-xs font-medium', colors[color])}>
+    <span className={cn('inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold', colors[color])}>
       {children}
     </span>
   );
@@ -135,20 +184,28 @@ export function Modal({
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--navy)]/50 p-4 backdrop-blur-sm"
       onClick={onClose}
     >
       <div
-        className={cn('max-h-[90vh] w-full overflow-auto rounded-xl bg-white shadow-xl', wide ? 'max-w-3xl' : 'max-w-lg')}
+        className={cn(
+          'max-h-[90vh] w-full overflow-auto rounded-2xl bg-[var(--surface)] shadow-[var(--shadow-lg)]',
+          wide ? 'max-w-3xl' : 'max-w-lg',
+        )}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-3">
-          <h2 className="text-base font-semibold">{title}</h2>
-          <button onClick={onClose} className="text-[var(--text-muted)] hover:text-[var(--text)]">
+        {/* gold accent bar */}
+        <div className="h-1 w-full bg-gradient-to-r from-[var(--gold)] via-[var(--ring-yellow)] to-[var(--accent)]" />
+        <div className="flex items-center justify-between px-5 py-4">
+          <h2 className="text-base font-bold text-[var(--text)]">{title}</h2>
+          <button
+            onClick={onClose}
+            className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
+          >
             ✕
           </button>
         </div>
-        <div className="p-5">{children}</div>
+        <div className="border-t border-[var(--border)] px-5 pb-5 pt-4">{children}</div>
       </div>
     </div>
   );
@@ -156,8 +213,11 @@ export function Modal({
 
 export function EmptyState({ title, hint }: { title: string; hint?: string }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-[var(--border)] py-16 text-center">
-      <p className="text-sm font-medium text-[var(--text)]">{title}</p>
+    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border-strong)] py-16 text-center">
+      <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[var(--bg-hover)]">
+        <span className="text-2xl">🎯</span>
+      </div>
+      <p className="text-sm font-semibold text-[var(--text)]">{title}</p>
       {hint && <p className="mt-1 text-xs text-[var(--text-muted)]">{hint}</p>}
     </div>
   );
@@ -166,7 +226,51 @@ export function EmptyState({ title, hint }: { title: string; hint?: string }) {
 export function Spinner() {
   return (
     <div className="flex items-center justify-center py-16">
-      <div className="h-6 w-6 animate-spin rounded-full border-2 border-[var(--border)] border-t-[var(--accent)]" />
+      <div className="relative h-8 w-8">
+        <div className="absolute inset-0 animate-spin rounded-full border-2 border-[var(--border)] border-t-[var(--accent)]" />
+        <div className="absolute inset-[5px] animate-spin rounded-full border-2 border-transparent border-t-[var(--gold)] [animation-delay:0.15s]" />
+      </div>
+    </div>
+  );
+}
+
+/** Horizontal progress bar — used for stats/scores. */
+export function ProgressBar({
+  value,
+  max = 100,
+  color = 'blue',
+  className,
+}: {
+  value: number;
+  max?: number;
+  color?: 'blue' | 'gold' | 'green' | 'red';
+  className?: string;
+}) {
+  const pct = Math.min(100, Math.round((value / max) * 100));
+  const colors = {
+    blue: 'bg-[var(--accent)]',
+    gold: 'bg-[var(--gold)]',
+    green: 'bg-[var(--ring-green)]',
+    red: 'bg-[var(--ring-red)]',
+  };
+  return (
+    <div className={cn('h-2 w-full overflow-hidden rounded-full bg-[var(--bg-hover)]', className)}>
+      <div
+        className={cn('h-full rounded-full transition-all', colors[color])}
+        style={{ width: `${pct}%` }}
+      />
+    </div>
+  );
+}
+
+/** Section divider with label. */
+export function SectionLabel({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="mb-3 flex items-center gap-3">
+      <span className="text-xs font-bold uppercase tracking-widest text-[var(--text-muted)]">
+        {children}
+      </span>
+      <div className="h-px flex-1 bg-[var(--border)]" />
     </div>
   );
 }
