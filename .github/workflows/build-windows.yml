@@ -15,6 +15,10 @@ on:
 jobs:
   build-windows:
     runs-on: windows-latest
+    # Needed by the release step (softprops/action-gh-release) to create/update
+    # a GitHub Release and upload the .exe asset on tag builds.
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout
@@ -44,7 +48,9 @@ jobs:
         run: pnpm run build
 
       - name: Package Windows installer (NSIS)
-        run: pnpm exec electron-builder --win --x64
+        # --publish never: don't let electron-builder auto-upload on tag builds
+        # (that needs GH_TOKEN and duplicates the dedicated release step below).
+        run: pnpm exec electron-builder --win --x64 --publish never
         env:
           # Skip code-signing; produces an unsigned installer.
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
