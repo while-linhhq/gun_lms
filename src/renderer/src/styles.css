@@ -65,11 +65,20 @@ body {
     var(--bg);
   background-attachment: fixed;
   font-size: 14px;
+  line-height: 1.45;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+  /* Keep glyph metrics identical across OS: never synthesize bold/italic
+     from the regular face — always use the bundled Inter weights. */
+  font-synthesis: none;
 }
 
-/* Numeric emphasis — big stat readouts */
+/* All form elements inherit font (OS doesn't override with Segoe UI) */
+input, textarea, select, button {
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+}
 .tabular {
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
