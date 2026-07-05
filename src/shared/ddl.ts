@@ -3,23 +3,39 @@
 // and the browser test harness (sql.js). Idempotent — safe to run on every boot.
 
 export const SCHEMA_DDL = `
-CREATE TABLE IF NOT EXISTS classes (
+CREATE TABLE IF NOT EXISTS teams (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
   description TEXT,
+  status TEXT NOT NULL DEFAULT 'active',
   created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
   updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
 );
 CREATE TABLE IF NOT EXISTS athletes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  class_id INTEGER REFERENCES classes(id) ON DELETE SET NULL,
   full_name TEXT NOT NULL,
   dob TEXT, gender TEXT, phone TEXT,
   avatar_path TEXT, join_date TEXT,
   status TEXT NOT NULL DEFAULT 'active',
   notes TEXT,
+  athlete_code TEXT,
+  ethnic_group TEXT,
+  id_card TEXT,
+  email TEXT,
+  address TEXT,
+  dormitory TEXT,
+  height_cm REAL,
+  weight_kg REAL,
   created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
   updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+);
+CREATE TABLE IF NOT EXISTS team_members (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  athlete_id INTEGER NOT NULL REFERENCES athletes(id) ON DELETE CASCADE,
+  role TEXT NOT NULL DEFAULT 'member',
+  joined_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+  UNIQUE(team_id, athlete_id)
 );
 CREATE TABLE IF NOT EXISTS athlete_psychology (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -38,6 +54,15 @@ CREATE TABLE IF NOT EXISTS athlete_health (
   injury_status TEXT, health_note TEXT,
   created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
 );
+CREATE TABLE IF NOT EXISTS athlete_fitness (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  athlete_id INTEGER NOT NULL REFERENCES athletes(id) ON DELETE CASCADE,
+  assessed_at TEXT NOT NULL,
+  endurance INTEGER, strength INTEGER, speed INTEGER,
+  flexibility INTEGER, balance INTEGER,
+  note TEXT,
+  created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+);
 CREATE TABLE IF NOT EXISTS athlete_documents (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   athlete_id INTEGER NOT NULL REFERENCES athletes(id) ON DELETE CASCADE,
@@ -46,7 +71,7 @@ CREATE TABLE IF NOT EXISTS athlete_documents (
 );
 CREATE TABLE IF NOT EXISTS disciplines (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  class_id INTEGER REFERENCES classes(id) ON DELETE CASCADE,
+  team_id INTEGER REFERENCES teams(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
   distance_m INTEGER, series_count INTEGER, shots_per_series INTEGER,
   max_score REAL,
@@ -56,7 +81,7 @@ CREATE TABLE IF NOT EXISTS disciplines (
 );
 CREATE TABLE IF NOT EXISTS training_plans (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  class_id INTEGER REFERENCES classes(id) ON DELETE CASCADE,
+  team_id INTEGER REFERENCES teams(id) ON DELETE CASCADE,
   title TEXT NOT NULL, content TEXT,
   discipline_id INTEGER REFERENCES disciplines(id) ON DELETE SET NULL,
   tags TEXT,
@@ -65,7 +90,7 @@ CREATE TABLE IF NOT EXISTS training_plans (
 );
 CREATE TABLE IF NOT EXISTS sessions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  class_id INTEGER REFERENCES classes(id) ON DELETE CASCADE,
+  team_id INTEGER REFERENCES teams(id) ON DELETE CASCADE,
   discipline_id INTEGER REFERENCES disciplines(id) ON DELETE SET NULL,
   plan_id INTEGER REFERENCES training_plans(id) ON DELETE SET NULL,
   session_date TEXT NOT NULL,
@@ -106,7 +131,7 @@ CREATE TABLE IF NOT EXISTS error_plan_links (
 );
 CREATE TABLE IF NOT EXISTS plans_period (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  class_id INTEGER REFERENCES classes(id) ON DELETE CASCADE,
+  team_id INTEGER REFERENCES teams(id) ON DELETE CASCADE,
   period_type TEXT NOT NULL,
   period_start TEXT NOT NULL, period_end TEXT,
   title TEXT NOT NULL, content TEXT,
@@ -114,7 +139,7 @@ CREATE TABLE IF NOT EXISTS plans_period (
 );
 CREATE TABLE IF NOT EXISTS schedule_events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  class_id INTEGER REFERENCES classes(id) ON DELETE CASCADE,
+  team_id INTEGER REFERENCES teams(id) ON DELETE CASCADE,
   event_type TEXT NOT NULL DEFAULT 'training',
   title TEXT NOT NULL,
   start_datetime TEXT NOT NULL, end_datetime TEXT,
@@ -126,7 +151,7 @@ CREATE TABLE IF NOT EXISTS schedule_events (
 );
 CREATE TABLE IF NOT EXISTS resources (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  class_id INTEGER REFERENCES classes(id) ON DELETE CASCADE,
+  team_id INTEGER REFERENCES teams(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
   resource_type TEXT NOT NULL DEFAULT 'ammo',
   unit TEXT,
@@ -151,12 +176,43 @@ CREATE TABLE IF NOT EXISTS coach_journal (
   mood TEXT, tags TEXT,
   created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
 );
+CREATE TABLE IF NOT EXISTS score_forms (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  note TEXT,
+  created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+);
+CREATE TABLE IF NOT EXISTS team_score_columns (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  form_id INTEGER REFERENCES score_forms(id) ON DELETE CASCADE,
+  team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  max_score REAL NOT NULL DEFAULT 10,
+  display_order INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+);
+CREATE TABLE IF NOT EXISTS athlete_scores (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  column_id INTEGER NOT NULL REFERENCES team_score_columns(id) ON DELETE CASCADE,
+  athlete_id INTEGER NOT NULL REFERENCES athletes(id) ON DELETE CASCADE,
+  score REAL,
+  coach_note TEXT,
+  period_start TEXT NOT NULL,
+  period_end TEXT,
+  created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+  UNIQUE(column_id, athlete_id, period_start)
+);
 
-CREATE INDEX IF NOT EXISTS idx_athletes_class ON athletes(class_id);
-CREATE INDEX IF NOT EXISTS idx_sessions_class ON sessions(class_id);
+CREATE INDEX IF NOT EXISTS idx_team_members_team ON team_members(team_id);
+CREATE INDEX IF NOT EXISTS idx_team_members_athlete ON team_members(athlete_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_team ON sessions(team_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_date ON sessions(session_date);
 CREATE INDEX IF NOT EXISTS idx_srec_session ON session_records(session_id);
 CREATE INDEX IF NOT EXISTS idx_srec_athlete ON session_records(athlete_id);
-CREATE INDEX IF NOT EXISTS idx_sched_class ON schedule_events(class_id);
+CREATE INDEX IF NOT EXISTS idx_sched_team ON schedule_events(team_id);
 CREATE INDEX IF NOT EXISTS idx_restxn_res ON resource_transactions(resource_id);
+CREATE INDEX IF NOT EXISTS idx_scorecol_team ON team_score_columns(team_id);
+CREATE INDEX IF NOT EXISTS idx_athscore_col ON athlete_scores(column_id);
+CREATE INDEX IF NOT EXISTS idx_athscore_athlete ON athlete_scores(athlete_id);
 `;

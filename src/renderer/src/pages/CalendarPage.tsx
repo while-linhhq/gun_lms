@@ -1,18 +1,21 @@
 // Calendar: month grid with layered events (training/competition/plan). Create events.
 import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   startOfMonth, endOfMonth, startOfWeek, endOfWeek, eachDayOfInterval,
   format, isSameMonth, isSameDay, addMonths, parseISO,
 } from 'date-fns';
-import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { ipc } from '@/lib/ipc';
+import { BookOpen, CalendarDays, ChevronLeft, ChevronRight, Clock, MapPin, Plus, Target, Users } from 'lucide-react';
 import { useList, useCreate } from '@/lib/hooks';
-import type { ScheduleEventRow, DisciplineRow } from '@/lib/types';
+import type { ScheduleEventRow, DisciplineRow, TeamRow, TrainingPlanRow } from '@/lib/types';
 import {
   Card, PageHeader, Button, Input, Select, Label, Modal, Badge, Spinner,
 } from '@/components/ui';
 
-const TYPE_META: Record<string, { label: string; color: string; badge: 'blue' | 'red' | 'green' | 'amber' | 'gray' }> = {
+const TYPE_META: Record<string, { label: string; color: string; badge: 'blue' | 'red' | 'green' | 'amber' | 'gray' | 'purple' }> = {
   training: { label: 'Tập luyện', color: '#2563eb', badge: 'blue' },
+  plan_training: { label: 'Tập có giáo án', color: '#8b5cf6', badge: 'purple' },
   competition: { label: 'Thi đấu', color: '#dc2626', badge: 'red' },
   rest: { label: 'Nghỉ', color: '#16a34a', badge: 'green' },
   other: { label: 'Khác', color: '#d97706', badge: 'amber' },
@@ -21,12 +24,25 @@ const TYPE_META: Record<string, { label: string; color: string; badge: 'blue' | 
 export function CalendarPage() {
   const [cursor, setCursor] = useState(new Date());
   const [filter, setFilter] = useState<string>('all');
-  const { data: events, isLoading } = useList<ScheduleEventRow>('scheduleEvents');
+  const { data: events, isLoading } = useQuery({
+    queryKey: ['scheduleEvents', 'listWithAttendance'],
+    queryFn: () => ipc<ScheduleEventRow[]>('scheduleEvents:listWithAttendance'),
+    staleTime: 30_000,
+  });
+  const { data: teams } = useList<TeamRow>('teams');
   const { data: disciplines } = useList<DisciplineRow>('disciplines');
+  const { data: plans } = useList<TrainingPlanRow>('trainingPlans');
   const create = useCreate<ScheduleEventRow>('scheduleEvents');
 
   const [open, setOpen] = useState(false);
-  const [f, setF] = useState({ event_type: 'training', title: '', date: '', time: '07:30', location: '', discipline_id: 0 });
+  const [detailEv, setDetailEv] = useState<ScheduleEventRow | null>(null);
+  const [f, setF] = useState({ team_id: 0, event_type: 'training', title: '', date: '', time: '07:30', endTime: '09:00', location: '', discipline_id: 0, plan_id: 0 });
+
+  const teamDiscs = (disciplines ?? []).filter((d) => d.team_id === f.team_id);
+
+  const teamMap = new Map((teams ?? []).map((t) => [t.id, t.name]));
+  const discMap = new Map((disciplines ?? []).map((d) => [d.id, d.name]));
+  const planMap = new Map((plans ?? []).map((p) => [p.id, p.title]));
 
   const monthStart = startOfMonth(cursor);
   const days = eachDayOfInterval({
@@ -40,27 +56,36 @@ export function CalendarPage() {
       try { return isSameDay(parseISO(e.start_datetime), day); } catch { return false; }
     });
 
+  const openCreateForDate = (day: Date) => {
+    setF((prev) => ({ ...prev, date: format(day, 'yyyy-MM-dd') }));
+    setOpen(true);
+  };
+
   const submit = async () => {
     if (!f.title.trim() || !f.date) return;
-    const meta = TYPE_META[f.event_type] ?? TYPE_META.other;
+    // A training event with a linked plan gets the dedicated "plan_training" color.
+    const effectiveType = f.plan_id && f.event_type === 'training' ? 'plan_training' : f.event_type;
+    const meta = TYPE_META[effectiveType] ?? TYPE_META.other;
     await create.mutateAsync({
-      event_type: f.event_type,
+      event_type: effectiveType,
       title: f.title,
+      team_id: f.team_id || null,
       start_datetime: `${f.date}T${f.time}`,
+      end_datetime: f.endTime ? `${f.date}T${f.endTime}` : null,
       location: f.location || null,
       discipline_id: f.discipline_id || null,
+      plan_id: f.plan_id || null,
       color: meta.color,
     });
     setOpen(false);
-    setF({ event_type: 'training', title: '', date: '', time: '07:30', location: '', discipline_id: 0 });
+    setF({ team_id: 0, event_type: 'training', title: '', date: '', time: '07:30', endTime: '09:00', location: '', discipline_id: 0, plan_id: 0 });
   };
 
   return (
     <div>
       <PageHeader
         title="Lịch trình"
-        subtitle="Thời khóa biểu tập luyện, thi đấu và giáo án"
-        actions={<Button variant="primary" onClick={() => setOpen(true)}><Plus size={16} /> Thêm sự kiện</Button>}
+        subtitle="Thời khóa biểu tập luyện, thi đấu và giáo án — di chuột vào ô ngày để thêm sự kiện"
       />
 
       <div className="mb-4 flex items-center justify-between">
@@ -100,32 +125,74 @@ export function CalendarPage() {
               return (
                 <div
                   key={day.toISOString()}
-                  className={`min-h-24 border-b border-r border-[var(--border)] p-1.5 ${inMonth ? '' : 'bg-[var(--bg-subtle)] opacity-60'}`}
+                  className={`group relative h-[180px] border-b border-r border-[var(--border)] p-2 ${inMonth ? '' : 'bg-[var(--bg-subtle)] opacity-60'}`}
                 >
                   <div className={`mb-1 text-xs ${today ? 'flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent)] text-white' : 'text-[var(--text-muted)]'}`}>
                     {format(day, 'd')}
                   </div>
-                  <div className="space-y-1">
-                    {dayEvents.slice(0, 3).map((e) => (
-                      <div
-                        key={e.id}
-                        className="truncate rounded px-1.5 py-0.5 text-[11px] text-white"
-                        style={{ background: e.color ?? '#2563eb' }}
-                        title={e.title}
-                      >
-                        {e.title}
-                      </div>
-                    ))}
-                    {dayEvents.length > 3 && (
-                      <div className="text-[10px] text-[var(--text-muted)]">+{dayEvents.length - 3} khác</div>
+                  <div className="relative h-[calc(100%-20px)] overflow-y-auto">
+                    {dayEvents.slice(0, 4).map((e) => {
+                      const sd = e.start_datetime || '';
+                      const ed = e.end_datetime || '';
+                      const startTime = sd.length >= 16 ? sd.slice(11, 16) : '';
+                      const endTime = ed.length >= 16 ? ed.slice(11, 16) : '';
+                      const timeRange = endTime ? `${startTime}–${endTime}` : startTime;
+                      const teamName = teamMap.get(e.team_id ?? 0) ?? 'Chưa gắn đội';
+                      const disciplineName = discMap.get(e.discipline_id ?? 0) ?? e.title;
+                      const startH = parseInt(e.start_datetime?.slice(11, 13) ?? '0', 10);
+                      const startM = parseInt(e.start_datetime?.slice(14, 16) ?? '0', 10);
+                      const startMin = startH * 60 + startM;
+                      let endMin = startMin + 120;
+                      if (e.end_datetime) {
+                        const endH = parseInt(e.end_datetime.slice(11, 13) ?? '0', 10);
+                        const endM = parseInt(e.end_datetime.slice(14, 16) ?? '0', 10);
+                        endMin = endH * 60 + endM;
+                      }
+                      const durationH = Math.max(0.25, (endMin - startMin) / 60);
+                      const barH = Math.max(38, Math.round(durationH * 18));
+                      return (
+                        <div
+                          key={e.id}
+                          className="mb-1 w-full cursor-pointer overflow-hidden rounded px-1.5 py-0.5 text-[11px] text-white hover:opacity-85"
+                          style={{ height: barH + 'px', background: e.color ?? '#2563eb' }}
+                          onClick={() => setDetailEv(e)}
+                        >
+                          <span className="block leading-tight font-medium truncate">{teamName}</span>
+                          <span className="block leading-tight opacity-90 truncate">{disciplineName}</span>
+                          <span className="block leading-tight opacity-75 truncate">{timeRange}</span>
+                          <span className="block leading-tight truncate" style={{ fontSize: 10 }}>
+                            {e.has_attendance
+                              ? (e.comment_count ? '✓ Đã điểm danh, có nhận xét' : '✓ Đã điểm danh')
+                              : '○ Chưa điểm danh'}
+                          </span>
+                        </div>
+                      );
+                    })}
+                    {dayEvents.length > 4 && (
+                      <div className="sticky bottom-0 text-[10px] text-[var(--text-muted)]">+{dayEvents.length - 4} khác</div>
                     )}
                   </div>
+                  <button
+                    onClick={() => openCreateForDate(day)}
+                    className="absolute bottom-1 left-1 right-1 hidden items-center justify-center rounded border border-dashed border-[var(--border)] py-0.5 text-[11px] text-[var(--text-muted)] opacity-0 transition-all hover:bg-[var(--bg-subtle)] group-hover:flex group-hover:opacity-100"
+                    title="Thêm sự kiện"
+                  >
+                    <Plus size={11} className="mr-0.5" /> Thêm
+                  </button>
                 </div>
               );
             })}
           </div>
         </Card>
       )}
+
+      <EventDetailModal
+        event={detailEv}
+        onClose={() => setDetailEv(null)}
+        teamName={detailEv ? teamMap.get(detailEv.team_id ?? 0) : undefined}
+        disciplineName={detailEv ? discMap.get(detailEv.discipline_id ?? 0) : undefined}
+        planTitle={detailEv ? planMap.get(detailEv.plan_id ?? 0) : undefined}
+      />
 
       <Modal open={open} onClose={() => setOpen(false)} title="Thêm sự kiện">
         <div className="space-y-3">
@@ -136,17 +203,38 @@ export function CalendarPage() {
               {Object.entries(TYPE_META).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
             </Select>
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div>
+            <Label>Đội</Label>
+            <Select value={f.team_id} onChange={(e) => setF({ ...f, team_id: Number(e.target.value), discipline_id: 0 })}>
+              <option value={0}>— Không gắn —</option>
+              {teams?.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </Select>
+          </div>
+          <div className="grid grid-cols-3 gap-3">
             <div><Label>Ngày</Label><Input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></div>
-            <div><Label>Giờ</Label><Input type="time" value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })} /></div>
+            <div><Label>Bắt đầu</Label><Input type="time" value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })} /></div>
+            <div><Label>Kết thúc</Label><Input type="time" value={f.endTime} onChange={(e) => setF({ ...f, endTime: e.target.value })} /></div>
           </div>
           <div><Label>Địa điểm</Label><Input value={f.location} onChange={(e) => setF({ ...f, location: e.target.value })} /></div>
           <div>
             <Label>Nội dung (tùy chọn)</Label>
             <Select value={f.discipline_id} onChange={(e) => setF({ ...f, discipline_id: Number(e.target.value) })}>
               <option value={0}>— Không gắn —</option>
-              {disciplines?.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              {teamDiscs.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
             </Select>
+          </div>
+          <div>
+            <Label>Giáo án (tùy chọn)</Label>
+            <Select
+              value={f.plan_id}
+              onChange={(e) => setF({ ...f, plan_id: Number(e.target.value) })}
+            >
+              <option value={0}>— Không gắn giáo án —</option>
+              {plans?.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
+            </Select>
+            <p className="mt-1 text-xs text-[var(--text-muted)]">
+              Nếu gắn giáo án cho lịch tập, sự kiện sẽ chuyển sang màu tím trong lịch.
+            </p>
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <Button onClick={() => setOpen(false)}>Hủy</Button>
@@ -155,5 +243,99 @@ export function CalendarPage() {
         </div>
       </Modal>
     </div>
+  );
+}
+
+function EventDetailModal({
+  event, onClose, teamName, disciplineName, planTitle,
+}: {
+  event: ScheduleEventRow | null;
+  onClose: () => void;
+  teamName?: string;
+  disciplineName?: string;
+  planTitle?: string;
+}) {
+  if (!event) return null;
+  const meta = TYPE_META[event.event_type] ?? TYPE_META.other;
+  const dateStr = event.start_datetime?.length >= 10 ? event.start_datetime.slice(0, 10) : '';
+  const timeStr = event.start_datetime?.length >= 16 ? event.start_datetime.slice(11, 16) : '';
+  const endValue = event.end_datetime ?? '';
+  const endTimeStr = endValue.length >= 16 ? endValue.slice(11, 16) : '';
+
+  return (
+    <Modal open={!!event} onClose={onClose} title="">
+      <div className="space-y-4">
+        {/* Header strip */}
+        <div className="flex items-center gap-2">
+          <span className="rounded-full px-2.5 py-0.5 text-xs font-semibold text-white" style={{ background: meta.color }}>
+            {meta.label}
+          </span>
+          <span className="text-lg font-bold text-[var(--text)]">{event.title}</span>
+        </div>
+
+        {/* Info rows */}
+        <div className="space-y-2.5 rounded-lg bg-[var(--bg-subtle)] p-4">
+          {/* Date/time */}
+          <div className="flex items-center gap-2 text-sm">
+            <CalendarDays size={16} className="shrink-0 text-[var(--text-muted)]" />
+            <span className="text-[var(--text)]">
+              <span className="tabular-nums font-medium">{dateStr}</span>
+              {timeStr && <span className="ml-1 text-[var(--text-muted)]">{timeStr}{endTimeStr ? ` → ${endTimeStr}` : ''}</span>}
+            </span>
+          </div>
+
+          {/* Team */}
+          {teamName && (
+            <div className="flex items-center gap-2 text-sm">
+              <Users size={16} className="shrink-0 text-[var(--text-muted)]" />
+              <span className="text-[var(--text)]">{teamName}</span>
+            </div>
+          )}
+
+          {/* Location */}
+          {event.location && (
+            <div className="flex items-center gap-2 text-sm">
+              <MapPin size={16} className="shrink-0 text-[var(--text-muted)]" />
+              <span className="text-[var(--text)]">{event.location}</span>
+            </div>
+          )}
+
+          {/* Discipline */}
+          {disciplineName && (
+            <div className="flex items-center gap-2 text-sm">
+              <Target size={16} className="shrink-0 text-[var(--text-muted)]" />
+              <span className="text-[var(--text)]">{disciplineName}</span>
+            </div>
+          )}
+
+          {/* Plan */}
+          {planTitle && (
+            <div className="flex items-center gap-2 text-sm">
+              <BookOpen size={16} className="shrink-0 text-[var(--text-muted)]" />
+              <span className="text-[var(--text)]">{planTitle}</span>
+            </div>
+          )}
+
+          {/* End time as separate row if present */}
+          {endValue && endValue !== event.start_datetime && (
+            <div className="flex items-center gap-2 text-sm">
+              <Clock size={16} className="shrink-0 text-[var(--text-muted)]" />
+              <span className="text-[var(--text)]">
+                Kết thúc: {endTimeStr || endValue.slice(0, 10)}
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* Footer note */}
+        <div className="text-xs text-[var(--text-faint)]">
+          ID sự kiện: #{event.id}
+        </div>
+
+        <div className="flex justify-end gap-2 pt-1">
+          <Button onClick={onClose}>Đóng</Button>
+        </div>
+      </div>
+    </Modal>
   );
 }

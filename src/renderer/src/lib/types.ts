@@ -1,14 +1,33 @@
 // Renderer-side domain types mirroring DB rows (snake_case as returned by better-sqlite3).
 
-export interface ClassRow {
+export interface TeamRow {
   id: number;
   name: string;
   description: string | null;
+  status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TeamMemberRow {
+  id: number;
+  team_id: number;
+  athlete_id: number;
+  role: string;
+  joined_at: string;
+  // joined fields
+  full_name?: string;
+  avatar_path?: string | null;
+  status?: string | null;
+}
+
+export interface TeamDetailed extends TeamRow {
+  member_count: number;
+  session_count: number;
 }
 
 export interface AthleteRow {
   id: number;
-  class_id: number | null;
   full_name: string;
   dob: string | null;
   gender: string | null;
@@ -17,11 +36,19 @@ export interface AthleteRow {
   join_date: string | null;
   status: string | null;
   notes: string | null;
+  athlete_code: string | null;
+  ethnic_group: string | null;
+  id_card: string | null;
+  email: string | null;
+  address: string | null;
+  dormitory: string | null;
+  height_cm: number | null;
+  weight_kg: number | null;
 }
 
 export interface DisciplineRow {
   id: number;
-  class_id: number | null;
+  team_id: number | null;
   name: string;
   distance_m: number | null;
   series_count: number | null;
@@ -33,7 +60,7 @@ export interface DisciplineRow {
 
 export interface SessionRow {
   id: number;
-  class_id: number | null;
+  team_id: number | null;
   discipline_id: number | null;
   plan_id: number | null;
   session_date: string;
@@ -59,7 +86,7 @@ export interface SessionRecordRow {
 
 export interface TrainingPlanRow {
   id: number;
-  class_id: number | null;
+  team_id: number | null;
   title: string;
   content: string | null;
   discipline_id: number | null;
@@ -68,7 +95,7 @@ export interface TrainingPlanRow {
 
 export interface PlanPeriodRow {
   id: number;
-  class_id: number | null;
+  team_id: number | null;
   period_type: string;
   period_start: string | null;
   period_end: string | null;
@@ -78,7 +105,7 @@ export interface PlanPeriodRow {
 
 export interface ScheduleEventRow {
   id: number;
-  class_id: number | null;
+  team_id: number | null;
   event_type: string;
   title: string;
   start_datetime: string;
@@ -89,6 +116,8 @@ export interface ScheduleEventRow {
   session_id: number | null;
   color: string | null;
   note: string | null;
+  has_attendance?: number;
+  comment_count?: number;
 }
 
 export interface TechnicalErrorRow {
@@ -101,7 +130,7 @@ export interface TechnicalErrorRow {
 
 export interface ResourceRow {
   id: number;
-  class_id: number | null;
+  team_id: number | null;
   name: string;
   resource_type: string;
   unit: string | null;
@@ -127,7 +156,40 @@ export interface CoachJournalRow {
   content: string;
   mood: string | null;
   tags: string | null;
+  created_at: string;
 }
+
+export interface ScoreFormRow {
+  id: number;
+  team_id: number;
+  title: string;
+  note: string | null;
+  created_at: string;
+}
+
+export interface TeamScoreColumnRow {
+  id: number;
+  form_id: number | null;
+  team_id: number;
+  name: string;
+  max_score: number;
+  display_order: number;
+  created_at: string;
+}
+
+export interface AthleteScoreRow {
+  id: number;
+  column_id: number;
+  athlete_id: number;
+  score: number | null;
+  coach_note: string | null;
+  period_start: string;
+  period_end: string | null;
+  created_at: string;
+}
+
+export interface AddMemberPayload { teamId: number; athleteId: number; role?: string }
+export interface RemoveMemberPayload { teamId: number; athleteId: number }
 
 export interface PsychologyRow {
   id: number;
@@ -151,6 +213,18 @@ export interface HealthRow {
   vision_right: string | null;
   injury_status: string | null;
   health_note: string | null;
+}
+
+export interface FitnessRow {
+  id: number;
+  athlete_id: number;
+  assessed_at: string;
+  endurance: number | null;
+  strength: number | null;
+  speed: number | null;
+  flexibility: number | null;
+  balance: number | null;
+  note: string | null;
 }
 
 export interface ProgressPoint {
@@ -203,7 +277,7 @@ export interface ScoreDiscipline {
 }
 
 export interface AthleteDetailed extends AthleteRow {
-  class_name: string | null;
+  team_names: string | null;
   session_count: number;
   attendance_rate: number;
   avg_score: number | null;
@@ -223,7 +297,7 @@ export interface AthleteDisciplineStat {
 }
 
 export interface AthleteProfile {
-  athlete: AthleteRow & { class_name: string | null };
+  athlete: AthleteRow & { team_names: string | null };
   stats: {
     session_count: number;
     present: number;
@@ -237,5 +311,5 @@ export interface AthleteProfile {
   byDiscipline: AthleteDisciplineStat[];
   latestPsych: PsychologyRow | null;
   latestHealth: HealthRow | null;
+  latestFitness: FitnessRow | null;
 }
-

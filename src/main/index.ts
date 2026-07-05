@@ -50,7 +50,7 @@ app.whenReady().then(() => {
   // Auto-seed demo data on first run so a fresh install shows a populated UI
   // without depending on the renderer firing dev:seed.
   try {
-    const count = (rawDb().prepare(`SELECT COUNT(*) AS n FROM classes`).get() as { n: number }).n;
+    const count = (rawDb().prepare(`SELECT COUNT(*) AS n FROM teams`).get() as { n: number }).n;
     if (count === 0) seedDemo();
   } catch (err) {
     console.error('Auto-seed failed:', err);

@@ -92,9 +92,125 @@ export async function installBrowserMock(): Promise<void> {
   const db: Database = saved ? new SQL.Database(fromBase64(saved)) : new SQL.Database();
 
   db.exec('PRAGMA foreign_keys = ON;');
+  
+  // ---- Schema Check & Auto-Wipe for Stale Data ----
+  // If local storage has the old schema (e.g. sessions has class_id but not team_id),
+  // we must wipe it entirely because CREATE TABLE IF NOT EXISTS cannot alter it.
+  const isCompatibleSchema = () => {
+    const tables = db.exec(`SELECT name FROM sqlite_master WHERE type = 'table'`);
+    if (!tables.length) return false;
+    const tableNames = new Set(tables[0].values.map((r: any) => r[0] as string));
+    if (!tableNames.has('teams') || !tableNames.has('team_members') || !tableNames.has('sessions')) return false;
+
+    const sessionCols = db.exec(`PRAGMA table_info(sessions)`);
+    if (!sessionCols.length) return false;
+    // PRAGMA table_info returns [cid, name, type, notnull, dflt_value, pk]
+    const cols = new Set(sessionCols[0].values.map((r: any) => r[1] as string));
+    return cols.has('team_id') && cols.has('plan_id') && !cols.has('class_id');
+  };
+
+  if (saved && !isCompatibleSchema()) {
+    console.warn('[browser-mock] Incompatible schema detected. Wiping local database.');
+    const tables = db.exec(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`);
+    db.exec('PRAGMA foreign_keys = OFF;');
+    if (tables.length) {
+      for (const t of tables[0].values) {
+        db.exec(`DROP TABLE IF EXISTS "${t[0]}"`);
+      }
+    }
+    db.exec('PRAGMA foreign_keys = ON;');
+    localStorage.removeItem(STORAGE_KEY);
+  }
+
+  // Create tables using current schema
   db.exec(SCHEMA_DDL);
+  addMissingColumn('disciplines', 'team_id', 'INTEGER REFERENCES teams(id) ON DELETE CASCADE');
+  addMissingColumn('athletes', 'athlete_code', 'TEXT');
+  addMissingColumn('athletes', 'ethnic_group', 'TEXT');
+  addMissingColumn('athletes', 'id_card', 'TEXT');
+  addMissingColumn('athletes', 'email', 'TEXT');
+  addMissingColumn('athletes', 'address', 'TEXT');
+  addMissingColumn('athletes', 'dormitory', 'TEXT');
+  addMissingColumn('athletes', 'height_cm', 'REAL');
+  addMissingColumn('athletes', 'weight_kg', 'REAL');
+  addMissingColumn('team_score_columns', 'form_id', 'INTEGER REFERENCES score_forms(id) ON DELETE CASCADE');
+  backfillDisciplineTeams();
+  backfillSessionScheduleEvents();
+  backfillScoreForms();
 
   const dbLike = makeDbLike(db);
+
+  function addMissingColumn(table: string, column: string, def: string) {
+    const info = db.exec(`PRAGMA table_info(${table})`);
+    if (!info.length) return;
+    const cols = new Set(info[0].values.map((r: any) => r[1] as string));
+    if (!cols.has(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${def}`);
+  }
+
+  function backfillDisciplineTeams() {
+    const missing = db.exec(`SELECT id FROM disciplines WHERE team_id IS NULL LIMIT 1`);
+    if (!missing.length || missing[0].values.length === 0) return;
+
+    db.exec(`
+      UPDATE disciplines SET team_id = (
+        SELECT s.team_id FROM sessions s
+        WHERE s.discipline_id = disciplines.id AND s.team_id IS NOT NULL
+        GROUP BY s.team_id ORDER BY COUNT(*) DESC LIMIT 1
+      ) WHERE team_id IS NULL;
+    `);
+    const firstTeam = db.exec(`SELECT id FROM teams ORDER BY id LIMIT 1`);
+    const firstTeamId = firstTeam[0]?.values[0]?.[0];
+    if (firstTeamId != null) {
+      db.exec(`UPDATE disciplines SET team_id = ${Number(firstTeamId)} WHERE team_id IS NULL`);
+    }
+  }
+
+  function backfillSessionScheduleEvents() {
+    const res = db.exec(`
+      INSERT INTO schedule_events (team_id, event_type, title, start_datetime, end_datetime, location, plan_id, discipline_id, session_id, color, note)
+      SELECT 
+        s.team_id,
+        CASE WHEN s.plan_id IS NOT NULL THEN 'plan_training' ELSE 'training' END,
+        COALESCE(s.title, 'Buổi tập ngày ' || s.session_date),
+        s.session_date || 'T08:00',
+        s.session_date || 'T10:00',
+        s.location,
+        s.plan_id,
+        s.discipline_id,
+        s.id,
+        CASE WHEN s.plan_id IS NOT NULL THEN '#8b5cf6' ELSE '#2563eb' END,
+        s.note
+      FROM sessions s
+      LEFT JOIN schedule_events se ON se.session_id = s.id
+      WHERE se.id IS NULL
+    `);
+  }
+
+  function backfillScoreForms() {
+    const orphanRes = db.exec(`SELECT tsc.id, tsc.team_id, tsc.name FROM team_score_columns tsc WHERE tsc.form_id IS NULL`);
+    if (!orphanRes.length || !orphanRes[0].values.length) return;
+    const orphans: { id: number; team_id: number }[] = orphanRes[0].values.map((r: any) => ({ id: Number(r[0]), team_id: Number(r[1]) }));
+    const teamGroups: Record<number, number[]> = {};
+    for (const o of orphans) {
+      if (!teamGroups[o.team_id]) teamGroups[o.team_id] = [];
+      teamGroups[o.team_id].push(o.id);
+    }
+    db.exec('BEGIN TRANSACTION');
+    try {
+      for (const [teamIdStr, colIds] of Object.entries(teamGroups)) {
+        const teamId = Number(teamIdStr);
+        const insRes = db.exec(`INSERT INTO score_forms (team_id, title) VALUES (${teamId}, 'Form điểm')`);
+        const formId = (db.exec(`SELECT last_insert_rowid()`)[0].values[0][0] as number);
+        for (const colId of colIds) {
+          db.exec(`UPDATE team_score_columns SET form_id = ${formId} WHERE id = ${colId}`);
+        }
+      }
+      db.exec('COMMIT');
+    } catch (e) {
+      db.exec('ROLLBACK');
+      console.warn('[browser-mock] backfillScoreForms failed', e);
+    }
+  }
 
   const persist = () => {
     try {
@@ -105,7 +221,7 @@ export async function installBrowserMock(): Promise<void> {
   };
 
   // Seed once on a fresh DB.
-  const count = (dbLike.prepare('SELECT COUNT(*) AS n FROM classes').get() as { n: number }).n;
+  const count = (dbLike.prepare('SELECT COUNT(*) AS n FROM teams').get() as { n: number }).n;
   if (count === 0) {
     seedDemo(dbLike);
     persist();
@@ -132,11 +248,15 @@ export async function installBrowserMock(): Promise<void> {
       return { canceled: false, path: a.download };
     },
     'dev:seed': () => {
-      const n = (dbLike.prepare('SELECT COUNT(*) AS n FROM classes').get() as { n: number }).n;
+      const n = (dbLike.prepare('SELECT COUNT(*) AS n FROM teams').get() as { n: number }).n;
       if (n > 0) return { seeded: false, reason: 'already has data' };
       seedDemo(dbLike);
       persist();
       return { seeded: true };
+    },
+    'dev:reset': () => {
+      localStorage.removeItem(STORAGE_KEY);
+      location.reload();
     },
     'app:info': () => ({ version: 'browser-dev', dbPath: '(in-memory)', userData: '(browser)' }),
   };

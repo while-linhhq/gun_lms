@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Save, Upload, ImageIcon } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
 import { useList } from '@/lib/hooks';
-import type { SessionRow, SessionRecordRow, AthleteRow, DisciplineRow } from '@/lib/types';
+import type { SessionRow, SessionRecordRow, DisciplineRow, TeamMemberRow, TeamRow, TrainingPlanRow } from '@/lib/types';
 import {
   Card, PageHeader, Button, Input, Textarea, Select, Label, Badge, Spinner,
 } from '@/components/ui';
@@ -32,28 +32,39 @@ export function SessionDetailPage() {
     queryKey: ['sessions', 'get', sessionId],
     queryFn: () => ipc<SessionRow>('sessions:get', sessionId),
   });
-  const { data: athletes } = useList<AthleteRow>('athletes');
+  const { data: team } = useQuery({
+    queryKey: ['teams', 'get', session?.team_id],
+    queryFn: () => ipc<TeamRow | null>('teams:get', session?.team_id),
+    enabled: !!session?.team_id,
+  });
+  const { data: members } = useQuery({
+    queryKey: ['teams', 'members', session?.team_id],
+    queryFn: () => ipc<TeamMemberRow[]>('teams:members', session?.team_id),
+    enabled: !!session?.team_id,
+  });
   const { data: disciplines } = useList<DisciplineRow>('disciplines');
+  const { data: plans } = useList<TrainingPlanRow>('trainingPlans');
   const { data: records, isLoading } = useQuery({
     queryKey: ['sessionRecords', sessionId],
     queryFn: () => ipc<SessionRecordRow[]>('sessionRecords:listBySession', sessionId),
   });
 
   const discName = disciplines?.find((d) => d.id === session?.discipline_id)?.name ?? '—';
+  const planName = plans?.find((p) => p.id === session?.plan_id)?.title;
 
-  // Build a draft row per active athlete, merging any existing record.
+  // Build a draft row per team member, merging any existing record.
   const [drafts, setDrafts] = useState<Record<number, RecordDraft> | null>(null);
-  const active = (athletes ?? []).filter((a) => a.status === 'active' || a.status == null);
+  const active = (members ?? []).filter((m) => m.status === 'active' || m.status == null);
 
   const initDrafts = () => {
     const map: Record<number, RecordDraft> = {};
     for (const a of active) {
-      const rec = records?.find((r) => r.athlete_id === a.id);
-      map[a.id] = {
+      const rec = records?.find((r) => r.athlete_id === a.athlete_id);
+      map[a.athlete_id] = {
         id: rec?.id,
-        athlete_id: a.id,
-        athlete_name: a.full_name,
-        attendance_status: rec?.attendance_status ?? 'present',
+        athlete_id: a.athlete_id,
+        athlete_name: a.full_name || 'VĐV',
+        attendance_status: rec?.attendance_status || 'present',
         performance_score: rec?.performance_score != null ? String(rec.performance_score) : '',
         live_ammo: rec?.live_ammo != null ? String(rec.live_ammo) : '',
         dry_fire: rec?.dry_fire != null ? String(rec.dry_fire) : '',
@@ -65,7 +76,7 @@ export function SessionDetailPage() {
   };
 
   // Lazily init once data is present.
-  if (drafts === null && athletes && records !== undefined) {
+  if (drafts === null && members && records !== undefined) {
     initDrafts();
   }
 
@@ -102,19 +113,29 @@ export function SessionDetailPage() {
       </button>
       <PageHeader
         title={session?.title ?? 'Buổi tập'}
-        subtitle={`${session?.session_date ?? ''} • ${discName}${session?.location ? ` • ${session.location}` : ''}`}
+        subtitle={`${team?.name ? `${team.name} • ` : ''}${session?.session_date ?? ''} • ${discName}${session?.location ? ` • ${session.location}` : ''}`}
         actions={<Button variant="primary" onClick={saveAll}><Save size={16} /> Lưu tất cả</Button>}
       />
 
+      {planName && session?.plan_id && (
+        <Card className="mb-4 flex items-center justify-between border-l-4 border-l-[#8b5cf6] p-3">
+          <div>
+            <div className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">Giáo án áp dụng</div>
+            <div className="font-semibold text-[var(--text)]">📘 {planName}</div>
+          </div>
+          <Button onClick={() => nav(`/plans/library/${session.plan_id}`)}>Xem giáo án</Button>
+        </Card>
+      )}
+
       <div className="space-y-3">
         {active.map((a) => {
-          const d = drafts[a.id];
+          const d = drafts[a.athlete_id];
           if (!d) return null;
           return (
             <AthleteRecordCard
-              key={a.id}
+              key={a.athlete_id}
               draft={d}
-              onChange={(p) => patch(a.id, p)}
+              onChange={(p) => patch(a.athlete_id, p)}
               onSave={() => saveRow(d)}
             />
           );
@@ -135,20 +156,40 @@ function AthleteRecordCard({
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
+  const [photoError, setPhotoError] = useState('');
 
   const onPickFile = async (file: File) => {
+    if (!file.type.startsWith('image/')) {
+      setPhotoError('Tệp không phải ảnh');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setPhotoError('Ảnh tối đa 10MB');
+      return;
+    }
     setUploading(true);
+    setPhotoError('');
     try {
-      const buf = await file.arrayBuffer();
-      const b64 = btoa(String.fromCharCode(...new Uint8Array(buf)));
+      // Read as data URL to avoid stack overflow from large typed array spread
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(r.result as string);
+        r.onerror = () => reject(new Error('Không đọc được ảnh'));
+        r.readAsDataURL(file);
+      });
+      const base64 = dataUrl.split(',')[1];
       const res = await ipc<{ path: string }>('media:saveImage', {
         sub: 'sessions',
         fileName: file.name,
-        dataBase64: b64,
+        dataBase64: base64,
       });
       onChange({ confirm_photo_path: res.path });
+    } catch (err: any) {
+      setPhotoError(err?.message ?? 'Lỗi tải ảnh');
     } finally {
       setUploading(false);
+      // Reset input so same file can be re-selected
+      if (fileRef.current) fileRef.current.value = '';
     }
   };
 
@@ -193,11 +234,30 @@ function AthleteRecordCard({
               type="file"
               accept="image/*"
               className="hidden"
-              onChange={(e) => { const f = e.target.files?.[0]; if (f) onPickFile(f); }}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void onPickFile(f);
+              }}
             />
             <Button className="w-full" onClick={() => fileRef.current?.click()} disabled={uploading}>
-              {uploading ? '...' : draft.confirm_photo_path ? <><ImageIcon size={14} /> Đã có ảnh</> : <><Upload size={14} /> Tải ảnh</>}
+              {uploading ? 'Đang tải...' : draft.confirm_photo_path ? <><ImageIcon size={14} /> Đã có ảnh</> : <><Upload size={14} /> Tải ảnh</>}
             </Button>
+            {photoError && <p className="mt-1 text-xs text-red-500">{photoError}</p>}
+            {draft.confirm_photo_path && (
+              <div className="mt-2 space-y-1">
+                <img
+                  src={draft.confirm_photo_path}
+                  alt="Xác nhận"
+                  className="h-20 w-20 rounded border border-[var(--border)] object-cover"
+                />
+                <button
+                  className="text-xs text-red-500 hover:underline"
+                  onClick={() => onChange({ confirm_photo_path: null })}
+                >
+                  Xóa ảnh
+                </button>
+              </div>
+            )}
           </div>
           <div className="col-span-4">
             <Label>Nhận xét kết quả</Label>

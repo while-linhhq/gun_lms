@@ -80,34 +80,109 @@ export function createHandlers(db: DbLike): HandlerMap {
   }
 
   // ---- Simple CRUD entities ----
-  crud('classes', 'classes', ['name', 'description']);
+  crud('teams', 'teams', ['name', 'description', 'status']);
   crud('athletes', 'athletes', [
-    'class_id', 'full_name', 'dob', 'gender', 'phone',
+    'full_name', 'dob', 'gender', 'phone',
     'avatar_path', 'join_date', 'status', 'notes',
+    'athlete_code', 'ethnic_group', 'id_card', 'email',
+    'address', 'dormitory', 'height_cm', 'weight_kg',
   ]);
   crud('disciplines', 'disciplines', [
-    'class_id', 'name', 'distance_m', 'series_count',
+    'team_id', 'name', 'distance_m', 'series_count',
     'shots_per_series', 'max_score', 'scoring_type', 'is_active',
   ]);
   crud('trainingPlans', 'training_plans', [
-    'class_id', 'title', 'content', 'discipline_id', 'tags',
+    'team_id', 'title', 'content', 'discipline_id', 'tags',
   ]);
   crud('plansPeriod', 'plans_period', [
-    'class_id', 'period_type', 'period_start', 'period_end', 'title', 'content',
+    'team_id', 'period_type', 'period_start', 'period_end', 'title', 'content',
   ]);
   crud('scheduleEvents', 'schedule_events', [
-    'class_id', 'event_type', 'title', 'start_datetime', 'end_datetime',
+    'team_id', 'event_type', 'title', 'start_datetime', 'end_datetime',
     'location', 'plan_id', 'discipline_id', 'session_id', 'color', 'note',
   ]);
+  h['scheduleEvents:listWithAttendance'] = () => db.prepare(`
+    SELECT se.*,
+      COALESCE((
+        SELECT CASE WHEN COUNT(sr.id) > 0 THEN 1 ELSE 0 END
+        FROM sessions s
+        LEFT JOIN session_records sr ON sr.session_id = s.id
+        WHERE (
+          s.id = se.session_id
+          OR (
+            se.session_id IS NULL
+            AND s.team_id = se.team_id
+            AND s.session_date = substr(se.start_datetime, 1, 10)
+            AND (s.discipline_id = se.discipline_id OR s.discipline_id IS NULL OR se.discipline_id IS NULL)
+          )
+        )
+      ), 0) AS has_attendance,
+      COALESCE((
+        SELECT COUNT(cj.id)
+        FROM sessions s
+        LEFT JOIN coach_journal cj ON cj.session_id = s.id
+        WHERE (
+          s.id = se.session_id
+          OR (
+            se.session_id IS NULL
+            AND s.team_id = se.team_id
+            AND s.session_date = substr(se.start_datetime, 1, 10)
+            AND (s.discipline_id = se.discipline_id OR s.discipline_id IS NULL OR se.discipline_id IS NULL)
+          )
+        )
+      ), 0) AS comment_count
+    FROM schedule_events se
+    ORDER BY se.id DESC
+  `).all();
   crud('technicalErrors', 'technical_errors', [
     'name', 'category', 'description', 'is_active',
   ]);
   crud('resources', 'resources', [
-    'class_id', 'name', 'resource_type', 'unit', 'current_qty', 'min_qty', 'note',
+    'team_id', 'name', 'resource_type', 'unit', 'current_qty', 'min_qty', 'note',
   ]);
   crud('coachJournal', 'coach_journal', [
     'session_id', 'journal_date', 'content', 'mood', 'tags',
   ]);
+  crud('scoreForms', 'score_forms', [
+    'team_id', 'title', 'note',
+  ]);
+  crud('teamScoreColumns', 'team_score_columns', [
+    'form_id', 'team_id', 'name', 'max_score', 'display_order',
+  ]);
+  crud('athleteScores', 'athlete_scores', [
+    'column_id', 'athlete_id', 'score', 'coach_note', 'period_start', 'period_end',
+  ]);
+
+  // ---- Score form sheet data ----
+  h['scoreForms:listDetailed'] = () => {
+    return db.prepare(`
+      SELECT sf.*,
+        t.name AS team_name,
+        (SELECT COUNT(*) FROM team_score_columns c WHERE c.form_id = sf.id) AS column_count,
+        (SELECT COUNT(*) FROM team_members tm WHERE tm.team_id = sf.team_id) AS athlete_count
+      FROM score_forms sf
+      LEFT JOIN teams t ON t.id = sf.team_id
+      ORDER BY sf.id DESC
+    `).all();
+  };
+
+  h['scoreForms:getDetail'] = (formId: number) => {
+    return db.prepare(`
+      SELECT sf.*, t.name AS team_name
+      FROM score_forms sf
+      LEFT JOIN teams t ON t.id = sf.team_id
+      WHERE sf.id = ?
+    `).get(formId);
+  };
+
+  h['scoreForms:columns'] = (formId: number) => {
+    return db.prepare(`
+      SELECT * FROM team_score_columns
+      WHERE form_id = ?
+      ORDER BY display_order ASC, id ASC
+    `).all(formId);
+  };
+
   crud('athletePsychology', 'athlete_psychology', [
     'athlete_id', 'assessed_at', 'confidence', 'anxiety', 'focus', 'motivation', 'note',
   ]);
@@ -115,8 +190,12 @@ export function createHandlers(db: DbLike): HandlerMap {
     'athlete_id', 'recorded_at', 'height', 'weight', 'resting_hr',
     'vision_left', 'vision_right', 'injury_status', 'health_note',
   ]);
+  crud('athleteFitness', 'athlete_fitness', [
+    'athlete_id', 'assessed_at', 'endurance', 'strength', 'speed',
+    'flexibility', 'balance', 'note',
+  ]);
   crud('sessions', 'sessions', [
-    'class_id', 'discipline_id', 'plan_id', 'session_date', 'location', 'title', 'note',
+    'team_id', 'discipline_id', 'plan_id', 'session_date', 'location', 'title', 'note',
   ]);
 
   // ---- Sessions with nested records ----
@@ -288,59 +367,73 @@ export function createHandlers(db: DbLike): HandlerMap {
 
   // List all athletes with derived stats for the roster table.
   h['athletes:listDetailed'] = () => {
-    const athletes = db.prepare(`
-      SELECT a.*, c.name AS class_name
+    const rows = db.prepare(`
+      WITH 
+        stat AS (
+          SELECT athlete_id,
+            COUNT(*) AS total_records,
+            SUM(CASE WHEN attendance_status IN ('present','late') THEN 1 ELSE 0 END) AS present,
+            ROUND(AVG(performance_score), 1) AS avg_score,
+            MAX(performance_score) AS best_score
+          FROM session_records
+          GROUP BY athlete_id
+        ),
+        main_disc AS (
+          SELECT athlete_id, discipline_name FROM (
+            SELECT sr.athlete_id, d.name AS discipline_name,
+                   ROW_NUMBER() OVER(PARTITION BY sr.athlete_id ORDER BY COUNT(*) DESC) as rn
+            FROM session_records sr
+            JOIN sessions s ON s.id = sr.session_id
+            JOIN disciplines d ON d.id = s.discipline_id
+            GROUP BY sr.athlete_id, d.id
+          ) WHERE rn = 1
+        ),
+        recent3 AS (
+          SELECT athlete_id, performance_score AS score,
+                 ROW_NUMBER() OVER(PARTITION BY athlete_id ORDER BY s.session_date DESC, s.id DESC) as rn
+          FROM session_records sr
+          JOIN sessions s ON s.id = sr.session_id
+          WHERE sr.performance_score IS NOT NULL
+        )
+      SELECT a.*,
+        GROUP_CONCAT(t.name, ', ') AS team_names,
+        COALESCE(st.total_records, 0) AS total_records,
+        st.present,
+        st.avg_score,
+        st.best_score,
+        md.discipline_name AS main_discipline,
+        (SELECT score FROM recent3 WHERE athlete_id = a.id AND rn = 1) AS r1,
+        (SELECT score FROM recent3 WHERE athlete_id = a.id AND rn = 2) AS r2,
+        (SELECT score FROM recent3 WHERE athlete_id = a.id AND rn = 3) AS r3
       FROM athletes a
-      LEFT JOIN classes c ON c.id = a.class_id
+      LEFT JOIN team_members tm ON tm.athlete_id = a.id
+      LEFT JOIN teams t ON t.id = tm.team_id
+      LEFT JOIN stat st ON st.athlete_id = a.id
+      LEFT JOIN main_disc md ON md.athlete_id = a.id
+      GROUP BY a.id
       ORDER BY a.full_name COLLATE NOCASE ASC
     `).all() as any[];
 
-    return athletes.map((a) => {
-      const stat = db.prepare(`
-        SELECT
-          COUNT(*) AS total_records,
-          SUM(CASE WHEN attendance_status IN ('present','late') THEN 1 ELSE 0 END) AS present,
-          ROUND(AVG(performance_score), 1) AS avg_score,
-          MAX(performance_score) AS best_score
-        FROM session_records
-        WHERE athlete_id = ?
-      `).get(a.id) as {
-        total_records: number; present: number | null;
-        avg_score: number | null; best_score: number | null;
-      };
-
-      // Last score + main discipline (most sessions).
-      const mainDisc = db.prepare(`
-        SELECT d.name AS discipline_name, COUNT(*) AS n
-        FROM session_records sr
-        JOIN sessions s ON s.id = sr.session_id
-        JOIN disciplines d ON d.id = s.discipline_id
-        WHERE sr.athlete_id = ?
-        GROUP BY d.id ORDER BY n DESC LIMIT 1
-      `).get(a.id) as { discipline_name: string; n: number } | undefined;
-
-      // Declining flag: last 3 scores strictly descending.
-      const recent = (db.prepare(`
-        SELECT sr.performance_score AS score
-        FROM session_records sr
-        JOIN sessions s ON s.id = sr.session_id
-        WHERE sr.athlete_id = ? AND sr.performance_score IS NOT NULL
-        ORDER BY s.session_date DESC, s.id DESC LIMIT 3
-      `).all(a.id) as { score: number }[]).map((r) => r.score);
-      const declining = recent.length === 3 && recent[0] < recent[1] && recent[1] < recent[2];
-
-      const total = stat.total_records || 0;
-      const attendanceRate = total ? +(((stat.present ?? 0) / total) * 100).toFixed(0) : 0;
+    return rows.map((r) => {
+      const total = r.total_records || 0;
+      const attendanceRate = total ? +(((r.present ?? 0) / total) * 100).toFixed(0) : 0;
+      const declining = (r.r1 !== null && r.r2 !== null && r.r3 !== null) && 
+                        (r.r1 < r.r2 && r.r2 < r.r3);
+      
+      const { 
+        total_records, present, r1, r2, r3, 
+        ...safeRow 
+      } = r;
 
       return {
-        ...a,
-        class_name: a.class_name ?? null,
+        ...safeRow,
+        team_names: r.team_names ?? null,
         session_count: total,
         attendance_rate: attendanceRate,
-        avg_score: stat.avg_score ?? null,
-        best_score: stat.best_score ?? null,
-        last_score: recent[0] ?? null,
-        main_discipline: mainDisc?.discipline_name ?? null,
+        avg_score: r.avg_score ?? null,
+        best_score: r.best_score ?? null,
+        last_score: r.r1 ?? null,
+        main_discipline: r.main_discipline ?? null,
         declining,
       };
     });
@@ -349,10 +442,13 @@ export function createHandlers(db: DbLike): HandlerMap {
   // Full profile aggregate for the detail header.
   h['athletes:profile'] = (athleteId: number) => {
     const athlete = db.prepare(`
-      SELECT a.*, c.name AS class_name
+      SELECT a.*,
+        GROUP_CONCAT(t.name, ', ') AS team_names
       FROM athletes a
-      LEFT JOIN classes c ON c.id = a.class_id
+      LEFT JOIN team_members tm ON tm.athlete_id = a.id
+      LEFT JOIN teams t ON t.id = tm.team_id
       WHERE a.id = ?
+      GROUP BY a.id
     `).get(athleteId) as any;
     if (!athlete) return null;
 
@@ -393,6 +489,10 @@ export function createHandlers(db: DbLike): HandlerMap {
       SELECT * FROM athlete_health WHERE athlete_id = ? ORDER BY recorded_at DESC LIMIT 1
     `).get(athleteId) as any;
 
+    const latestFitness = db.prepare(`
+      SELECT * FROM athlete_fitness WHERE athlete_id = ? ORDER BY assessed_at DESC LIMIT 1
+    `).get(athleteId) as any;
+
     const total = stat.total_records || 0;
     const attendanceRate = total ? +(((stat.present ?? 0) / total) * 100).toFixed(0) : 0;
 
@@ -411,6 +511,7 @@ export function createHandlers(db: DbLike): HandlerMap {
       byDiscipline,
       latestPsych: latestPsych ?? null,
       latestHealth: latestHealth ?? null,
+      latestFitness: latestFitness ?? null,
     };
   };
 
@@ -497,36 +598,53 @@ export function createHandlers(db: DbLike): HandlerMap {
       WHERE strftime('%Y-%m', s.session_date) = strftime('%Y-%m', 'now')
     `).get() as { ammo: number };
 
-    const disciplines = db.prepare(`SELECT id FROM disciplines WHERE is_active = 1`).all() as { id: number }[];
+    const trendRows = db.prepare(`
+      SELECT
+        a.id AS athlete_id,
+        a.full_name,
+        d.id AS discipline_id,
+        d.name AS discipline_name,
+        sr.performance_score AS score,
+        s.session_date
+      FROM session_records sr
+      JOIN athletes a ON a.id = sr.athlete_id
+      JOIN sessions s ON s.id = sr.session_id
+      JOIN disciplines d ON d.id = s.discipline_id
+      WHERE sr.performance_score IS NOT NULL AND d.is_active = 1
+      ORDER BY a.id ASC, d.id ASC, s.session_date ASC, s.id ASC
+    `).all() as {
+      athlete_id: number; full_name: string; discipline_id: number; discipline_name: string;
+      score: number; session_date: string;
+    }[];
+
+    const grouped = new Map<string, typeof trendRows>();
+    for (const row of trendRows) {
+      const key = `${row.athlete_id}:${row.discipline_id}`;
+      const bucket = grouped.get(key);
+      if (bucket) bucket.push(row);
+      else grouped.set(key, [row]);
+    }
+
     const allTrends: any[] = [];
-    for (const d of disciplines) {
-      const athletes = db.prepare(`
-        SELECT DISTINCT a.id, a.full_name
-        FROM athletes a
-        JOIN session_records sr ON sr.athlete_id = a.id
-        JOIN sessions s ON s.id = sr.session_id
-        WHERE s.discipline_id = ? AND sr.performance_score IS NOT NULL
-      `).all(d.id) as { id: number; full_name: string }[];
-      const discName = (db.prepare(`SELECT name FROM disciplines WHERE id = ?`).get(d.id) as { name: string } | undefined)?.name ?? '';
-      for (const a of athletes) {
-        const scores = (db.prepare(`
-          SELECT sr.performance_score AS score
-          FROM session_records sr
-          JOIN sessions s ON s.id = sr.session_id
-          WHERE sr.athlete_id = ? AND s.discipline_id = ? AND sr.performance_score IS NOT NULL
-          ORDER BY s.session_date ASC, s.id ASC
-        `).all(a.id, d.id) as { score: number }[]).map((r) => r.score);
-        if (scores.length < 2) continue;
-        const delta = +(scores[scores.length - 1] - scores[0]).toFixed(2);
-        const last10 = scores.slice(-10);
-        const avg10 = +(last10.reduce((s, v) => s + v, 0) / last10.length).toFixed(2);
-        allTrends.push({
-          athlete_id: a.id, full_name: a.full_name,
-          discipline_id: d.id, discipline_name: discName,
-          first_score: scores[0], last_score: scores[scores.length - 1],
-          delta, avg_last10: avg10, points: [], declining3: false,
-        });
-      }
+    for (const pointsRows of grouped.values()) {
+      if (pointsRows.length < 2) continue;
+      const first = pointsRows[0];
+      const scores = pointsRows.map((r) => r.score);
+      const delta = +(scores[scores.length - 1] - scores[0]).toFixed(2);
+      const last10 = scores.slice(-10);
+      const avg10 = +(last10.reduce((s, v) => s + v, 0) / last10.length).toFixed(2);
+      allTrends.push({
+        athlete_id: first.athlete_id,
+        full_name: first.full_name,
+        discipline_id: first.discipline_id,
+        discipline_name: first.discipline_name,
+        first_score: scores[0],
+        last_score: scores[scores.length - 1],
+        delta,
+        avg_last10: avg10,
+        points: pointsRows.map((r) => ({ score: r.score, session_date: r.session_date })),
+        declining3: false,
+      });
     }
     const sorted = [...allTrends].sort((x, y) => y.delta - x.delta);
     const topImproved = sorted.filter((t) => t.delta > 0).slice(0, 5);
@@ -541,6 +659,166 @@ export function createHandlers(db: DbLike): HandlerMap {
       ammoThisMonth: ammoRow.ammo,
       topImproved, topDeclined, lowStock,
     };
+  };
+
+  // ---- Teams: create with full content (members, disciplines, sessions) ----
+  h['teams:createWithContent'] = (payload: {
+    name: string;
+    description?: string | null;
+    members: { athleteId: number; role?: string }[];
+    disciplines: { name: string; distance_m?: number; series_count?: number; shots_per_series?: number; max_score?: number; scoring_type?: string }[];
+    sessions: { disciplineName?: string; session_date: string; title?: string; location?: string }[];
+  }) => {
+    return db.transaction(() => {
+      const teamId = (db.prepare(`INSERT INTO teams (name, description) VALUES (?, ?)`).run(payload.name, payload.description || null).lastInsertRowid as number);
+      const insMember = db.prepare(`INSERT OR IGNORE INTO team_members (team_id, athlete_id, role) VALUES (?, ?, ?)`);
+      for (const m of payload.members) insMember.run(teamId, m.athleteId, m.role ?? 'member');
+      const insDisc = db.prepare(`INSERT INTO disciplines (team_id, name, distance_m, series_count, shots_per_series, max_score, scoring_type) VALUES (?, ?, ?, ?, ?, ?, ?)`);
+      for (const d of payload.disciplines) {
+        insDisc.run(teamId, d.name, d.distance_m ?? null, d.series_count ?? null, d.shots_per_series ?? null, d.max_score ?? null, d.scoring_type ?? null);
+      }
+      const insSess = db.prepare(`INSERT INTO sessions (team_id, discipline_id, session_date, title, location) VALUES (?, (SELECT id FROM disciplines WHERE team_id = ? AND name = ? LIMIT 1), ?, ?, ?)`);
+      for (const s of payload.sessions) {
+        insSess.run(teamId, teamId, s.disciplineName ?? '', s.session_date, s.title || null, s.location || null);
+      }
+      return { id: teamId };
+    })();
+  };
+
+  // ---- Teams: enriched list with member/session counts ----
+  h['teams:listDetailed'] = () => {
+    return db.prepare(`
+      SELECT t.*,
+        (SELECT COUNT(*) FROM team_members tm WHERE tm.team_id = t.id) AS member_count,
+        (SELECT COUNT(*) FROM sessions s WHERE s.team_id = t.id) AS session_count
+      FROM teams t
+      ORDER BY t.id DESC
+    `).all();
+  };
+
+  // ---- Team detail (single) ----
+  h['teams:getDetail'] = (teamId: number) => {
+    return db.prepare(`
+      SELECT t.*,
+        (SELECT COUNT(*) FROM team_members tm WHERE tm.team_id = t.id) AS member_count,
+        (SELECT COUNT(*) FROM sessions s WHERE s.team_id = t.id) AS session_count
+      FROM teams t
+      WHERE t.id = ?
+    `).get(teamId);
+  };
+
+  // ---- Team members ----
+  h['teams:members'] = (teamId: number) => {
+    return db.prepare(`
+      SELECT tm.*, a.full_name, a.avatar_path, a.status
+      FROM team_members tm
+      JOIN athletes a ON a.id = tm.athlete_id
+      WHERE tm.team_id = ?
+      ORDER BY a.full_name COLLATE NOCASE ASC
+    `).all(teamId);
+  };
+
+  h['teams:addMember'] = (teamId: number, athleteId: number, role?: string) => {
+    const info = db.prepare(`
+      INSERT OR IGNORE INTO team_members (team_id, athlete_id, role) VALUES (?, ?, ?)
+    `).run(teamId, athleteId, role ?? 'member');
+    return { id: info.lastInsertRowid };
+  };
+
+  h['teams:removeMember'] = (teamId: number, athleteId: number) => {
+    db.prepare(`DELETE FROM team_members WHERE team_id = ? AND athlete_id = ?`)
+      .run(teamId, athleteId);
+    return { teamId, athleteId };
+  };
+
+  // ---- Team sessions (direct FK sessions.team_id) ----
+  h['teams:sessions'] = (teamId: number) => {
+    return db.prepare(`
+      SELECT s.*, d.name AS discipline_name, tp.title AS plan_title,
+        sev.start_datetime, sev.end_datetime, sev.color
+      FROM sessions s
+      LEFT JOIN disciplines d ON d.id = s.discipline_id
+      LEFT JOIN training_plans tp ON tp.id = s.plan_id
+      LEFT JOIN schedule_events sev ON sev.session_id = s.id
+      WHERE s.team_id = ?
+      ORDER BY s.session_date DESC
+    `).all(teamId);
+  };
+
+  // Create a session directly inside a team
+  h['teams:createSession'] = (teamId: number, payload: Record<string, any>) => {
+    const startTime = payload.start_time || '08:00';
+    const endTime = payload.end_time || '10:00';
+    const startDt = `${payload.session_date}T${startTime}`;
+    const endDt = endTime && payload.session_date ? `${payload.session_date}T${endTime}` : null;
+    const eventType = payload.plan_id ? 'plan_training' : 'training';
+    const eventColor = eventType === 'plan_training' ? '#8b5cf6' : '#2563eb';
+
+    const sessInfo = db.prepare(`
+      INSERT INTO sessions (team_id, discipline_id, plan_id, session_date, location, title, note)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      teamId,
+      payload.discipline_id ?? null,
+      payload.plan_id ?? null,
+      payload.session_date,
+      payload.location ?? null,
+      payload.title ?? null,
+      payload.note ?? null,
+    );
+    const sessionId = sessInfo.lastInsertRowid;
+
+    // Also create a schedule_event so this session appears on the calendar.
+    db.prepare(`
+      INSERT INTO schedule_events (team_id, event_type, title, start_datetime, end_datetime, location, plan_id, discipline_id, session_id, color, note)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      teamId, eventType,
+      payload.title || `Buổi tập ngày ${payload.session_date}`,
+      startDt, endDt,
+      payload.location ?? null,
+      payload.plan_id ?? null,
+      payload.discipline_id ?? null,
+      sessionId,
+      eventColor,
+      payload.note ?? null,
+    );
+
+    return db.prepare(`SELECT s.*, ? AS start_datetime, ? AS end_datetime FROM sessions s WHERE s.id = ?`)
+      .get(startDt, endDt, sessionId);
+  };
+
+  // ---- Sessions enriched list (with team name) ----
+  h['sessions:listDetailed'] = (filter?: Record<string, any>) => {
+    let sql = `
+      SELECT s.*, d.name AS discipline_name, t.name AS team_name, tp.title AS plan_title,
+        sev.start_datetime, sev.end_datetime, sev.color
+      FROM sessions s
+      LEFT JOIN disciplines d ON d.id = s.discipline_id
+      LEFT JOIN teams t ON t.id = s.team_id
+      LEFT JOIN training_plans tp ON tp.id = s.plan_id
+      LEFT JOIN schedule_events sev ON sev.session_id = s.id
+    `;
+    const where: string[] = [];
+    const params: any[] = [];
+    if (filter?.team_id) {
+      where.push(`s.team_id = ?`);
+      params.push(filter.team_id);
+    }
+    if (where.length) sql += ` WHERE ${where.join(' AND ')}`;
+    sql += ` ORDER BY s.session_date DESC, s.id DESC`;
+    return db.prepare(sql).all(...params);
+  };
+
+  // ---- Athletes not yet in a team (for the "add member" picker) ----
+  h['teams:availableAthletes'] = (teamId: number) => {
+    return db.prepare(`
+      SELECT a.id, a.full_name, a.avatar_path
+      FROM athletes a
+      WHERE a.status = 'active'
+        AND a.id NOT IN (SELECT athlete_id FROM team_members WHERE team_id = ?)
+      ORDER BY a.full_name COLLATE NOCASE ASC
+    `).all(teamId);
   };
 
   return h;

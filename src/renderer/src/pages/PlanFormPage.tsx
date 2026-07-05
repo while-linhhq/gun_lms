@@ -1,0 +1,207 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import ReactQuill from 'react-quill-new';
+import 'react-quill-new/dist/quill.snow.css';
+
+// Register custom numeric font sizes (pt)
+const SizeStyle = ReactQuill.Quill.import('attributors/style/size') as any;
+SizeStyle.whitelist = [
+  '8pt', '9pt', '10pt', '11pt', '12pt', '13pt', '14pt', '15pt',
+  '16pt', '18pt', '20pt', '22pt', '24pt', '28pt', '32pt', '36pt', '42pt', '48pt', '60pt', '72pt',
+];
+(ReactQuill.Quill as any).register('attributors/style/size', SizeStyle, true);
+import { ArrowLeft, Save } from 'lucide-react';
+import { useCreate, useGet, useList, useUpdate } from '@/lib/hooks';
+import type { DisciplineRow, TeamRow, TrainingPlanRow } from '@/lib/types';
+import { Button, Card, Input, Label, PageHeader, Select, Spinner } from '@/components/ui';
+
+const quillModules = {
+  toolbar: {
+    container: [
+      [{ font: [] }],
+      [{ size: ['8pt', '9pt', '10pt', '11pt', '12pt', false, '14pt', '16pt', '18pt', '20pt', '24pt', '28pt', '32pt', '36pt', '42pt', '48pt', '60pt', '72pt'] }],
+      ['bold', 'italic', 'underline', 'strike'],
+      [{ color: [] }, { background: [] }],
+      [{ script: 'super' }, { script: 'sub' }],
+      [{ header: [1, 2, 3, false] }],
+      [{ list: 'ordered' }, { list: 'bullet' }],
+      [{ indent: '-1' }, { indent: '+1' }],
+      [{ align: [] }],
+      ['blockquote', 'code-block'],
+      ['table'],
+      ['link', 'image', 'video'],
+      ['clean'],
+    ],
+    handlers: {
+      table(this: { quill: any }) {
+        const cols = prompt('Số cột:', '3');
+        const rows = prompt('Số dòng:', '3');
+        if (rows && cols) {
+          const t = this.quill.getModule('table');
+          if (t) t.insertTable(parseInt(rows, 10), parseInt(cols, 10));
+        }
+      },
+      image(this: { quill: any }) {
+        const url = prompt('Nhập URL hình ảnh:', '');
+        if (url) this.quill.format('image', url);
+      },
+      video(this: { quill: any }) {
+        const url = prompt('Nhập URL video:', '');
+        if (url) this.quill.format('video', url);
+      },
+    },
+  },
+  table: true,
+};
+
+const quillFormats = [
+  'font', 'size',
+  'bold', 'italic', 'underline', 'strike',
+  'color', 'background',
+  'script',
+  'header',
+  'list', 'bullet',
+  'indent',
+  'align',
+  'blockquote', 'code-block',
+  'table',
+  'link', 'image', 'video',
+];
+
+export function PlanFormPage() {
+  const nav = useNavigate();
+  const { id } = useParams();
+  const planId = id ? Number(id) : null;
+  const isEdit = Number.isFinite(planId ?? NaN);
+
+  const { data: plan, isLoading } = useGet<TrainingPlanRow>('trainingPlans', planId);
+  const { data: disciplines = [] } = useList<DisciplineRow>('disciplines');
+  const { data: teams = [] } = useList<TeamRow>('teams');
+  const create = useCreate<TrainingPlanRow>('trainingPlans');
+  const update = useUpdate<TrainingPlanRow>('trainingPlans');
+
+  const [form, setForm] = useState({
+    title: '',
+    team_id: 0,
+    discipline_id: 0,
+    tags: '',
+    content: '',
+  });
+
+  useEffect(() => {
+    if (!plan) return;
+    setForm({
+      title: plan.title ?? '',
+      team_id: plan.team_id ?? 0,
+      discipline_id: plan.discipline_id ?? 0,
+      tags: plan.tags ?? '',
+      content: plan.content ?? '',
+    });
+  }, [plan]);
+
+  const title = useMemo(() => (isEdit ? 'Chỉnh sửa giáo án' : 'Tạo giáo án mới'), [isEdit]);
+  const teamDiscs = disciplines.filter((d) => d.team_id === form.team_id);
+
+  const save = async () => {
+    if (!form.title.trim()) return;
+
+    const payload = {
+      title: form.title.trim(),
+      team_id: form.team_id || null,
+      discipline_id: form.discipline_id || null,
+      tags: form.tags.trim(),
+      content: form.content,
+    };
+
+    if (isEdit && planId) {
+      await update.mutateAsync({ id: planId, payload });
+      nav('/plans');
+      return;
+    }
+
+    const created = await create.mutateAsync(payload);
+    nav(`/plans/library/${created.id}`);
+  };
+
+  if (isEdit && isLoading) return <Spinner />;
+
+  return (
+    <div className="space-y-5 pb-8">
+      <PageHeader
+        title={title}
+        subtitle="Soạn nội dung giáo án trực tiếp trong phần mềm với trình soạn thảo định dạng giống Word."
+        actions={
+          <div className="flex gap-2">
+            <Button onClick={() => nav('/plans')}>
+              <ArrowLeft size={16} /> Quay lại
+            </Button>
+            <Button variant="primary" onClick={save} disabled={create.isPending || update.isPending}>
+              <Save size={16} /> Lưu giáo án
+            </Button>
+          </div>
+        }
+      />
+
+      <Card className="p-5">
+        <div className="grid gap-4 lg:grid-cols-[1fr_280px]">
+          <div className="space-y-4">
+            <div>
+              <Label>Tiêu đề giáo án</Label>
+              <Input
+                value={form.title}
+                onChange={(e) => setForm({ ...form, title: e.target.value })}
+                placeholder="Ví dụ: Giáo án kiểm soát cò 10m súng ngắn hơi"
+              />
+            </div>
+
+            <div>
+              <Label>Nội dung giáo án</Label>
+              <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-white [&_.ql-container]:min-h-[520px] [&_.ql-editor]:min-h-[520px]">
+                <ReactQuill
+                  theme="snow"
+                  value={form.content}
+                  onChange={(content) => setForm({ ...form, content })}
+                  modules={quillModules}
+                  formats={quillFormats}
+                  placeholder="Soạn giáo án: mục tiêu, nội dung khởi động, bài tập chính, khối lượng bắn, lỗi cần sửa, ghi chú HLV..."
+                />
+              </div>
+            </div>
+          </div>
+
+          <aside className="space-y-4 rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)] p-4">
+            <div>
+              <Label>Đội áp dụng</Label>
+              <Select value={form.team_id} onChange={(e) => setForm({ ...form, team_id: Number(e.target.value), discipline_id: 0 })}>
+                <option value={0}>— Không gắn đội —</option>
+                {teams.map((team) => (
+                  <option key={team.id} value={team.id}>{team.name}</option>
+                ))}
+              </Select>
+            </div>
+
+            <div>
+              <Label>Nội dung áp dụng</Label>
+              <Select value={form.discipline_id} onChange={(e) => setForm({ ...form, discipline_id: Number(e.target.value) })}>
+                <option value={0}>— Không gắn nội dung —</option>
+                {teamDiscs.map((d) => (
+                  <option key={d.id} value={d.id}>{d.name}</option>
+                ))}
+              </Select>
+            </div>
+
+            <div>
+              <Label>Tags</Label>
+              <Input
+                value={form.tags}
+                onChange={(e) => setForm({ ...form, tags: e.target.value })}
+                placeholder="cơ bản, cò, tâm lý"
+              />
+              <p className="mt-1 text-xs text-[var(--text-muted)]">Phân cách bằng dấu phẩy.</p>
+            </div>
+          </aside>
+        </div>
+      </Card>
+    </div>
+  );
+}

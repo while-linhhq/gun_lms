@@ -1,34 +1,67 @@
-// Sessions list: create a training session, drill into records.
-import { useState } from 'react';
+// Sessions list: create a training session, filter by team, drill into records.
+import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Target, ChevronRight } from 'lucide-react';
-import { useList, useCreate } from '@/lib/hooks';
-import type { SessionRow, DisciplineRow } from '@/lib/types';
+import { useQuery } from '@tanstack/react-query';
+import { Plus, Target, ChevronRight, Search } from 'lucide-react';
+import { ipc } from '@/lib/ipc';
+import { useList } from '@/lib/hooks';
+import type { DisciplineRow, SessionRow, TeamDetailed, TrainingPlanRow } from '@/lib/types';
 import {
   Card, PageHeader, Button, Input, Select, Label, Modal, Badge, Spinner, EmptyState,
 } from '@/components/ui';
 
+interface SessionDetailed extends SessionRow {
+  discipline_name?: string | null;
+  team_name?: string | null;
+  plan_title?: string | null;
+}
+
 export function SessionsPage() {
   const nav = useNavigate();
-  const { data, isLoading } = useList<SessionRow>('sessions');
+  const { data, isLoading } = useQuery({
+    queryKey: ['sessions', 'listDetailed'],
+    queryFn: () => ipc<SessionDetailed[]>('sessions:listDetailed'),
+  });
+  const { data: teams } = useQuery({
+    queryKey: ['teams', 'listDetailed'],
+    queryFn: () => ipc<TeamDetailed[]>('teams:listDetailed'),
+  });
   const { data: disciplines } = useList<DisciplineRow>('disciplines');
-  const create = useCreate<SessionRow>('sessions');
+  const { data: plans } = useList<TrainingPlanRow>('trainingPlans');
   const [open, setOpen] = useState(false);
-  const [f, setF] = useState({ session_date: '', discipline_id: 0, location: '', title: '' });
+  const [q, setQ] = useState('');
+  const [teamFilter, setTeamFilter] = useState<number>(0);
+  const [f, setF] = useState({
+    team_id: 0, session_date: '', discipline_id: 0, plan_id: 0, location: '', title: '',
+    start_time: '08:00', end_time: '10:00',
+  });
 
-  const discName = (id: number | null) => disciplines?.find((d) => d.id === id)?.name ?? '—';
+  const teamDiscs = (disciplines ?? []).filter((d) => !f.team_id || d.team_id == null || Number(d.team_id) === Number(f.team_id));
+  const teamPlans = (plans ?? []).filter((p) => !f.team_id || p.team_id == null || Number(p.team_id) === Number(f.team_id));
+
+  const filtered = useMemo(() => {
+    return (data ?? []).filter((s) => {
+      if (teamFilter && s.team_id !== teamFilter) return false;
+      if (q && !`${s.title ?? ''} ${s.team_name ?? ''} ${s.discipline_name ?? ''}`.toLowerCase().includes(q.toLowerCase())) return false;
+      return true;
+    });
+  }, [data, q, teamFilter]);
 
   const submit = async () => {
     const date = f.session_date || new Date().toISOString().slice(0, 10);
-    const created = await create.mutateAsync({
+    if (!f.team_id) return;
+    const created = await ipc<SessionRow>('teams:createSession', f.team_id, {
+      title: f.title || `Buổi tập ${date}`,
       session_date: date,
       discipline_id: f.discipline_id || null,
-      location: f.location,
-      title: f.title || `Buổi tập ${date}`,
+      plan_id: f.plan_id || null,
+      location: f.location || null,
+      start_time: f.start_time,
+      end_time: f.end_time,
     });
     setOpen(false);
-    setF({ session_date: '', discipline_id: 0, location: '', title: '' });
-    if (created?.id) nav(`/sessions/${created.id}`);
+    setF({ team_id: 0, session_date: '', discipline_id: 0, plan_id: 0, location: '', title: '', start_time: '08:00', end_time: '10:00' });
+    if ((created as any)?.id) nav(`/sessions/${(created as any).id}`);
   };
 
   return (
@@ -38,38 +71,63 @@ export function SessionsPage() {
         subtitle="Ghi nhận kết quả, điểm số, ảnh xác nhận và nhận xét cho từng VĐV"
         actions={<Button variant="primary" onClick={() => setOpen(true)}><Plus size={16} /> Tạo buổi tập</Button>}
       />
+
+      <div className="mb-4 flex flex-col gap-2 sm:flex-row">
+        <div className="relative flex-1">
+          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-faint)]" />
+          <Input className="pl-9" placeholder="Tìm buổi tập, đội, nội dung..." value={q} onChange={(e) => setQ(e.target.value)} />
+        </div>
+        <Select className="sm:w-64" value={teamFilter} onChange={(e) => setTeamFilter(Number(e.target.value))}>
+          <option value={0}>Tất cả đội</option>
+          {teams?.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+        </Select>
+      </div>
+
       {isLoading ? (
         <Spinner />
-      ) : !data || data.length === 0 ? (
-        <EmptyState title="Chưa có buổi tập" hint="Tạo buổi tập đầu tiên để bắt đầu ghi nhận" />
+      ) : filtered.length === 0 ? (
+        <EmptyState title="Chưa có buổi tập" hint="Tạo buổi tập từ trang Đội hoặc tại đây." />
       ) : (
         <div className="space-y-2">
-          {data.map((s) => (
+          {filtered.map((s) => (
             <Card
               key={s.id}
-              className="flex cursor-pointer items-center justify-between p-4 hover:bg-[var(--bg-subtle)]"
-              // eslint-disable-next-line
+              className="group p-0"
             >
-              <div className="flex items-center gap-3" onClick={() => nav(`/sessions/${s.id}`)}>
-                <Target size={18} className="text-[var(--text-muted)]" />
-                <div>
-                  <div className="font-medium">{s.title}</div>
-                  <div className="text-sm text-[var(--text-muted)]">
-                    {s.session_date} • {discName(s.discipline_id)}
-                    {s.location ? ` • ${s.location}` : ''}
+              <div
+                className="flex cursor-pointer items-center justify-between p-4 transition-colors group-hover:bg-[var(--bg-subtle)]"
+                onClick={() => nav(`/sessions/${s.id}`)}
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <Target size={18} className="shrink-0 text-[var(--text-muted)]" />
+                  <div className="min-w-0">
+                    <div className="truncate font-medium">{s.title || 'Buổi tập'}</div>
+                    <div className="text-sm text-[var(--text-muted)]">
+                      {s.session_date} • {s.discipline_name || '—'}
+                      {s.location ? ` • ${s.location}` : ''}
+                    </div>
                   </div>
                 </div>
-              </div>
-              <div className="flex items-center gap-2" onClick={() => nav(`/sessions/${s.id}`)}>
-                <Badge color="blue">Chi tiết</Badge>
-                <ChevronRight size={16} className="text-[var(--text-muted)]" />
+                <div className="flex shrink-0 items-center gap-2">
+                  {s.plan_title && <Badge color="amber">📘 {s.plan_title}</Badge>}
+                  <Badge color="blue">{s.team_name || 'Chưa gán đội'}</Badge>
+                  <ChevronRight size={16} className="text-[var(--text-muted)]" />
+                </div>
               </div>
             </Card>
           ))}
         </div>
       )}
+
       <Modal open={open} onClose={() => setOpen(false)} title="Tạo buổi tập">
         <div className="space-y-3">
+          <div>
+            <Label>Đội <span className="text-[var(--ring-red)]">*</span></Label>
+            <Select value={f.team_id} onChange={(e) => setF({ ...f, team_id: Number(e.target.value), discipline_id: 0, plan_id: 0 })}>
+              <option value={0}>— Chọn đội —</option>
+              {teams?.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </Select>
+          </div>
           <div><Label>Tiêu đề</Label><Input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="Buổi tập sáng" /></div>
           <div className="grid grid-cols-2 gap-3">
             <div><Label>Ngày</Label><Input type="date" value={f.session_date} onChange={(e) => setF({ ...f, session_date: e.target.value })} /></div>
@@ -77,14 +135,25 @@ export function SessionsPage() {
               <Label>Nội dung</Label>
               <Select value={f.discipline_id} onChange={(e) => setF({ ...f, discipline_id: Number(e.target.value) })}>
                 <option value={0}>— Chọn —</option>
-                {disciplines?.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                {teamDiscs.length > 0 ? teamDiscs.map((d) => <option key={d.id} value={d.id}>{d.name}</option>) : <option disabled>— Không có nội dung —</option>}
               </Select>
             </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div><Label>Bắt đầu</Label><Input type="time" value={f.start_time} onChange={(e) => setF({ ...f, start_time: e.target.value })} /></div>
+            <div><Label>Kết thúc</Label><Input type="time" value={f.end_time} onChange={(e) => setF({ ...f, end_time: e.target.value })} /></div>
+          </div>
+          <div>
+            <Label>Giáo án áp dụng</Label>
+            <Select value={f.plan_id} onChange={(e) => setF({ ...f, plan_id: Number(e.target.value) })}>
+              <option value={0}>— Không gắn giáo án —</option>
+              {teamPlans.length > 0 ? teamPlans.map((p) => <option key={p.id} value={p.id}>{p.title}</option>) : <option disabled>— Không có giáo án —</option>}
+            </Select>
           </div>
           <div><Label>Địa điểm</Label><Input value={f.location} onChange={(e) => setF({ ...f, location: e.target.value })} placeholder="Trường bắn" /></div>
           <div className="flex justify-end gap-2 pt-2">
             <Button onClick={() => setOpen(false)}>Hủy</Button>
-            <Button variant="primary" onClick={submit}>Tạo & nhập kết quả</Button>
+            <Button variant="primary" onClick={submit} disabled={!f.team_id}>Tạo & nhập kết quả</Button>
           </div>
         </div>
       </Modal>

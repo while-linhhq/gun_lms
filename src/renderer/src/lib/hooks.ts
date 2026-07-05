@@ -7,6 +7,7 @@ export function useList<T>(entity: string, filter?: Record<string, unknown>) {
   return useQuery({
     queryKey: [entity, 'list', filter ?? null],
     queryFn: () => ipc<T[]>(`${entity}:list`, filter),
+    staleTime: 30_000,
   });
 }
 
@@ -15,6 +16,7 @@ export function useGet<T>(entity: string, id: number | null | undefined) {
     queryKey: [entity, 'get', id],
     queryFn: () => ipc<T>(`${entity}:get`, id),
     enabled: id != null,
+    staleTime: 30_000,
   });
 }
 

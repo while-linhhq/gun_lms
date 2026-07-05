@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { rawDb, getMediaDir, getDbPath } from './db';
 import { createHandlers, type DbLike } from '../shared/handlers';
 import { seedDemo as sharedSeedDemo } from '../shared/seed';
+import { SCHEMA_DDL } from '../shared/ddl';
 
 // ------------------------------------------------------------------
 // Register all data-layer handlers (shared with the browser harness)
@@ -60,10 +61,25 @@ export function registerIpc() {
 
   // ---- Seed demo data (idempotent-ish; only if empty) ----
   handle('dev:seed', () => {
-    const count = (rawDb().prepare(`SELECT COUNT(*) AS n FROM classes`).get() as { n: number }).n;
+    const count = (rawDb().prepare(`SELECT COUNT(*) AS n FROM teams`).get() as { n: number }).n;
     if (count > 0) return { seeded: false, reason: 'already has data' };
     seedDemo();
     return { seeded: true };
+  });
+
+  handle('dev:reset', () => {
+    // Drop all tables
+    const tables = rawDb().prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'`).all() as { name: string }[];
+    rawDb().exec('PRAGMA foreign_keys = OFF;');
+    for (const t of tables) {
+      rawDb().exec(`DROP TABLE IF EXISTS ${t.name}`);
+    }
+    rawDb().exec('PRAGMA foreign_keys = ON;');
+    
+    // Recreate schema and seed
+    rawDb().exec(SCHEMA_DDL);
+    seedDemo();
+    return { ok: true, reset: true };
   });
 
   handle('app:info', () => ({

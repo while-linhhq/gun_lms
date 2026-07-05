@@ -40,9 +40,9 @@ export function ResourcesPage() {
   return (
     <div>
       <PageHeader
-        title="Quản lý tài nguyên"
+        title="Trang thiết bị"
         subtitle="Kho đạn, súng và thiết bị — nhập/xuất và cảnh báo tồn thấp"
-        actions={<Button variant="primary" onClick={() => setOpen(true)}><Plus size={16} /> Thêm tài nguyên</Button>}
+        actions={<Button variant="primary" onClick={() => setOpen(true)}><Plus size={16} /> Thêm thiết bị</Button>}
       />
       {isLoading ? (
         <Spinner />
@@ -85,7 +85,7 @@ export function ResourcesPage() {
         </div>
       )}
 
-      <Modal open={open} onClose={() => setOpen(false)} title="Thêm tài nguyên">
+      <Modal open={open} onClose={() => setOpen(false)} title="Thêm trang thiết bị">
         <div className="space-y-3">
           <div><Label>Tên</Label><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Đạn 4.5mm" /></div>
           <div className="grid grid-cols-2 gap-3">

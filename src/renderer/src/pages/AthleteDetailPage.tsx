@@ -7,12 +7,12 @@ import {
   TrendingUp, TrendingDown, Crosshair, Activity, Award,
 } from 'lucide-react';
 import {
-  LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
+  LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
 } from 'recharts';
 import { useList, useCreate, useUpdate } from '@/lib/hooks';
 import { ipc } from '@/lib/ipc';
 import type {
-  AthleteRow, DisciplineRow, PsychologyRow, HealthRow, ProgressPoint,
+  AthleteRow, DisciplineRow, PsychologyRow, HealthRow, FitnessRow, ProgressPoint,
   AthleteProfile,
 } from '@/lib/types';
 import {
@@ -21,7 +21,7 @@ import {
 } from '@/components/ui';
 import { fileToAvatarDataUrl } from '@/lib/image';
 
-type Tab = 'overview' | 'performance' | 'psychology' | 'health';
+type Tab = 'overview' | 'performance' | 'psychology' | 'health' | 'fitness';
 
 function ageFromDob(dob?: string | null): number | null {
   if (!dob) return null;
@@ -55,6 +55,7 @@ export function AthleteDetailPage() {
     { key: 'performance', label: 'Thành tích' },
     { key: 'psychology', label: 'Tâm lý' },
     { key: 'health', label: 'Y sinh / Sức khỏe' },
+    { key: 'fitness', label: 'Thể lực' },
   ];
 
   return (
@@ -98,10 +99,10 @@ export function AthleteDetailPage() {
                 <CalendarDays size={14} className="text-[var(--accent)]" />
                 Vào đội {athlete.join_date || '—'}
               </span>
-              {athlete.class_name && (
+              {athlete.team_names && (
                 <span className="inline-flex items-center gap-1.5">
                   <Award size={14} className="text-[var(--accent)]" />
-                  {athlete.class_name}
+                  {athlete.team_names}
                 </span>
               )}
             </div>
@@ -139,6 +140,7 @@ export function AthleteDetailPage() {
       {tab === 'performance' && <PerformanceTab athleteId={athleteId} />}
       {tab === 'psychology' && <PsychologyTab athleteId={athleteId} />}
       {tab === 'health' && <HealthTab athleteId={athleteId} />}
+      {tab === 'fitness' && <FitnessTab athleteId={athleteId} />}
 
       <EditModal open={editOpen} onClose={() => setEditOpen(false)} athlete={athlete} />
     </div>
@@ -147,7 +149,7 @@ export function AthleteDetailPage() {
 
 // ---- Overview: stat cards + per-discipline breakdown + latest psych/health ----
 function OverviewTab({ profile }: { profile: AthleteProfile }) {
-  const { stats, byDiscipline, latestPsych, latestHealth } = profile;
+  const { stats, byDiscipline, latestPsych, latestHealth, latestFitness } = profile;
 
   const cards = [
     { label: 'Buổi tập', value: stats.session_count, icon: CalendarDays, ring: 'var(--ring-blue)' },
@@ -207,7 +209,7 @@ function OverviewTab({ profile }: { profile: AthleteProfile }) {
         )}
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         <div>
           <SectionLabel>Tâm lý gần nhất</SectionLabel>
           {latestPsych ? (
@@ -239,6 +241,24 @@ function OverviewTab({ profile }: { profile: AthleteProfile }) {
             </Card>
           ) : (
             <Card className="p-4 text-sm text-[var(--text-muted)]">Chưa có dữ liệu.</Card>
+          )}
+        </div>
+        <div>
+          <SectionLabel>Thể lực gần nhất</SectionLabel>
+          {latestFitness ? (
+            <Card className="p-4">
+              <p className="mb-2 text-xs text-[var(--text-muted)]">{latestFitness.assessed_at}</p>
+              <div className="flex flex-wrap gap-1.5">
+                <Badge color="green">Sức bền {latestFitness.endurance}</Badge>
+                <Badge color="green">Sức mạnh {latestFitness.strength}</Badge>
+                <Badge color="green">Tốc độ {latestFitness.speed}</Badge>
+                <Badge color="green">Độ dẻo {latestFitness.flexibility}</Badge>
+                <Badge color="green">Thăng bằng {latestFitness.balance}</Badge>
+              </div>
+              {latestFitness.note && <p className="mt-2 text-sm text-[var(--text-muted)]">{latestFitness.note}</p>}
+            </Card>
+          ) : (
+            <Card className="p-4 text-sm text-[var(--text-muted)]">Chưa có đánh giá.</Card>
           )}
         </div>
       </div>
@@ -416,11 +436,40 @@ function PsychologyTab({ athleteId }: { athleteId: number }) {
     setOpen(false);
   };
 
+  const chartData = (rows ?? [])
+    .slice()
+    .sort((a, b) => a.assessed_at.localeCompare(b.assessed_at))
+    .map((r) => ({
+      date: r.assessed_at.slice(5),
+      confidence: r.confidence,
+      anxiety: r.anxiety,
+      focus: r.focus,
+      motivation: r.motivation,
+    }));
+
   return (
     <div className="space-y-3">
       <div className="flex justify-end">
         <Button variant="primary" onClick={() => setOpen(true)}><Plus size={16} /> Thêm đánh giá</Button>
       </div>
+      {chartData.length > 0 && (
+        <Card className="p-4">
+          <p className="mb-3 text-sm font-medium">Diễn biến tâm lý theo thời gian</p>
+          <ResponsiveContainer width="100%" height={260}>
+            <LineChart data={chartData}>
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+              <XAxis dataKey="date" fontSize={12} stroke="var(--text-muted)" />
+              <YAxis domain={[0, 10]} fontSize={12} stroke="var(--text-muted)" />
+              <Tooltip />
+              <Legend />
+              <Line type="monotone" dataKey="confidence" name="Tự tin" stroke="#2563eb" strokeWidth={2} dot={{ r: 2 }} />
+              <Line type="monotone" dataKey="anxiety" name="Lo âu" stroke="#f59e0b" strokeWidth={2} dot={{ r: 2 }} />
+              <Line type="monotone" dataKey="focus" name="Tập trung" stroke="#16a34a" strokeWidth={2} dot={{ r: 2 }} />
+              <Line type="monotone" dataKey="motivation" name="Động lực" stroke="#8b5cf6" strokeWidth={2} dot={{ r: 2 }} />
+            </LineChart>
+          </ResponsiveContainer>
+        </Card>
+      )}
       {!rows || rows.length === 0 ? (
         <p className="py-12 text-center text-sm text-[var(--text-muted)]">Chưa có đánh giá tâm lý.</p>
       ) : (
@@ -481,11 +530,38 @@ function HealthTab({ athleteId }: { athleteId: number }) {
     setOpen(false);
   };
 
+  const chartData = (rows ?? [])
+    .slice()
+    .sort((a, b) => a.recorded_at.localeCompare(b.recorded_at))
+    .map((r) => ({
+      date: r.recorded_at.slice(5),
+      height: r.height,
+      weight: r.weight,
+      resting_hr: r.resting_hr,
+    }));
+
   return (
     <div className="space-y-3">
       <div className="flex justify-end">
         <Button variant="primary" onClick={() => setOpen(true)}><Plus size={16} /> Thêm bản ghi</Button>
       </div>
+      {chartData.length > 0 && (
+        <Card className="p-4">
+          <p className="mb-3 text-sm font-medium">Diễn biến sức khỏe theo thời gian</p>
+          <ResponsiveContainer width="100%" height={260}>
+            <LineChart data={chartData}>
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+              <XAxis dataKey="date" fontSize={12} stroke="var(--text-muted)" />
+              <YAxis domain={['auto', 'auto']} fontSize={12} stroke="var(--text-muted)" />
+              <Tooltip />
+              <Legend />
+              <Line type="monotone" dataKey="height" name="Chiều cao (cm)" stroke="#2563eb" strokeWidth={2} dot={{ r: 2 }} connectNulls />
+              <Line type="monotone" dataKey="weight" name="Cân nặng (kg)" stroke="#16a34a" strokeWidth={2} dot={{ r: 2 }} connectNulls />
+              <Line type="monotone" dataKey="resting_hr" name="Nhịp tim nghỉ" stroke="#dc2626" strokeWidth={2} dot={{ r: 2 }} connectNulls />
+            </LineChart>
+          </ResponsiveContainer>
+        </Card>
+      )}
       {!rows || rows.length === 0 ? (
         <p className="py-12 text-center text-sm text-[var(--text-muted)]">Chưa có dữ liệu sức khỏe.</p>
       ) : (
@@ -514,6 +590,108 @@ function HealthTab({ athleteId }: { athleteId: number }) {
           </div>
           <div><Label>Tình trạng chấn thương</Label><Input value={f.injury_status} onChange={(e) => setF({ ...f, injury_status: e.target.value })} placeholder="Không / mô tả" /></div>
           <div><Label>Ghi chú</Label><Textarea rows={2} value={f.health_note} onChange={(e) => setF({ ...f, health_note: e.target.value })} /></div>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button onClick={() => setOpen(false)}>Hủy</Button>
+            <Button variant="primary" onClick={submit}>Lưu</Button>
+          </div>
+        </div>
+      </Modal>
+    </div>
+  );
+}
+
+// ---- Fitness tab ----
+const FITNESS_KEYS = ['endurance', 'strength', 'speed', 'flexibility', 'balance'] as const;
+const FITNESS_LABELS: Record<(typeof FITNESS_KEYS)[number], string> = {
+  endurance: 'Sức bền',
+  strength: 'Sức mạnh',
+  speed: 'Tốc độ',
+  flexibility: 'Độ dẻo',
+  balance: 'Thăng bằng',
+};
+
+function FitnessTab({ athleteId }: { athleteId: number }) {
+  const { data: rows } = useList<FitnessRow>('athleteFitness', { athlete_id: athleteId });
+  const create = useCreate<FitnessRow>('athleteFitness');
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState({
+    assessed_at: '', endurance: 5, strength: 5, speed: 5, flexibility: 5, balance: 5, note: '',
+  });
+
+  const submit = async () => {
+    await create.mutateAsync({
+      ...f,
+      athlete_id: athleteId,
+      assessed_at: f.assessed_at || new Date().toISOString().slice(0, 10),
+    });
+    setOpen(false);
+  };
+
+  const chartData = (rows ?? [])
+    .slice()
+    .sort((a, b) => a.assessed_at.localeCompare(b.assessed_at))
+    .map((r) => ({
+      date: r.assessed_at.slice(5),
+      endurance: r.endurance,
+      strength: r.strength,
+      speed: r.speed,
+      flexibility: r.flexibility,
+      balance: r.balance,
+    }));
+
+  return (
+    <div className="space-y-3">
+      <div className="flex justify-end">
+        <Button variant="primary" onClick={() => setOpen(true)}><Plus size={16} /> Thêm đánh giá</Button>
+      </div>
+      {chartData.length > 0 && (
+        <Card className="p-4">
+          <p className="mb-3 text-sm font-medium">Diễn biến thể lực theo thời gian</p>
+          <ResponsiveContainer width="100%" height={260}>
+            <LineChart data={chartData}>
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+              <XAxis dataKey="date" fontSize={12} stroke="var(--text-muted)" />
+              <YAxis domain={[0, 10]} fontSize={12} stroke="var(--text-muted)" />
+              <Tooltip />
+              <Legend />
+              <Line type="monotone" dataKey="endurance" name="Sức bền" stroke="#2563eb" strokeWidth={2} dot={{ r: 2 }} />
+              <Line type="monotone" dataKey="strength" name="Sức mạnh" stroke="#dc2626" strokeWidth={2} dot={{ r: 2 }} />
+              <Line type="monotone" dataKey="speed" name="Tốc độ" stroke="#f59e0b" strokeWidth={2} dot={{ r: 2 }} />
+              <Line type="monotone" dataKey="flexibility" name="Độ dẻo" stroke="#16a34a" strokeWidth={2} dot={{ r: 2 }} />
+              <Line type="monotone" dataKey="balance" name="Thăng bằng" stroke="#8b5cf6" strokeWidth={2} dot={{ r: 2 }} />
+            </LineChart>
+          </ResponsiveContainer>
+        </Card>
+      )}
+      {!rows || rows.length === 0 ? (
+        <p className="py-12 text-center text-sm text-[var(--text-muted)]">Chưa có đánh giá thể lực.</p>
+      ) : (
+        rows.map((r) => (
+          <Card key={r.id} className="p-4">
+            <div className="mb-2 flex items-center justify-between">
+              <span className="text-sm font-medium">{r.assessed_at}</span>
+              <div className="flex flex-wrap gap-1.5">
+                {FITNESS_KEYS.map((k) => (
+                  <Badge key={k} color="green">{FITNESS_LABELS[k]} {r[k] ?? '—'}</Badge>
+                ))}
+              </div>
+            </div>
+            {r.note && <p className="text-sm text-[var(--text-muted)]">{r.note}</p>}
+          </Card>
+        ))
+      )}
+      <Modal open={open} onClose={() => setOpen(false)} title="Đánh giá thể lực">
+        <div className="space-y-3">
+          <div><Label>Ngày đánh giá</Label><Input type="date" value={f.assessed_at} onChange={(e) => setF({ ...f, assessed_at: e.target.value })} /></div>
+          <div className="grid grid-cols-2 gap-3">
+            {FITNESS_KEYS.map((k) => (
+              <div key={k}>
+                <Label>{FITNESS_LABELS[k]} (1-10)</Label>
+                <Input type="number" min={1} max={10} value={f[k]} onChange={(e) => setF({ ...f, [k]: Number(e.target.value) })} />
+              </div>
+            ))}
+          </div>
+          <div><Label>Ghi chú</Label><Textarea rows={2} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></div>
           <div className="flex justify-end gap-2 pt-2">
             <Button onClick={() => setOpen(false)}>Hủy</Button>
             <Button variant="primary" onClick={submit}>Lưu</Button>

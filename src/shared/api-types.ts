@@ -1,16 +1,24 @@
 // Shared types + IPC channel contract between main and renderer.
 
-export interface ClassRow {
+export interface TeamRow {
   id: number;
   name: string;
   description: string | null;
+  status: string;
   created_at: string;
   updated_at: string;
 }
 
+export interface TeamMemberRow {
+  id: number;
+  team_id: number;
+  athlete_id: number;
+  role: string;
+  joined_at: string;
+}
+
 export interface AthleteRow {
   id: number;
-  class_id: number | null;
   full_name: string;
   dob: string | null;
   gender: string | null;
@@ -25,7 +33,6 @@ export interface AthleteRow {
 
 export interface DisciplineRow {
   id: number;
-  class_id: number | null;
   name: string;
   distance_m: number | null;
   series_count: number | null;
@@ -38,7 +45,7 @@ export interface DisciplineRow {
 
 export interface SessionRow {
   id: number;
-  class_id: number | null;
+  team_id: number | null;
   discipline_id: number | null;
   plan_id: number | null;
   session_date: string;
@@ -65,7 +72,7 @@ export interface SessionRecordRow {
 
 export interface TrainingPlanRow {
   id: number;
-  class_id: number | null;
+  team_id: number | null;
   title: string;
   content: string | null;
   discipline_id: number | null;
@@ -76,7 +83,7 @@ export interface TrainingPlanRow {
 
 export interface PlanPeriodRow {
   id: number;
-  class_id: number | null;
+  team_id: number | null;
   period_type: string;
   period_start: string;
   period_end: string | null;
@@ -87,7 +94,7 @@ export interface PlanPeriodRow {
 
 export interface ScheduleEventRow {
   id: number;
-  class_id: number | null;
+  team_id: number | null;
   event_type: string;
   title: string;
   start_datetime: string;
@@ -102,7 +109,7 @@ export interface ScheduleEventRow {
 
 export interface ResourceRow {
   id: number;
-  class_id: number | null;
+  team_id: number | null;
   name: string;
   resource_type: string;
   unit: string | null;

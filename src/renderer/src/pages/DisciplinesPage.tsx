@@ -2,18 +2,19 @@
 import { useState } from 'react';
 import { Plus, Trash2, Crosshair } from 'lucide-react';
 import { useList, useCreate, useRemove } from '@/lib/hooks';
-import type { DisciplineRow } from '@/lib/types';
+import type { DisciplineRow, TeamRow } from '@/lib/types';
 import {
   Card, PageHeader, Button, Input, Select, Label, Modal, Badge, Spinner, EmptyState,
 } from '@/components/ui';
 
 const EMPTY = {
-  name: '', distance_m: 10, series_count: 6, shots_per_series: 10,
+  team_id: 0, name: '', distance_m: 10, series_count: 6, shots_per_series: 10,
   max_score: 600, scoring_type: 'decimal',
 };
 
 export function DisciplinesPage() {
   const { data, isLoading } = useList<DisciplineRow>('disciplines');
+  const { data: teams = [] } = useList<TeamRow>('teams');
   const create = useCreate<DisciplineRow>('disciplines');
   const remove = useRemove('disciplines');
   const [open, setOpen] = useState(false);
@@ -21,7 +22,7 @@ export function DisciplinesPage() {
 
   const submit = async () => {
     if (!f.name.trim()) return;
-    await create.mutateAsync({ ...f, is_active: 1 });
+    await create.mutateAsync({ ...f, team_id: f.team_id || null, is_active: 1 });
     setF(EMPTY);
     setOpen(false);
   };
@@ -63,6 +64,13 @@ export function DisciplinesPage() {
       <Modal open={open} onClose={() => setOpen(false)} title="Thêm nội dung bắn">
         <div className="space-y-3">
           <div><Label>Tên nội dung</Label><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="10m súng ngắn hơi" /></div>
+          <div>
+            <Label>Đội <span className="text-[var(--ring-red)]">*</span></Label>
+            <Select value={f.team_id} onChange={(e) => setF({ ...f, team_id: Number(e.target.value) })}>
+              <option value={0}>— Chọn đội —</option>
+              {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </Select>
+          </div>
           <div className="grid grid-cols-2 gap-3">
             <div><Label>Cự ly (m)</Label><Input type="number" value={f.distance_m} onChange={(e) => setF({ ...f, distance_m: Number(e.target.value) })} /></div>
             <div><Label>Điểm tối đa</Label><Input type="number" value={f.max_score} onChange={(e) => setF({ ...f, max_score: Number(e.target.value) })} /></div>

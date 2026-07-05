@@ -10,6 +10,8 @@ import {
   LineChart,
   NotebookPen,
   Crosshair,
+  UsersRound,
+  ClipboardList,
   type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/components/ui';
@@ -22,8 +24,14 @@ import { CalendarPage } from '@/pages/CalendarPage';
 import { PlansPage } from '@/pages/PlansPage';
 import { ResourcesPage } from '@/pages/ResourcesPage';
 import { AnalyticsPage } from '@/pages/AnalyticsPage';
+import { PlanFormPage } from '@/pages/PlanFormPage';
+import { PeriodFormPage } from '@/pages/PeriodFormPage';
 import { JournalPage } from '@/pages/JournalPage';
 import { DisciplinesPage } from '@/pages/DisciplinesPage';
+import { TeamsPage } from '@/pages/TeamsPage';
+import { TeamDetailPage } from '@/pages/TeamDetailPage';
+import { ScoresPage } from '@/pages/ScoresPage';
+import { ScoreColumnDetailPage } from '@/pages/ScoreColumnDetailPage';
 
 interface NavItem {
   to: string;
@@ -34,11 +42,13 @@ interface NavItem {
 const NAV: NavItem[] = [
   { to: '/dashboard', label: 'Tổng quan', icon: LayoutDashboard },
   { to: '/athletes', label: 'Vận động viên', icon: Users },
+  { to: '/teams', label: 'Quản lý đội', icon: UsersRound },
   { to: '/sessions', label: 'Buổi tập', icon: Target },
+  { to: '/disciplines', label: 'Nội dung bắn', icon: Crosshair },
   { to: '/calendar', label: 'Lịch trình', icon: CalendarDays },
   { to: '/plans', label: 'Giáo án & Kế hoạch', icon: BookOpen },
-  { to: '/disciplines', label: 'Nội dung bắn', icon: Crosshair },
-  { to: '/resources', label: 'Tài nguyên', icon: Boxes },
+  { to: '/resources', label: 'Trang thiết bị', icon: Boxes },
+  { to: '/scores', label: 'Cột điểm', icon: ClipboardList },
   { to: '/analytics', label: 'Phân tích', icon: LineChart },
   { to: '/journal', label: 'Nhật ký HLV', icon: NotebookPen },
 ];
@@ -140,14 +150,22 @@ export function App() {
             <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/athletes" element={<AthletesPage />} />
             <Route path="/athletes/:id" element={<AthleteDetailPage />} />
+            <Route path="/teams" element={<TeamsPage />} />
+            <Route path="/teams/:id" element={<TeamDetailPage />} />
             <Route path="/sessions" element={<SessionsPage />} />
             <Route path="/sessions/:id" element={<SessionDetailPage />} />
             <Route path="/calendar" element={<CalendarPage />} />
             <Route path="/plans" element={<PlansPage />} />
+            <Route path="/plans/library/create" element={<PlanFormPage />} />
+            <Route path="/plans/library/:id" element={<PlanFormPage />} />
+            <Route path="/plans/period/create" element={<PeriodFormPage />} />
+            <Route path="/plans/period/:id" element={<PeriodFormPage />} />
             <Route path="/disciplines" element={<DisciplinesPage />} />
             <Route path="/resources" element={<ResourcesPage />} />
             <Route path="/analytics" element={<AnalyticsPage />} />
             <Route path="/journal" element={<JournalPage />} />
+            <Route path="/scores" element={<ScoresPage />} />
+            <Route path="/scores/:id" element={<ScoreColumnDetailPage />} />
           </Routes>
         </div>
       </main>

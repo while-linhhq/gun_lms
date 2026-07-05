@@ -157,7 +157,29 @@ export function DashboardPage() {
     enabled,
   });
 
-  if (isLoading || !data) return <Spinner />;
+  if (isLoading && !data) return <Spinner />;
+
+  if (!data) {
+    return (
+      <div className="flex flex-col items-center justify-center p-12 text-center">
+        <AlertTriangle size={32} className="mb-4 text-[var(--ring-red)]" />
+        <h2 className="mb-2 text-lg font-bold text-[var(--text)]">Không thể tải dữ liệu Dashboard</h2>
+        <p className="mb-6 text-sm text-[var(--text-muted)]">
+          Cấu trúc cơ sở dữ liệu hiện tại có thể không khớp với phiên bản ứng dụng (chưa reset schema).
+        </p>
+        <Button
+          variant="danger"
+          onClick={() => {
+            if (confirm('Bạn có chắc chắn muốn XÓA TOÀN BỘ dữ liệu hiện tại và reset về dữ liệu mẫu không?')) {
+              ipc('dev:reset').then(() => window.location.reload());
+            }
+          }}
+        >
+          Reset Dữ liệu mẫu
+        </Button>
+      </div>
+    );
+  }
 
   // Format attendance weeks — strip year prefix for display
   const attChartData = attData.map((r) => ({
@@ -188,10 +210,24 @@ export function DashboardPage() {
         title="Tổng quan"
         subtitle="Bức tranh tổng thể đội tuyển · cập nhật thời gian thực"
         actions={
-          <Button variant="gold" onClick={() => ipc('backup:export')}>
-            <Database size={14} />
-            Sao lưu
-          </Button>
+          <div className="flex gap-2">
+            {import.meta.env.DEV && (
+              <Button
+                variant="danger"
+                onClick={() => {
+                  if (confirm('Bạn có chắc chắn muốn XÓA TOÀN BỘ dữ liệu hiện tại và reset về dữ liệu mẫu không?')) {
+                    ipc('dev:reset').then(() => window.location.reload());
+                  }
+                }}
+              >
+                Reset Dữ liệu mẫu
+              </Button>
+            )}
+            <Button variant="gold" onClick={() => ipc('backup:export')}>
+              <Database size={14} />
+              Sao lưu
+            </Button>
+          </div>
         }
       />
 
