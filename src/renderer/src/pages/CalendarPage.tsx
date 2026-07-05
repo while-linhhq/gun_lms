@@ -88,20 +88,20 @@ export function CalendarPage() {
         subtitle="Thời khóa biểu tập luyện, thi đấu và giáo án — di chuột vào ô ngày để thêm sự kiện"
       />
 
-      <div className="mb-4 flex items-center justify-between">
+      <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-2">
           <Button onClick={() => setCursor(addMonths(cursor, -1))}><ChevronLeft size={16} /></Button>
           <div className="min-w-40 text-center font-medium">{format(cursor, 'MM / yyyy')}</div>
           <Button onClick={() => setCursor(addMonths(cursor, 1))}><ChevronRight size={16} /></Button>
           <Button onClick={() => setCursor(new Date())}>Hôm nay</Button>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           {Object.entries(TYPE_META).map(([k, v]) => (
-            <span key={k} className="flex items-center gap-1 text-xs text-[var(--text-muted)]">
-              <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: v.color }} />{v.label}
+            <span key={k} className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)]">
+              <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: v.color }} />{v.label}
             </span>
           ))}
-          <Select className="ml-2 w-32" value={filter} onChange={(e) => setFilter(e.target.value)}>
+          <Select className="ml-0 w-32 sm:ml-2" value={filter} onChange={(e) => setFilter(e.target.value)}>
             <option value="all">Tất cả</option>
             {Object.entries(TYPE_META).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
           </Select>

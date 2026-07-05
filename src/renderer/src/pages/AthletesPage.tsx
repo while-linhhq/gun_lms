@@ -159,8 +159,8 @@ export function AthletesPage() {
           hint={q || statusFilter !== 'all' ? 'Thử đổi từ khóa hoặc bộ lọc.' : 'Thêm VĐV đầu tiên để bắt đầu.'}
         />
       ) : (
-        <Card className="overflow-hidden">
-          <table className="w-full text-sm">
+        <Card className="overflow-x-auto">
+          <table className="w-full min-w-[640px] text-sm">
             <thead>
               <tr className="border-b border-[var(--border)] bg-[var(--bg-subtle)] text-left text-xs uppercase tracking-wide text-[var(--text-muted)]">
                 <th className="px-4 py-2.5 font-semibold">Vận động viên</th>
