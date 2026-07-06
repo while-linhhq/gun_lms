@@ -123,13 +123,18 @@ export function AvatarUpload({
   );
 }
 
-export function Card({ children, className }: { children: React.ReactNode; className?: string }) {
+export function Card({
+  children,
+  className,
+  ...props
+}: React.ComponentProps<'div'>) {
   return (
     <div
       className={cn(
         'rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-sm)]',
         className,
       )}
+      {...props}
     >
       {children}
     </div>
@@ -292,12 +297,14 @@ export function Modal({
   title,
   children,
   wide,
+  xl,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
   children: React.ReactNode;
   wide?: boolean;
+  xl?: boolean;
 }) {
   if (!open) return null;
   return (
@@ -308,7 +315,7 @@ export function Modal({
       <div
         className={cn(
           'max-h-[90vh] w-full overflow-auto rounded-2xl bg-[var(--surface)] shadow-[var(--shadow-lg)]',
-          wide ? 'max-w-3xl' : 'max-w-lg',
+          xl ? 'max-w-4xl' : wide ? 'max-w-3xl' : 'max-w-lg',
         )}
         onClick={(e) => e.stopPropagation()}
       >
@@ -389,6 +396,25 @@ export function SectionLabel({ children }: { children: React.ReactNode }) {
         {children}
       </span>
       <div className="h-px flex-1 bg-[var(--border)]" />
+    </div>
+  );
+}
+
+/** Fixed toast notification (bottom-center). */
+export function Toast({
+  message,
+  visible,
+}: {
+  message: string | null;
+  visible: boolean;
+}) {
+  if (!visible || !message) return null;
+  return (
+    <div
+      role="status"
+      className="pointer-events-none fixed bottom-6 left-1/2 z-[200] -translate-x-1/2 rounded-xl bg-[var(--navy)] px-5 py-3 text-sm font-semibold text-white shadow-lg ring-1 ring-white/10"
+    >
+      {message}
     </div>
   );
 }

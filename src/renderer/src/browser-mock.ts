@@ -12,6 +12,61 @@ import { createHandlers, type DbLike, type StmtLike } from '@shared/handlers';
 import { seedDemo } from '@shared/seed';
 
 const STORAGE_KEY = 'gun_lms_db_v1';
+const IDB_NAME = 'gun_lms';
+const IDB_STORE = 'kv';
+const IDB_DB_KEY = 'db_v1';
+const IDB_BACKUP_KEY = 'db_backup_v1';
+
+function idbOpen(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains(IDB_STORE)) {
+        req.result.createObjectStore(IDB_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function idbGet(key: string): Promise<Uint8Array | null> {
+  try {
+    const idb = await idbOpen();
+    return new Promise((resolve, reject) => {
+      const tx = idb.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).get(key);
+      req.onsuccess = () => resolve((req.result as Uint8Array | undefined) ?? null);
+      req.onerror = () => reject(req.error);
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function idbSet(key: string, value: Uint8Array): Promise<void> {
+  const idb = await idbOpen();
+  return new Promise((resolve, reject) => {
+    const tx = idb.transaction(IDB_STORE, 'readwrite');
+    tx.objectStore(IDB_STORE).put(value, key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function idbRemove(key: string): Promise<void> {
+  try {
+    const idb = await idbOpen();
+    return new Promise((resolve, reject) => {
+      const tx = idb.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // ignore
+  }
+}
 
 function toBase64(bytes: Uint8Array): string {
   let bin = '';
@@ -88,14 +143,29 @@ function makeDbLike(db: Database): DbLike {
 export async function installBrowserMock(): Promise<void> {
   const SQL = await initSqlJs({ locateFile: () => wasmUrl });
 
-  const saved = localStorage.getItem(STORAGE_KEY);
-  const db: Database = saved ? new SQL.Database(fromBase64(saved)) : new SQL.Database();
+  let db: Database;
+  let savedSource: 'localStorage' | 'indexedDB' | 'new' = 'new';
+  const ls = localStorage.getItem(STORAGE_KEY);
+  if (ls) {
+    db = new SQL.Database(fromBase64(ls));
+    savedSource = 'localStorage';
+  } else {
+    const idbBytes = await idbGet(IDB_DB_KEY);
+    if (idbBytes) {
+      db = new SQL.Database(idbBytes);
+      savedSource = 'indexedDB';
+    } else {
+      db = new SQL.Database();
+    }
+  }
 
   db.exec('PRAGMA foreign_keys = ON;');
-  
+
+  const hadPersistedData = !!ls || savedSource === 'indexedDB';
+  let wasWiped = false;
+
   // ---- Schema Check & Auto-Wipe for Stale Data ----
-  // If local storage has the old schema (e.g. sessions has class_id but not team_id),
-  // we must wipe it entirely because CREATE TABLE IF NOT EXISTS cannot alter it.
+  // Old schema (e.g. sessions.class_id) cannot be migrated in-place; must rebuild.
   const isCompatibleSchema = () => {
     const tables = db.exec(`SELECT name FROM sqlite_master WHERE type = 'table'`);
     if (!tables.length) return false;
@@ -104,13 +174,20 @@ export async function installBrowserMock(): Promise<void> {
 
     const sessionCols = db.exec(`PRAGMA table_info(sessions)`);
     if (!sessionCols.length) return false;
-    // PRAGMA table_info returns [cid, name, type, notnull, dflt_value, pk]
     const cols = new Set(sessionCols[0].values.map((r: any) => r[1] as string));
     return cols.has('team_id') && cols.has('plan_id') && !cols.has('class_id');
   };
 
-  if (saved && !isCompatibleSchema()) {
-    console.warn('[browser-mock] Incompatible schema detected. Wiping local database.');
+  if (hadPersistedData && !isCompatibleSchema()) {
+    console.warn('[browser-mock] Incompatible schema detected. Backing up then wiping local database.');
+    try {
+      const backupBytes = db.export();
+      await idbSet(IDB_BACKUP_KEY, backupBytes);
+      console.warn('[browser-mock] Pre-wipe backup saved to IndexedDB key:', IDB_BACKUP_KEY);
+    } catch (err) {
+      console.warn('[browser-mock] Could not save pre-wipe backup', err);
+    }
+    wasWiped = true;
     const tables = db.exec(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`);
     db.exec('PRAGMA foreign_keys = OFF;');
     if (tables.length) {
@@ -120,6 +197,8 @@ export async function installBrowserMock(): Promise<void> {
     }
     db.exec('PRAGMA foreign_keys = ON;');
     localStorage.removeItem(STORAGE_KEY);
+    await idbRemove(IDB_DB_KEY);
+    savedSource = 'new';
   }
 
   // Create tables using current schema
@@ -134,9 +213,37 @@ export async function installBrowserMock(): Promise<void> {
   addMissingColumn('athletes', 'height_cm', 'REAL');
   addMissingColumn('athletes', 'weight_kg', 'REAL');
   addMissingColumn('team_score_columns', 'form_id', 'INTEGER REFERENCES score_forms(id) ON DELETE CASCADE');
-  backfillDisciplineTeams();
-  backfillSessionScheduleEvents();
-  backfillScoreForms();
+  addMissingColumn('sessions', 'score_columns_json', 'TEXT');
+  addMissingColumn('teams', 'season_goals', 'TEXT');
+  addMissingColumn('teams', 'coach_notes', 'TEXT');
+  addMissingColumn('sessions', 'inventory_finalized_at', 'TEXT');
+  addMissingColumn('resources', 'compatible_ammo_ids', 'TEXT');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS session_equipment (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+      resource_id INTEGER NOT NULL REFERENCES resources(id) ON DELETE CASCADE,
+      line_kind TEXT NOT NULL,
+      ammo_resource_id INTEGER REFERENCES resources(id) ON DELETE SET NULL,
+      qty_planned REAL NOT NULL DEFAULT 0,
+      qty_actual REAL NOT NULL DEFAULT 0,
+      note TEXT,
+      created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+    );
+    CREATE INDEX IF NOT EXISTS idx_sess_eq_session ON session_equipment(session_id);
+  `);
+
+  // Backfills may touch legacy rows with broken FK refs — run with FK checks off.
+  db.exec('PRAGMA foreign_keys = OFF;');
+  try {
+    backfillDisciplineTeams();
+    backfillSessionScheduleEvents();
+    backfillScoreForms();
+  } catch (err) {
+    console.warn('[browser-mock] backfill skipped/failed (non-fatal)', err);
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON;');
+  }
 
   const dbLike = makeDbLike(db);
 
@@ -166,7 +273,7 @@ export async function installBrowserMock(): Promise<void> {
   }
 
   function backfillSessionScheduleEvents() {
-    const res = db.exec(`
+    db.exec(`
       INSERT INTO schedule_events (team_id, event_type, title, start_datetime, end_datetime, location, plan_id, discipline_id, session_id, color, note)
       SELECT 
         s.team_id,
@@ -183,6 +290,8 @@ export async function installBrowserMock(): Promise<void> {
       FROM sessions s
       LEFT JOIN schedule_events se ON se.session_id = s.id
       WHERE se.id IS NULL
+        AND s.team_id IS NOT NULL
+        AND EXISTS (SELECT 1 FROM teams t WHERE t.id = s.team_id)
     `);
   }
 
@@ -199,7 +308,9 @@ export async function installBrowserMock(): Promise<void> {
     try {
       for (const [teamIdStr, colIds] of Object.entries(teamGroups)) {
         const teamId = Number(teamIdStr);
-        const insRes = db.exec(`INSERT INTO score_forms (team_id, title) VALUES (${teamId}, 'Form điểm')`);
+        const teamExists = db.exec(`SELECT 1 FROM teams WHERE id = ${teamId} LIMIT 1`);
+        if (!teamExists.length || !teamExists[0].values.length) continue;
+        db.exec(`INSERT INTO score_forms (team_id, title) VALUES (${teamId}, 'Form điểm')`);
         const formId = (db.exec(`SELECT last_insert_rowid()`)[0].values[0][0] as number);
         for (const colId of colIds) {
           db.exec(`UPDATE team_score_columns SET form_id = ${formId} WHERE id = ${colId}`);
@@ -212,19 +323,36 @@ export async function installBrowserMock(): Promise<void> {
     }
   }
 
-  const persist = () => {
+  const persist = async (): Promise<void> => {
+    const bytes = db.export();
+    const b64 = toBase64(bytes);
     try {
-      localStorage.setItem(STORAGE_KEY, toBase64(db.export()));
+      localStorage.setItem(STORAGE_KEY, b64);
+      return;
     } catch (err) {
-      console.warn('[browser-mock] persist failed', err);
+      console.warn('[browser-mock] localStorage full, falling back to IndexedDB', err);
+      localStorage.removeItem(STORAGE_KEY);
+    }
+    try {
+      await idbSet(IDB_DB_KEY, bytes);
+    } catch (err) {
+      console.error('[browser-mock] persist failed', err);
+      throw new Error(
+        'Không lưu được dữ liệu (bộ nhớ trình duyệt đầy). Hãy dùng ít ảnh hơn hoặc chạy bản Electron.',
+      );
     }
   };
 
-  // Seed once on a fresh DB.
+  // Seed demo only on a truly fresh install — never after wiping user data.
   const count = (dbLike.prepare('SELECT COUNT(*) AS n FROM teams').get() as { n: number }).n;
-  if (count === 0) {
+  if (count === 0 && savedSource === 'new' && !wasWiped) {
     seedDemo(dbLike);
-    persist();
+    await persist();
+  } else if (wasWiped) {
+    console.warn(
+      '[browser-mock] Database was reset due to incompatible schema. ' +
+      'Demo data was NOT auto-loaded. Check IndexedDB backup or use backup:export if available.',
+    );
   }
 
   const handlers = createHandlers(dbLike);
@@ -247,26 +375,48 @@ export async function installBrowserMock(): Promise<void> {
       URL.revokeObjectURL(url);
       return { canceled: false, path: a.download };
     },
-    'dev:seed': () => {
+    'dev:seed': async () => {
       const n = (dbLike.prepare('SELECT COUNT(*) AS n FROM teams').get() as { n: number }).n;
       if (n > 0) return { seeded: false, reason: 'already has data' };
       seedDemo(dbLike);
-      persist();
+      await persist();
       return { seeded: true };
     },
-    'dev:reset': () => {
+    'dev:reset': async () => {
       localStorage.removeItem(STORAGE_KEY);
+      await idbRemove(IDB_DB_KEY);
       location.reload();
     },
-    'app:info': () => ({ version: 'browser-dev', dbPath: '(in-memory)', userData: '(browser)' }),
+    'dev:restoreBackup': async () => {
+      const backup = await idbGet(IDB_BACKUP_KEY);
+      if (!backup) return { restored: false, reason: 'no_backup' };
+      localStorage.removeItem(STORAGE_KEY);
+      await idbRemove(IDB_DB_KEY);
+      await idbSet(IDB_DB_KEY, backup);
+      location.reload();
+      return { restored: true };
+    },
+    'app:info': () => ({
+      version: 'browser-dev',
+      dbPath: `(browser:${savedSource})`,
+      userData: '(browser)',
+    }),
   };
 
   const allHandlers: Record<string, (...args: any[]) => any> = { ...handlers, ...stubs };
 
   // Channels that mutate state → persist after running.
+  const TEAM_MUTATING = new Set([
+    'teams:setCaptain', 'teams:addMember', 'teams:removeMember',
+    'teams:duplicate', 'teams:createSession', 'teams:updateSession', 'teams:createWithContent',
+  ]);
   const isMutating = (channel: string) =>
     /:(create|update|delete|save|link|unlink)$/.test(channel) ||
-    channel === 'resourceTxn:create';
+    channel === 'resourceTxn:create' ||
+    channel === 'sessions:equipmentSave' ||
+    channel === 'sessions:finalizeInventory' ||
+    channel === 'sessions:reopenInventory' ||
+    TEAM_MUTATING.has(channel);
 
   window.api = {
     invoke: async (channel: string, ...args: unknown[]) => {
@@ -274,7 +424,7 @@ export async function installBrowserMock(): Promise<void> {
       if (!fn) return { ok: false, error: `No mock handler for channel: ${channel}` };
       try {
         const data = await fn(...args);
-        if (isMutating(channel)) persist();
+        if (isMutating(channel)) await persist();
         return { ok: true, data };
       } catch (err: any) {
         console.error(`[browser-mock:${channel}]`, err);
@@ -284,10 +434,11 @@ export async function installBrowserMock(): Promise<void> {
   };
 
   // Dev convenience: window.__resetDb() wipes the persisted DB and reloads.
-  (window as any).__resetDb = () => {
+  (window as any).__resetDb = async () => {
     localStorage.removeItem(STORAGE_KEY);
+    await idbRemove(IDB_DB_KEY);
     location.reload();
   };
 
-  console.info('[browser-mock] sql.js harness ready — window.__resetDb() to reset');
+  console.info(`[browser-mock] sql.js harness ready (source: ${savedSource}) — window.__resetDb() to reset`);
 }

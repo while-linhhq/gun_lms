@@ -1,6 +1,6 @@
 // Athlete detail: profile header + overview + 3-dimension tabs (performance / psychology / health).
 import { useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   ArrowLeft, Plus, Pencil, Phone, Cake, CalendarDays, Target,
@@ -35,6 +35,9 @@ export function AthleteDetailPage() {
   const { id } = useParams();
   const athleteId = Number(id);
   const nav = useNavigate();
+  const location = useLocation();
+  const returnTeamId = (location.state as { from?: string; teamId?: number; teamTab?: string } | null)?.teamId;
+  const returnTeamTab = (location.state as { teamTab?: string } | null)?.teamTab;
   const [tab, setTab] = useState<Tab>('overview');
   const [editOpen, setEditOpen] = useState(false);
 
@@ -62,9 +65,15 @@ export function AthleteDetailPage() {
     <div>
       <button
         className="mb-4 flex items-center gap-1 text-sm text-[var(--text-muted)] hover:text-[var(--text)]"
-        onClick={() => nav('/athletes')}
+        onClick={() => {
+          if (returnTeamId) {
+            const resolved = returnTeamTab === 'training-content' ? 'sessions' : returnTeamTab;
+            const tab = resolved && resolved !== 'sessions' ? `?tab=${resolved}` : '';
+            nav(`/teams/${returnTeamId}${tab}`);
+          } else nav('/athletes');
+        }}
       >
-        <ArrowLeft size={15} /> Danh sách VĐV
+        <ArrowLeft size={15} /> {returnTeamId ? 'Quay lại đội' : 'Danh sách VĐV'}
       </button>
 
       {/* Profile header */}

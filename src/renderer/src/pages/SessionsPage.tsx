@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Plus, Target, ChevronRight, Search } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
 import { useList } from '@/lib/hooks';
+import { minSessionDate, sessionDateError, defaultSessionDate } from '@/lib/dates';
 import type { DisciplineRow, SessionRow, TeamDetailed, TrainingPlanRow } from '@/lib/types';
 import {
   Card, PageHeader, Button, Input, Select, Label, Modal, Badge, Spinner, EmptyState,
@@ -32,9 +33,10 @@ export function SessionsPage() {
   const [q, setQ] = useState('');
   const [teamFilter, setTeamFilter] = useState<number>(0);
   const [f, setF] = useState({
-    team_id: 0, session_date: '', discipline_id: 0, plan_id: 0, location: '', title: '',
+    team_id: 0, session_date: defaultSessionDate(), discipline_id: 0, plan_id: 0, location: '', title: '',
     start_time: '08:00', end_time: '10:00',
   });
+  const [dateError, setDateError] = useState<string | null>(null);
 
   const teamDiscs = (disciplines ?? []).filter((d) => !f.team_id || d.team_id == null || Number(d.team_id) === Number(f.team_id));
   const teamPlans = (plans ?? []).filter((p) => !f.team_id || p.team_id == null || Number(p.team_id) === Number(f.team_id));
@@ -48,11 +50,15 @@ export function SessionsPage() {
   }, [data, q, teamFilter]);
 
   const submit = async () => {
-    const date = f.session_date || new Date().toISOString().slice(0, 10);
+    const err = sessionDateError(f.session_date);
+    if (err) {
+      setDateError(err);
+      return;
+    }
     if (!f.team_id) return;
     const created = await ipc<SessionRow>('teams:createSession', f.team_id, {
-      title: f.title || `Buổi tập ${date}`,
-      session_date: date,
+      title: f.title || `Buổi tập ${f.session_date}`,
+      session_date: f.session_date,
       discipline_id: f.discipline_id || null,
       plan_id: f.plan_id || null,
       location: f.location || null,
@@ -60,8 +66,12 @@ export function SessionsPage() {
       end_time: f.end_time,
     });
     setOpen(false);
-    setF({ team_id: 0, session_date: '', discipline_id: 0, plan_id: 0, location: '', title: '', start_time: '08:00', end_time: '10:00' });
-    if ((created as any)?.id) nav(`/sessions/${(created as any).id}`);
+    setDateError(null);
+    setF({
+      team_id: 0, session_date: defaultSessionDate(), discipline_id: 0, plan_id: 0, location: '', title: '',
+      start_time: '08:00', end_time: '10:00',
+    });
+    if ((created as SessionRow)?.id) nav(`/sessions/${(created as SessionRow).id}`, { state: { from: 'sessions' } });
   };
 
   return (
@@ -96,7 +106,7 @@ export function SessionsPage() {
             >
               <div
                 className="flex cursor-pointer items-center justify-between p-4 transition-colors group-hover:bg-[var(--bg-subtle)]"
-                onClick={() => nav(`/sessions/${s.id}`)}
+                onClick={() => nav(`/sessions/${s.id}`, { state: { from: 'sessions' } })}
               >
                 <div className="flex min-w-0 items-center gap-3">
                   <Target size={18} className="shrink-0 text-[var(--text-muted)]" />
@@ -130,7 +140,20 @@ export function SessionsPage() {
           </div>
           <div><Label>Tiêu đề</Label><Input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="Buổi tập sáng" /></div>
           <div className="grid grid-cols-2 gap-3">
-            <div><Label>Ngày</Label><Input type="date" value={f.session_date} onChange={(e) => setF({ ...f, session_date: e.target.value })} /></div>
+            <div>
+              <Label>Ngày <span className="text-[var(--ring-red)]">*</span></Label>
+              <Input
+                type="date"
+                min={minSessionDate()}
+                value={f.session_date}
+                onChange={(e) => {
+                  setF({ ...f, session_date: e.target.value });
+                  setDateError(null);
+                }}
+              />
+              {dateError && <p className="mt-1 text-xs text-[var(--ring-red)]">{dateError}</p>}
+              <p className="mt-1 text-xs text-[var(--text-faint)]">Từ đầu tuần hiện tại ({minSessionDate()}) trở đi</p>
+            </div>
             <div>
               <Label>Nội dung</Label>
               <Select value={f.discipline_id} onChange={(e) => setF({ ...f, discipline_id: Number(e.target.value) })}>
@@ -153,7 +176,7 @@ export function SessionsPage() {
           <div><Label>Địa điểm</Label><Input value={f.location} onChange={(e) => setF({ ...f, location: e.target.value })} placeholder="Trường bắn" /></div>
           <div className="flex justify-end gap-2 pt-2">
             <Button onClick={() => setOpen(false)}>Hủy</Button>
-            <Button variant="primary" onClick={submit} disabled={!f.team_id}>Tạo & nhập kết quả</Button>
+            <Button variant="primary" onClick={submit} disabled={!f.team_id || !f.session_date}>Tạo & nhập kết quả</Button>
           </div>
         </div>
       </Modal>

@@ -1,7 +1,7 @@
 // Disciplines: user-created shooting events (like courses of a class).
 import { useState } from 'react';
-import { Plus, Trash2, Crosshair } from 'lucide-react';
-import { useList, useCreate, useRemove } from '@/lib/hooks';
+import { Plus, Trash2, Crosshair, Pencil } from 'lucide-react';
+import { useList, useCreate, useUpdate, useRemove } from '@/lib/hooks';
 import type { DisciplineRow, TeamRow } from '@/lib/types';
 import {
   Card, PageHeader, Button, Input, Select, Label, Modal, Badge, Spinner, EmptyState,
@@ -16,23 +16,61 @@ export function DisciplinesPage() {
   const { data, isLoading } = useList<DisciplineRow>('disciplines');
   const { data: teams = [] } = useList<TeamRow>('teams');
   const create = useCreate<DisciplineRow>('disciplines');
+  const update = useUpdate<DisciplineRow>('disciplines');
   const remove = useRemove('disciplines');
   const [open, setOpen] = useState(false);
+  const [editDiscipline, setEditDiscipline] = useState<DisciplineRow | null>(null);
   const [f, setF] = useState(EMPTY);
+
+  const resetForm = () => {
+    setF(EMPTY);
+    setEditDiscipline(null);
+  };
+
+  const openCreate = () => {
+    resetForm();
+    setOpen(true);
+  };
+
+  const openEdit = (d: DisciplineRow) => {
+    setEditDiscipline(d);
+    setF({
+      team_id: d.team_id ?? 0,
+      name: d.name,
+      distance_m: d.distance_m ?? 10,
+      series_count: d.series_count ?? 6,
+      shots_per_series: d.shots_per_series ?? 10,
+      max_score: d.max_score ?? 600,
+      scoring_type: d.scoring_type ?? 'decimal',
+    });
+    setOpen(true);
+  };
 
   const submit = async () => {
     if (!f.name.trim()) return;
-    await create.mutateAsync({ ...f, team_id: f.team_id || null, is_active: 1 });
-    setF(EMPTY);
+    const payload = {
+      ...f,
+      team_id: f.team_id || null,
+      is_active: editDiscipline?.is_active ?? 1,
+    };
+    if (editDiscipline) {
+      await update.mutateAsync({ id: editDiscipline.id, payload });
+    } else {
+      await create.mutateAsync(payload);
+    }
+    resetForm();
     setOpen(false);
   };
+
+  const teamName = (teamId: number | null) =>
+    teams.find((t) => t.id === teamId)?.name;
 
   return (
     <div>
       <PageHeader
         title="Nội dung bắn"
         subtitle="Tự tạo các nội dung như quản lý khóa học — mỗi nội dung có cấu hình riêng"
-        actions={<Button variant="primary" onClick={() => setOpen(true)}><Plus size={16} /> Thêm nội dung</Button>}
+        actions={<Button variant="primary" onClick={openCreate}><Plus size={16} /> Thêm nội dung</Button>}
       />
       {isLoading ? (
         <Spinner />
@@ -47,6 +85,9 @@ export function DisciplinesPage() {
                   <Crosshair size={16} className="text-[var(--accent)]" />
                   <span className="font-medium">{d.name}</span>
                 </div>
+                {d.team_id && (
+                  <p className="mt-0.5 text-xs text-[var(--text-muted)]">{teamName(d.team_id)}</p>
+                )}
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   <Badge>{d.distance_m}m</Badge>
                   <Badge color="blue">{d.series_count} loạt × {d.shots_per_series} viên</Badge>
@@ -54,14 +95,31 @@ export function DisciplinesPage() {
                   <Badge color="amber">{d.scoring_type === 'decimal' ? 'Thập phân' : 'Nguyên'}</Badge>
                 </div>
               </div>
-              <button className="text-[var(--text-muted)] hover:text-red-600" onClick={() => remove.mutate(d.id)}>
-                <Trash2 size={15} />
-              </button>
+              <div className="flex gap-1">
+                <button
+                  type="button"
+                  className="rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
+                  onClick={() => openEdit(d)}
+                >
+                  <Pencil size={15} />
+                </button>
+                <button
+                  type="button"
+                  className="rounded p-1 text-[var(--text-muted)] hover:text-red-600"
+                  onClick={() => remove.mutate(d.id)}
+                >
+                  <Trash2 size={15} />
+                </button>
+              </div>
             </Card>
           ))}
         </div>
       )}
-      <Modal open={open} onClose={() => setOpen(false)} title="Thêm nội dung bắn">
+      <Modal
+        open={open}
+        onClose={() => { setOpen(false); resetForm(); }}
+        title={editDiscipline ? 'Sửa nội dung bắn' : 'Thêm nội dung bắn'}
+      >
         <div className="space-y-3">
           <div><Label>Tên nội dung</Label><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="10m súng ngắn hơi" /></div>
           <div>
@@ -85,8 +143,10 @@ export function DisciplinesPage() {
             </Select>
           </div>
           <div className="flex justify-end gap-2 pt-2">
-            <Button onClick={() => setOpen(false)}>Hủy</Button>
-            <Button variant="primary" onClick={submit}>Lưu</Button>
+            <Button onClick={() => { setOpen(false); resetForm(); }}>Hủy</Button>
+            <Button variant="primary" onClick={() => void submit()} disabled={!f.name.trim() || !f.team_id}>
+              {editDiscipline ? 'Lưu' : 'Tạo'}
+            </Button>
           </div>
         </div>
       </Modal>

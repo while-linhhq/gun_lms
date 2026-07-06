@@ -60,6 +60,14 @@ function runMigrations(db: Database.Database) {
   addMissingColumn(db, 'athletes', 'height_cm', 'REAL');
   addMissingColumn(db, 'athletes', 'weight_kg', 'REAL');
   addMissingColumn(db, 'team_score_columns', 'form_id', 'INTEGER REFERENCES score_forms(id) ON DELETE CASCADE');
+  addMissingColumn(db, 'sessions', 'score_columns_json', 'TEXT');
+  addMissingColumn(db, 'teams', 'season_goals', 'TEXT');
+  addMissingColumn(db, 'teams', 'coach_notes', 'TEXT');
+  addMissingColumn(db, 'sessions', 'inventory_finalized_at', 'TEXT');
+  addMissingColumn(db, 'sessions', 'default_live_ammo_per_athlete', 'INTEGER DEFAULT 0');
+  addMissingColumn(db, 'sessions', 'default_dry_fire_per_athlete', 'INTEGER DEFAULT 0');
+  addMissingColumn(db, 'resources', 'compatible_ammo_ids', 'TEXT');
+  ensureSessionEquipmentTable(db);
   backfillDisciplineTeams(db);
   backfillSessionScheduleEvents(db);
   backfillScoreForms(db);
@@ -154,6 +162,23 @@ function addMissingColumn(db: Database.Database, table: string, column: string, 
   if (!cols.some((c) => c.name === column)) {
     db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${def}`);
   }
+}
+
+function ensureSessionEquipmentTable(db: Database.Database) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS session_equipment (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+      resource_id INTEGER NOT NULL REFERENCES resources(id) ON DELETE CASCADE,
+      line_kind TEXT NOT NULL,
+      ammo_resource_id INTEGER REFERENCES resources(id) ON DELETE SET NULL,
+      qty_planned REAL NOT NULL DEFAULT 0,
+      qty_actual REAL NOT NULL DEFAULT 0,
+      note TEXT,
+      created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+    );
+    CREATE INDEX IF NOT EXISTS idx_sess_eq_session ON session_equipment(session_id);
+  `);
 }
 
 function isCompatibleSchema(db: Database.Database): boolean {

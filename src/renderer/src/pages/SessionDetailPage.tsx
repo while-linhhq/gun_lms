@@ -1,32 +1,28 @@
-// Session detail: per-athlete record entry — attendance, score, ammo, photo, comment, errors.
-import { useState, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+// Session detail: meta sections first, attendance collapsed by default.
+import { useEffect, useMemo, useState } from 'react';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Save, Upload, ImageIcon } from 'lucide-react';
+import { ArrowLeft, Calendar, MapPin, Settings } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
 import { useList } from '@/lib/hooks';
-import type { SessionRow, SessionRecordRow, DisciplineRow, TeamMemberRow, TeamRow, TrainingPlanRow } from '@/lib/types';
-import {
-  Card, PageHeader, Button, Input, Textarea, Select, Label, Badge, Spinner,
-} from '@/components/ui';
-
-interface RecordDraft {
-  id?: number;
-  athlete_id: number;
-  athlete_name: string;
-  attendance_status: string;
-  performance_score: string;
-  live_ammo: string;
-  dry_fire: string;
-  confirm_photo_path: string | null;
-  coach_comment: string;
-}
+import type { SessionRow, DisciplineRow, TeamRow, TrainingPlanRow, SessionEquipmentLine } from '@/lib/types';
+import { Spinner, Input, Label, Select, Textarea, Toast, Modal, cn } from '@/components/ui';
+import { SessionEvaluation } from '@/components/SessionEvaluation';
+import { SessionEquipmentPanel } from '@/components/SessionEquipmentPanel';
+import { CollapsibleSection } from '@/components/CollapsibleSection';
+import { teamBackUrl } from '@/lib/team-nav';
 
 export function SessionDetailPage() {
   const { id } = useParams();
   const sessionId = Number(id);
   const nav = useNavigate();
+  const location = useLocation();
+  const returnTo = (location.state as { from?: string; teamTab?: string } | null)?.from;
+  const returnTeamTab = (location.state as { teamTab?: string } | null)?.teamTab;
   const qc = useQueryClient();
+  const [toast, setToast] = useState<string | null>(null);
+  const [toastVisible, setToastVisible] = useState(false);
+  const [equipmentOpen, setEquipmentOpen] = useState(false);
 
   const { data: session } = useQuery({
     queryKey: ['sessions', 'get', sessionId],
@@ -37,240 +33,299 @@ export function SessionDetailPage() {
     queryFn: () => ipc<TeamRow | null>('teams:get', session?.team_id),
     enabled: !!session?.team_id,
   });
-  const { data: members } = useQuery({
-    queryKey: ['teams', 'members', session?.team_id],
-    queryFn: () => ipc<TeamMemberRow[]>('teams:members', session?.team_id),
-    enabled: !!session?.team_id,
-  });
   const { data: disciplines } = useList<DisciplineRow>('disciplines');
   const { data: plans } = useList<TrainingPlanRow>('trainingPlans');
-  const { data: records, isLoading } = useQuery({
-    queryKey: ['sessionRecords', sessionId],
-    queryFn: () => ipc<SessionRecordRow[]>('sessionRecords:listBySession', sessionId),
+
+  const { data: equipmentLines = [] } = useQuery({
+    queryKey: ['sessions', 'equipment', sessionId],
+    queryFn: () => ipc<SessionEquipmentLine[]>('sessions:equipmentList', sessionId),
+    enabled: sessionId > 0,
   });
 
-  const discName = disciplines?.find((d) => d.id === session?.discipline_id)?.name ?? '—';
-  const planName = plans?.find((p) => p.id === session?.plan_id)?.title;
+  const ammoTypeLabel = useMemo(() => {
+    const gun = equipmentLines.find((l) => l.line_kind === 'gun');
+    return gun?.ammo_resource_name
+      ?? equipmentLines.find((l) => l.line_kind === 'ammo')?.resource_name
+      ?? null;
+  }, [equipmentLines]);
 
-  // Build a draft row per team member, merging any existing record.
-  const [drafts, setDrafts] = useState<Record<number, RecordDraft> | null>(null);
-  const active = (members ?? []).filter((m) => m.status === 'active' || m.status == null);
+  const teamId = session?.team_id ?? 0;
+  const teamDiscs = (disciplines ?? []).filter((d) => d.team_id === teamId);
+  const teamPlans = (plans ?? []).filter((p) => p.team_id === teamId);
 
-  const initDrafts = () => {
-    const map: Record<number, RecordDraft> = {};
-    for (const a of active) {
-      const rec = records?.find((r) => r.athlete_id === a.athlete_id);
-      map[a.athlete_id] = {
-        id: rec?.id,
-        athlete_id: a.athlete_id,
-        athlete_name: a.full_name || 'VĐV',
-        attendance_status: rec?.attendance_status || 'present',
-        performance_score: rec?.performance_score != null ? String(rec.performance_score) : '',
-        live_ammo: rec?.live_ammo != null ? String(rec.live_ammo) : '',
-        dry_fire: rec?.dry_fire != null ? String(rec.dry_fire) : '',
-        confirm_photo_path: rec?.confirm_photo_path ?? null,
-        coach_comment: rec?.coach_comment ?? '',
-      };
-    }
-    setDrafts(map);
-  };
+  const [form, setForm] = useState({
+    title: '',
+    session_date: '',
+    discipline_id: 0,
+    plan_id: 0,
+    location: '',
+    note: '',
+    start_time: '08:00',
+    end_time: '10:00',
+  });
 
-  // Lazily init once data is present.
-  if (drafts === null && members && records !== undefined) {
-    initDrafts();
-  }
-
-  const patch = (aid: number, p: Partial<RecordDraft>) =>
-    setDrafts((prev) => (prev ? { ...prev, [aid]: { ...prev[aid], ...p } } : prev));
-
-  const saveRow = async (d: RecordDraft) => {
-    await ipc('sessionRecords:save', {
-      id: d.id,
-      session_id: sessionId,
-      athlete_id: d.athlete_id,
-      attendance_status: d.attendance_status,
-      performance_score: d.performance_score === '' ? null : Number(d.performance_score),
-      live_ammo: d.live_ammo === '' ? 0 : Number(d.live_ammo),
-      dry_fire: d.dry_fire === '' ? 0 : Number(d.dry_fire),
-      confirm_photo_path: d.confirm_photo_path,
-      coach_comment: d.coach_comment,
+  useEffect(() => {
+    if (!session) return;
+    setForm({
+      title: session.title ?? '',
+      session_date: session.session_date,
+      discipline_id: session.discipline_id ?? 0,
+      plan_id: session.plan_id ?? 0,
+      location: session.location ?? '',
+      note: session.note ?? '',
+      start_time: session.start_datetime?.slice(11, 16) ?? '08:00',
+      end_time: session.end_datetime?.slice(11, 16) ?? '10:00',
     });
-    await qc.invalidateQueries({ queryKey: ['sessionRecords', sessionId] });
-    await qc.invalidateQueries({ queryKey: ['analytics'] });
+  }, [session]);
+
+  const saveMeta = async () => {
+    if (!form.session_date) return;
+    await ipc('teams:updateSession', sessionId, {
+      title: form.title || `Buổi tập ngày ${form.session_date}`,
+      session_date: form.session_date,
+      discipline_id: form.discipline_id || null,
+      plan_id: form.plan_id || null,
+      location: form.location || null,
+      note: form.note || null,
+      start_time: form.start_time,
+      end_time: form.end_time,
+    });
+    await qc.invalidateQueries({ queryKey: ['sessions', 'get', sessionId] });
+    await qc.invalidateQueries({ queryKey: ['teams', 'sessions', teamId] });
+    await qc.invalidateQueries({ queryKey: ['teams'] });
+    await qc.invalidateQueries({ queryKey: ['sessions'] });
+    await qc.invalidateQueries({ queryKey: ['scheduleEvents'] });
   };
 
-  const saveAll = async () => {
-    if (!drafts) return;
-    for (const d of Object.values(drafts)) await saveRow(d);
+  const returnTeamId = (location.state as { from?: string; teamId?: number; teamTab?: string } | null)?.teamId ?? teamId;
+  const planNavState = {
+    from: 'team' as const,
+    teamId: returnTeamId,
+    teamTab: returnTeamTab ?? 'sessions',
+    sessionId,
+  };
+  const teamBackUrlPath = teamId ? teamBackUrl(teamId, returnTeamTab) : '/teams';
+
+  const handleAfterSave = () => {
+    setToast('Đã lưu điểm danh & đánh giá.');
+    setToastVisible(true);
+    window.setTimeout(() => {
+      setToastVisible(false);
+      if (returnTo === 'team' && teamId) nav(teamBackUrlPath);
+      else nav('/sessions');
+    }, 1500);
   };
 
-  if (isLoading || !drafts) return <Spinner />;
+  const plan = plans?.find((p) => p.id === session?.plan_id);
+  const discipline = disciplines?.find((d) => d.id === session?.discipline_id);
+
+  if (!session) return <Spinner />;
+
+  const backLabel = returnTo === 'team' && team?.name
+    ? `Quản lý đội — ${team.name}`
+    : 'Danh sách buổi tập';
 
   return (
-    <div>
-      <button onClick={() => nav('/sessions')} className="mb-3 flex items-center gap-1 text-sm text-[var(--text-muted)] hover:text-[var(--text)]">
-        <ArrowLeft size={15} /> Buổi tập
+    <div className="space-y-4">
+      <button
+        onClick={() => {
+          if (returnTo === 'team' && teamId) nav(teamBackUrlPath);
+          else nav('/sessions');
+        }}
+        className="flex items-center gap-1 text-sm text-[var(--text-muted)] hover:text-[var(--text)]"
+      >
+        <ArrowLeft size={15} /> {backLabel}
       </button>
-      <PageHeader
-        title={session?.title ?? 'Buổi tập'}
-        subtitle={`${team?.name ? `${team.name} • ` : ''}${session?.session_date ?? ''} • ${discName}${session?.location ? ` • ${session.location}` : ''}`}
-        actions={<Button variant="primary" onClick={saveAll}><Save size={16} /> Lưu tất cả</Button>}
-      />
 
-      {planName && session?.plan_id && (
-        <Card className="mb-4 flex items-center justify-between border-l-4 border-l-[#8b5cf6] p-3">
-          <div>
-            <div className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">Giáo án áp dụng</div>
-            <div className="font-semibold text-[var(--text)]">📘 {planName}</div>
-          </div>
-          <Button onClick={() => nav(`/plans/library/${session.plan_id}`)}>Xem giáo án</Button>
-        </Card>
-      )}
-
-      <div className="space-y-3">
-        {active.map((a) => {
-          const d = drafts[a.athlete_id];
-          if (!d) return null;
-          return (
-            <AthleteRecordCard
-              key={a.athlete_id}
-              draft={d}
-              onChange={(p) => patch(a.athlete_id, p)}
-              onSave={() => saveRow(d)}
-            />
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-const ATT_LABEL: Record<string, string> = { present: 'Có mặt', late: 'Đi trễ', absent: 'Vắng' };
-
-function AthleteRecordCard({
-  draft, onChange, onSave,
-}: {
-  draft: RecordDraft;
-  onChange: (p: Partial<RecordDraft>) => void;
-  onSave: () => void;
-}) {
-  const fileRef = useRef<HTMLInputElement>(null);
-  const [uploading, setUploading] = useState(false);
-  const [photoError, setPhotoError] = useState('');
-
-  const onPickFile = async (file: File) => {
-    if (!file.type.startsWith('image/')) {
-      setPhotoError('Tệp không phải ảnh');
-      return;
-    }
-    if (file.size > 10 * 1024 * 1024) {
-      setPhotoError('Ảnh tối đa 10MB');
-      return;
-    }
-    setUploading(true);
-    setPhotoError('');
-    try {
-      // Read as data URL to avoid stack overflow from large typed array spread
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const r = new FileReader();
-        r.onload = () => resolve(r.result as string);
-        r.onerror = () => reject(new Error('Không đọc được ảnh'));
-        r.readAsDataURL(file);
-      });
-      const base64 = dataUrl.split(',')[1];
-      const res = await ipc<{ path: string }>('media:saveImage', {
-        sub: 'sessions',
-        fileName: file.name,
-        dataBase64: base64,
-      });
-      onChange({ confirm_photo_path: res.path });
-    } catch (err: any) {
-      setPhotoError(err?.message ?? 'Lỗi tải ảnh');
-    } finally {
-      setUploading(false);
-      // Reset input so same file can be re-selected
-      if (fileRef.current) fileRef.current.value = '';
-    }
-  };
-
-  const absent = draft.attendance_status === 'absent';
-
-  return (
-    <Card className="p-4">
-      <div className="mb-3 flex items-center justify-between">
-        <div className="font-medium">{draft.athlete_name}</div>
-        <div className="flex items-center gap-2">
-          <Select
-            className="w-32"
-            value={draft.attendance_status}
-            onChange={(e) => onChange({ attendance_status: e.target.value })}
-          >
-            <option value="present">Có mặt</option>
-            <option value="late">Đi trễ</option>
-            <option value="absent">Vắng</option>
-          </Select>
-          <Button onClick={onSave}><Save size={14} /> Lưu</Button>
-        </div>
-      </div>
-
-      {!absent && (
-        <div className="grid grid-cols-4 gap-3">
-          <div>
-            <Label>Điểm</Label>
-            <Input type="number" step="0.1" value={draft.performance_score} onChange={(e) => onChange({ performance_score: e.target.value })} />
-          </div>
-          <div>
-            <Label>Đạn thật</Label>
-            <Input type="number" value={draft.live_ammo} onChange={(e) => onChange({ live_ammo: e.target.value })} />
-          </div>
-          <div>
-            <Label>Bắn khô</Label>
-            <Input type="number" value={draft.dry_fire} onChange={(e) => onChange({ dry_fire: e.target.value })} />
-          </div>
-          <div>
-            <Label>Ảnh xác nhận</Label>
-            <input
-              ref={fileRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) void onPickFile(f);
-              }}
-            />
-            <Button className="w-full" onClick={() => fileRef.current?.click()} disabled={uploading}>
-              {uploading ? 'Đang tải...' : draft.confirm_photo_path ? <><ImageIcon size={14} /> Đã có ảnh</> : <><Upload size={14} /> Tải ảnh</>}
-            </Button>
-            {photoError && <p className="mt-1 text-xs text-red-500">{photoError}</p>}
-            {draft.confirm_photo_path && (
-              <div className="mt-2 space-y-1">
-                <img
-                  src={draft.confirm_photo_path}
-                  alt="Xác nhận"
-                  className="h-20 w-20 rounded border border-[var(--border)] object-cover"
-                />
-                <button
-                  className="text-xs text-red-500 hover:underline"
-                  onClick={() => onChange({ confirm_photo_path: null })}
-                >
-                  Xóa ảnh
-                </button>
-              </div>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1 space-y-1">
+          <h1 className="text-2xl font-bold tracking-tight text-[var(--text)]">
+            {session.title?.trim() || `Buổi tập ngày ${session.session_date}`}
+          </h1>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
+            {team?.name && (
+              <span className="font-medium text-[var(--text)]">{team.name}</span>
+            )}
+            {team?.name && (session.session_date || session.location || form.location) && (
+              <span className="hidden text-[var(--text-faint)] sm:inline" aria-hidden>•</span>
+            )}
+            {session.session_date && (
+              <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
+                <Calendar size={15} className="shrink-0 text-[var(--accent)]" aria-hidden />
+                {session.session_date}
+              </span>
+            )}
+            {(session.location || form.location) && (
+              <>
+                {session.session_date && (
+                  <span className="hidden text-[var(--text-faint)] sm:inline" aria-hidden>•</span>
+                )}
+                <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
+                  <MapPin size={15} className="shrink-0 text-[var(--accent)]" aria-hidden />
+                  {session.location || form.location}
+                </span>
+              </>
             )}
           </div>
-          <div className="col-span-4">
-            <Label>Nhận xét kết quả</Label>
-            <Textarea rows={2} value={draft.coach_comment} onChange={(e) => onChange({ coach_comment: e.target.value })} placeholder="Nhận xét của HLV..." />
+        </div>
+        <button
+          type="button"
+          title="Trang thiết bị buổi tập"
+          onClick={() => setEquipmentOpen(true)}
+          className={cn(
+            'relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition-all',
+            'border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)]',
+            'hover:border-[var(--accent)] hover:bg-[var(--bg-subtle)] hover:text-[var(--accent)] hover:shadow-sm',
+            equipmentOpen && 'border-[var(--accent)] text-[var(--accent)] shadow-sm',
+          )}
+        >
+          <Settings size={18} />
+          {!session.inventory_finalized_at && (
+            <span
+              className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-[var(--surface)] bg-amber-500"
+              aria-hidden
+            />
+          )}
+        </button>
+      </div>
+
+      <Modal
+        open={equipmentOpen}
+        onClose={() => setEquipmentOpen(false)}
+        title="Trang thiết bị buổi tập"
+        xl
+      >
+        <SessionEquipmentPanel
+          inModal
+          sessionId={sessionId}
+          teamName={team?.name}
+          finalizedAt={session.inventory_finalized_at}
+          defaultLiveAmmoPerAthlete={session.default_live_ammo_per_athlete ?? 0}
+          defaultDryFirePerAthlete={session.default_dry_fire_per_athlete ?? 0}
+          onFinalizedChange={() => {
+            qc.invalidateQueries({ queryKey: ['sessions', 'get', sessionId] });
+            qc.invalidateQueries({ queryKey: ['sessions', 'equipment', sessionId] });
+          }}
+        />
+      </Modal>
+
+      {plan && session.plan_id && (
+        <button
+          type="button"
+          onClick={() => nav(`/plans/library/${session.plan_id}`, { state: planNavState })}
+          className={cn(
+            'group w-full rounded-xl border border-violet-200/80 border-l-4 border-l-violet-500',
+            'bg-gradient-to-r from-violet-50/90 to-[var(--surface)] p-4 text-left',
+            'transition-all duration-200 hover:border-violet-300 hover:shadow-md hover:from-violet-50',
+          )}
+        >
+          <div className="text-[10px] font-bold uppercase tracking-wider text-violet-600/90">Giáo án áp dụng</div>
+          <div className="mt-0.5 font-semibold text-[var(--text)] transition-colors group-hover:text-violet-800">
+            {plan.title}
           </div>
-          {draft.confirm_photo_path && (
-            <div className="col-span-4 text-xs text-[var(--text-muted)]">
-              <Badge color="green">Ảnh: {draft.confirm_photo_path.split(/[\\/]/).pop()}</Badge>
+          <div className="mt-1.5 text-xs text-violet-600/0 transition-all duration-200 group-hover:text-violet-600/90">
+            Bấm để xem hoặc chỉnh sửa giáo án →
+          </div>
+        </button>
+      )}
+
+      <CollapsibleSection
+        title="Nội dung chi tiết"
+        subtitle="Thông số bắn, ghi chú buổi tập và nội dung giáo án"
+        defaultOpen={false}
+      >
+        <div className="space-y-4">
+          {discipline && (
+            <div className="rounded-lg bg-[var(--bg-subtle)] p-3">
+              <div className="text-xs font-bold uppercase tracking-wide text-[var(--text-muted)]">Nội dung bắn</div>
+              <div className="mt-1 font-semibold text-[var(--text)]">{discipline.name}</div>
+              <div className="mt-2 flex flex-wrap gap-3 text-sm text-[var(--text-muted)]">
+                {discipline.distance_m != null && <span>Cự ly: <strong className="text-[var(--text)]">{discipline.distance_m}m</strong></span>}
+                {discipline.series_count != null && <span>Loạt: <strong className="text-[var(--text)]">{discipline.series_count}</strong></span>}
+                {discipline.shots_per_series != null && <span>Phát/loạt: <strong className="text-[var(--text)]">{discipline.shots_per_series}</strong></span>}
+                {discipline.max_score != null && <span>Điểm tối đa: <strong className="text-[var(--text)]">{discipline.max_score}</strong></span>}
+              </div>
             </div>
           )}
+          {form.note && (
+            <div>
+              <div className="text-xs font-bold uppercase tracking-wide text-[var(--text-muted)]">Ghi chú buổi tập</div>
+              <p className="mt-1 whitespace-pre-wrap text-sm text-[var(--text)]">{form.note}</p>
+            </div>
+          )}
+          {plan?.content && (
+            <div>
+              <div className="text-xs font-bold uppercase tracking-wide text-[var(--text-muted)]">Nội dung giáo án</div>
+              <p className="mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap text-sm text-[var(--text-muted)]">{plan.content}</p>
+            </div>
+          )}
+          {!discipline && !form.note && !plan?.content && (
+            <p className="text-sm text-[var(--text-muted)]">Chưa có nội dung chi tiết. Thêm ghi chú hoặc gắn giáo án trong phần thông tin buổi tập.</p>
+          )}
         </div>
-      )}
-      {absent && <div className="text-sm text-[var(--text-muted)]">VĐV vắng mặt — không nhập kết quả.</div>}
-    </Card>
+      </CollapsibleSection>
+
+      <CollapsibleSection
+        title="Thông tin buổi tập"
+        subtitle="Tiêu đề, ngày giờ, địa điểm — chỉnh khi cần"
+        defaultOpen={false}
+      >
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="sm:col-span-2">
+            <Label>Tiêu đề</Label>
+            <Input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="Buổi tập..." />
+          </div>
+          <div>
+            <Label>Ngày tập</Label>
+            <Input type="date" value={form.session_date} onChange={(e) => setForm({ ...form, session_date: e.target.value })} />
+          </div>
+          <div>
+            <Label>Nội dung</Label>
+            <Select value={form.discipline_id} onChange={(e) => setForm({ ...form, discipline_id: Number(e.target.value) })}>
+              <option value={0}>— Chọn —</option>
+              {teamDiscs.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </Select>
+          </div>
+          <div>
+            <Label>Giáo án</Label>
+            <Select value={form.plan_id} onChange={(e) => setForm({ ...form, plan_id: Number(e.target.value) })}>
+              <option value={0}>— Không gắn —</option>
+              {teamPlans.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
+            </Select>
+          </div>
+          <div>
+            <Label>Địa điểm</Label>
+            <Input value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} />
+          </div>
+          <div>
+            <Label>Bắt đầu</Label>
+            <Input type="time" value={form.start_time} onChange={(e) => setForm({ ...form, start_time: e.target.value })} />
+          </div>
+          <div>
+            <Label>Kết thúc</Label>
+            <Input type="time" value={form.end_time} onChange={(e) => setForm({ ...form, end_time: e.target.value })} />
+          </div>
+          <div className="sm:col-span-2 lg:col-span-3">
+            <Label>Ghi chú</Label>
+            <Textarea rows={2} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+          </div>
+        </div>
+      </CollapsibleSection>
+
+      <SessionEvaluation
+        sessionId={sessionId}
+        teamId={teamId}
+        scoreColumnsJson={session.score_columns_json}
+        inventoryLocked={!!session.inventory_finalized_at}
+        ammoTypeLabel={ammoTypeLabel}
+        defaultLiveAmmo={session.default_live_ammo_per_athlete ?? 0}
+        defaultDryFire={session.default_dry_fire_per_athlete ?? 0}
+        onColumnsSaved={() => qc.invalidateQueries({ queryKey: ['sessions', 'get', sessionId] })}
+        onBeforeSave={saveMeta}
+        onAfterSave={handleAfterSave}
+      />
+
+      <Toast message={toast} visible={toastVisible} />
+    </div>
   );
 }

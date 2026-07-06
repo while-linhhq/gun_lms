@@ -5,6 +5,8 @@ export interface TeamRow {
   name: string;
   description: string | null;
   status: string;
+  season_goals: string | null;
+  coach_notes: string | null;
   created_at: string;
   updated_at: string;
 }

@@ -5,6 +5,8 @@ export interface TeamRow {
   name: string;
   description: string | null;
   status: string;
+  season_goals: string | null;
+  coach_notes: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -67,6 +69,12 @@ export interface SessionRow {
   location: string | null;
   title: string | null;
   note: string | null;
+  score_columns_json?: string | null;
+  start_datetime?: string | null;
+  end_datetime?: string | null;
+  inventory_finalized_at?: string | null;
+  default_live_ammo_per_athlete?: number | null;
+  default_dry_fire_per_athlete?: number | null;
 }
 
 export interface SessionRecordRow {
@@ -116,6 +124,12 @@ export interface ScheduleEventRow {
   session_id: number | null;
   color: string | null;
   note: string | null;
+  discipline_name?: string | null;
+  plan_title?: string | null;
+  member_count?: number;
+  record_count?: number;
+  scored_count?: number;
+  commented_count?: number;
   has_attendance?: number;
   comment_count?: number;
 }
@@ -136,7 +150,21 @@ export interface ResourceRow {
   unit: string | null;
   current_qty: number;
   min_qty: number | null;
+  compatible_ammo_ids?: string | null;
   note: string | null;
+}
+
+export interface SessionEquipmentLine {
+  id: number;
+  session_id: number;
+  resource_id: number;
+  resource_name?: string;
+  line_kind: 'gun' | 'ammo' | 'target';
+  ammo_resource_id?: number | null;
+  ammo_resource_name?: string | null;
+  qty_planned: number;
+  qty_actual: number;
+  note?: string | null;
 }
 
 export interface ResourceTxnRow {
@@ -276,6 +304,35 @@ export interface ScoreDiscipline {
   athlete_count: number;
 }
 
+export interface TeamMemberScoreRow {
+  athlete_id: number;
+  full_name: string;
+  avg_score: number | null;
+  best_score: number | null;
+  attendance_rate: number;
+  session_count: number;
+}
+
+export interface TeamSessionsMonth {
+  month: string;
+  count: number;
+}
+
+export interface TeamDashboardStats {
+  memberCount: number;
+  sessionCount: number;
+  disciplineCount: number;
+  attendanceRate: number;
+  ammoThisMonth: number;
+  attendanceByWeek: AttendanceWeek[];
+  ammoByMonth: AmmoMonth[];
+  scoreByDiscipline: ScoreDiscipline[];
+  sessionsByMonth: TeamSessionsMonth[];
+  memberScores: TeamMemberScoreRow[];
+  topImproved: TrendRow[];
+  topDeclined: TrendRow[];
+}
+
 export interface AthleteDetailed extends AthleteRow {
   team_names: string | null;
   session_count: number;
@@ -312,4 +369,43 @@ export interface AthleteProfile {
   latestPsych: PsychologyRow | null;
   latestHealth: HealthRow | null;
   latestFitness: FitnessRow | null;
+}
+
+export interface TeamAlert {
+  type: 'injury' | 'inactive' | 'low_attendance' | 'absent_streak';
+  athlete_id: number;
+  athlete_name: string;
+  message: string;
+  severity: 'warning' | 'danger';
+}
+
+export interface TeamActivityLogRow {
+  id: number;
+  team_id: number;
+  action: string;
+  detail: string | null;
+  meta_json: string | null;
+  created_at: string;
+}
+
+export interface TeamCompareAthlete {
+  athlete_id: number;
+  full_name: string;
+  role: string;
+  status: string | null;
+  avg_score: number | null;
+  best_score: number | null;
+  session_count: number;
+  attendance_rate: number;
+  last_session_date: string | null;
+  injury_status: string | null;
+  main_discipline: string | null;
+}
+
+export interface TeamReportData {
+  team: TeamDetailed;
+  members: TeamMemberRow[];
+  memberStats: TeamMemberScoreRow[];
+  sessions: (SessionRow & { discipline_name?: string | null })[];
+  alerts: TeamAlert[];
 }

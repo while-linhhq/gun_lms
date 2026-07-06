@@ -10,6 +10,7 @@ import {
   Card, PageHeader, Button, Input, Select, Label, Textarea, Modal, Badge, Spinner, EmptyState, Avatar, AvatarUpload, cn,
 } from '@/components/ui';
 import { fileToAvatarDataUrl } from '@/lib/image';
+import { useAppDialog } from '@/lib/app-dialog';
 
 function ageFrom(dob: string | null): number | null {
   if (!dob) return null;
@@ -22,6 +23,7 @@ function ageFrom(dob: string | null): number | null {
 export function AthletesPage() {
   const nav = useNavigate();
   const qc = useQueryClient();
+  const { confirm } = useAppDialog();
   const { data: athletes, isLoading } = useQuery({
     queryKey: ['athletes', 'listDetailed'],
     queryFn: () => ipc<AthleteDetailed[]>('athletes:listDetailed'),
@@ -225,11 +227,17 @@ export function AthletesPage() {
                         className="text-[var(--text-faint)] transition-colors hover:text-[var(--ring-red)]"
                         onClick={(e) => {
                           e.stopPropagation();
-                          if (confirm(`Xóa VĐV "${a.full_name}"?`)) {
-                            remove.mutate(a.id, {
-                              onSuccess: () => qc.invalidateQueries({ queryKey: ['athletes'] }),
-                            });
-                          }
+                          void (async () => {
+                            if (await confirm({
+                              message: `Xóa VĐV "${a.full_name}"?`,
+                              danger: true,
+                              confirmLabel: 'Xóa',
+                            })) {
+                              remove.mutate(a.id, {
+                                onSuccess: () => qc.invalidateQueries({ queryKey: ['athletes'] }),
+                              });
+                            }
+                          })();
                         }}
                       >
                         <Trash2 size={15} />
