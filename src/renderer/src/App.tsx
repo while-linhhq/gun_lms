@@ -144,7 +144,7 @@ export function App() {
     <div className="flex h-full">
       <Sidebar />
       <main className="h-full flex-1 overflow-auto">
-        <div className="mx-auto max-w-6xl px-8 py-8">
+        <div className="mx-auto w-full max-w-[1800px] px-5 py-8 xl:px-8">
           <Routes>
             <Route path="/" element={<Navigate to="/dashboard" replace />} />
             <Route path="/dashboard" element={<DashboardPage />} />

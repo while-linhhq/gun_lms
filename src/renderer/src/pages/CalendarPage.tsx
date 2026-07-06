@@ -1,6 +1,6 @@
 // Calendar: month grid with layered events (training/competition/plan). Create events.
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   startOfMonth, endOfMonth, startOfWeek, endOfWeek, eachDayOfInterval,
   format, isSameMonth, isSameDay, addMonths, parseISO,
@@ -22,6 +22,7 @@ const TYPE_META: Record<string, { label: string; color: string; badge: 'blue' | 
 };
 
 export function CalendarPage() {
+  const qc = useQueryClient();
   const [cursor, setCursor] = useState(new Date());
   const [filter, setFilter] = useState<string>('all');
   const { data: events, isLoading } = useQuery({
@@ -38,7 +39,19 @@ export function CalendarPage() {
   const [detailEv, setDetailEv] = useState<ScheduleEventRow | null>(null);
   const [f, setF] = useState({ team_id: 0, event_type: 'training', title: '', date: '', time: '07:30', endTime: '09:00', location: '', discipline_id: 0, plan_id: 0 });
 
-  const teamDiscs = (disciplines ?? []).filter((d) => d.team_id === f.team_id);
+  const teamDiscs = useMemo(
+    () => (disciplines ?? []).filter(
+      (d) => !f.team_id || d.team_id == null || Number(d.team_id) === Number(f.team_id),
+    ),
+    [disciplines, f.team_id],
+  );
+
+  const teamPlans = useMemo(
+    () => (plans ?? []).filter(
+      (p) => !f.team_id || p.team_id == null || Number(p.team_id) === Number(f.team_id),
+    ),
+    [plans, f.team_id],
+  );
 
   const teamMap = new Map((teams ?? []).map((t) => [t.id, t.name]));
   const discMap = new Map((disciplines ?? []).map((d) => [d.id, d.name]));
@@ -57,8 +70,19 @@ export function CalendarPage() {
     });
 
   const openCreateForDate = (day: Date) => {
-    setF((prev) => ({ ...prev, date: format(day, 'yyyy-MM-dd') }));
+    const defaultTeamId = teams?.[0]?.id ?? 0;
+    setF((prev) => ({
+      ...prev,
+      date: format(day, 'yyyy-MM-dd'),
+      team_id: prev.team_id || defaultTeamId,
+      discipline_id: 0,
+      plan_id: 0,
+    }));
     setOpen(true);
+  };
+
+  const onTeamChange = (teamId: number) => {
+    setF((prev) => ({ ...prev, team_id: teamId, discipline_id: 0, plan_id: 0 }));
   };
 
   const submit = async () => {
@@ -77,6 +101,7 @@ export function CalendarPage() {
       plan_id: f.plan_id || null,
       color: meta.color,
     });
+    await qc.invalidateQueries({ queryKey: ['scheduleEvents'] });
     setOpen(false);
     setF({ team_id: 0, event_type: 'training', title: '', date: '', time: '07:30', endTime: '09:00', location: '', discipline_id: 0, plan_id: 0 });
   };
@@ -196,18 +221,18 @@ export function CalendarPage() {
 
       <Modal open={open} onClose={() => setOpen(false)} title="Thêm sự kiện">
         <div className="space-y-3">
-          <div><Label>Tiêu đề</Label><Input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></div>
+          <div>
+            <Label>Đội <span className="text-[var(--ring-red)]">*</span></Label>
+            <Select value={f.team_id} onChange={(e) => onTeamChange(Number(e.target.value))}>
+              <option value={0}>— Chọn đội —</option>
+              {teams?.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </Select>
+          </div>
+          <div><Label>Tiêu đề</Label><Input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="Buổi tập sáng" /></div>
           <div>
             <Label>Loại</Label>
             <Select value={f.event_type} onChange={(e) => setF({ ...f, event_type: e.target.value })}>
               {Object.entries(TYPE_META).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
-            </Select>
-          </div>
-          <div>
-            <Label>Đội</Label>
-            <Select value={f.team_id} onChange={(e) => setF({ ...f, team_id: Number(e.target.value), discipline_id: 0 })}>
-              <option value={0}>— Không gắn —</option>
-              {teams?.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </Select>
           </div>
           <div className="grid grid-cols-3 gap-3">
@@ -215,22 +240,31 @@ export function CalendarPage() {
             <div><Label>Bắt đầu</Label><Input type="time" value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })} /></div>
             <div><Label>Kết thúc</Label><Input type="time" value={f.endTime} onChange={(e) => setF({ ...f, endTime: e.target.value })} /></div>
           </div>
-          <div><Label>Địa điểm</Label><Input value={f.location} onChange={(e) => setF({ ...f, location: e.target.value })} /></div>
+          <div><Label>Địa điểm</Label><Input value={f.location} onChange={(e) => setF({ ...f, location: e.target.value })} placeholder="Trường bắn" /></div>
           <div>
-            <Label>Nội dung (tùy chọn)</Label>
-            <Select value={f.discipline_id} onChange={(e) => setF({ ...f, discipline_id: Number(e.target.value) })}>
+            <Label>Nội dung bắn</Label>
+            <Select
+              value={f.discipline_id}
+              onChange={(e) => setF({ ...f, discipline_id: Number(e.target.value) })}
+              disabled={!f.team_id}
+            >
               <option value={0}>— Không gắn —</option>
-              {teamDiscs.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              {teamDiscs.length > 0
+                ? teamDiscs.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)
+                : <option disabled>{f.team_id ? '— Đội chưa có nội dung bắn —' : '— Chọn đội trước —'}</option>}
             </Select>
           </div>
           <div>
-            <Label>Giáo án (tùy chọn)</Label>
+            <Label>Giáo án</Label>
             <Select
               value={f.plan_id}
               onChange={(e) => setF({ ...f, plan_id: Number(e.target.value) })}
+              disabled={!f.team_id}
             >
               <option value={0}>— Không gắn giáo án —</option>
-              {plans?.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
+              {teamPlans.length > 0
+                ? teamPlans.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)
+                : <option disabled>{f.team_id ? '— Đội chưa có giáo án —' : '— Chọn đội trước —'}</option>}
             </Select>
             <p className="mt-1 text-xs text-[var(--text-muted)]">
               Nếu gắn giáo án cho lịch tập, sự kiện sẽ chuyển sang màu tím trong lịch.
@@ -238,7 +272,7 @@ export function CalendarPage() {
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <Button onClick={() => setOpen(false)}>Hủy</Button>
-            <Button variant="primary" onClick={submit}>Lưu</Button>
+            <Button variant="primary" onClick={() => void submit()} disabled={!f.team_id || !f.date || !f.title.trim()}>Lưu</Button>
           </div>
         </div>
       </Modal>

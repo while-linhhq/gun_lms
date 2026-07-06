@@ -23,6 +23,7 @@
     "@tanstack/react-table": "^8.20.6",
     "better-sqlite3": "^11.8.1",
     "date-fns": "^4.1.0",
+    "dejavu-fonts-ttf": "^2.37.3",
     "drizzle-orm": "^0.38.3",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.8",

@@ -11,6 +11,7 @@ import {
   AlertTriangle, Medal, Database, type LucideIcon,
 } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
+import { useAppDialog } from '@/lib/app-dialog';
 import type { DashboardStats, AttendanceWeek, AmmoMonth, ScoreDiscipline } from '@/lib/types';
 import {
   Card, HeroCard, PageHeader, Spinner, Badge, Button, ProgressBar,
@@ -126,6 +127,18 @@ function AmmoTooltip({ active, payload, label }: any) {
 
 // ─── Main ────────────────────────────────────────────────────────────────────
 export function DashboardPage() {
+  const { confirm } = useAppDialog();
+  const resetDb = async () => {
+    if (await confirm({
+      message: 'Bạn có chắc chắn muốn XÓA TOÀN BỘ dữ liệu hiện tại và reset về dữ liệu mẫu không?',
+      danger: true,
+      confirmLabel: 'Reset',
+    })) {
+      await ipc('dev:reset');
+      window.location.reload();
+    }
+  };
+
   const seed = useQuery({
     queryKey: ['dev', 'seed'],
     queryFn: () => ipc<{ seeded: boolean }>('dev:seed'),
@@ -167,14 +180,7 @@ export function DashboardPage() {
         <p className="mb-6 text-sm text-[var(--text-muted)]">
           Cấu trúc cơ sở dữ liệu hiện tại có thể không khớp với phiên bản ứng dụng (chưa reset schema).
         </p>
-        <Button
-          variant="danger"
-          onClick={() => {
-            if (confirm('Bạn có chắc chắn muốn XÓA TOÀN BỘ dữ liệu hiện tại và reset về dữ liệu mẫu không?')) {
-              ipc('dev:reset').then(() => window.location.reload());
-            }
-          }}
-        >
+        <Button variant="danger" onClick={() => void resetDb()}>
           Reset Dữ liệu mẫu
         </Button>
       </div>
@@ -212,14 +218,7 @@ export function DashboardPage() {
         actions={
           <div className="flex gap-2">
             {import.meta.env.DEV && (
-              <Button
-                variant="danger"
-                onClick={() => {
-                  if (confirm('Bạn có chắc chắn muốn XÓA TOÀN BỘ dữ liệu hiện tại và reset về dữ liệu mẫu không?')) {
-                    ipc('dev:reset').then(() => window.location.reload());
-                  }
-                }}
-              >
+              <Button variant="danger" onClick={() => void resetDb()}>
                 Reset Dữ liệu mẫu
               </Button>
             )}

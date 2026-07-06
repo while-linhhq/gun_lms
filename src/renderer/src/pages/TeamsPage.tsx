@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Users, Target, CalendarDays, Search, Trash2 } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
 import { useList } from '@/lib/hooks';
+import { useAppDialog } from '@/lib/app-dialog';
 import type { AthleteRow, TeamDetailed } from '@/lib/types';
 import {
   Card, PageHeader, Button, Input, Label, Textarea, Modal, Badge, Spinner, EmptyState, Select,
@@ -13,6 +14,7 @@ import {
 export function TeamsPage() {
   const nav = useNavigate();
   const qc = useQueryClient();
+  const { confirm } = useAppDialog();
   const { data: teams, isLoading } = useQuery({
     queryKey: ['teams', 'listDetailed'],
     queryFn: () => ipc<TeamDetailed[]>('teams:listDetailed'),
@@ -23,6 +25,22 @@ export function TeamsPage() {
   const filtered = (teams ?? []).filter((t) =>
     !q || t.name.toLowerCase().includes(q.toLowerCase()),
   );
+
+  const removeTeam = async (team: TeamDetailed, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!(await confirm({
+      title: 'Xóa đội',
+      message: `Xóa đội "${team.name}"?\n\nToàn bộ thành viên, buổi tập, nội dung bắn và form điểm gắn với đội này sẽ bị xóa. Thao tác không thể hoàn tác.`,
+      danger: true,
+      confirmLabel: 'Xóa đội',
+    }))) return;
+    await ipc('teams:delete', team.id);
+    await qc.invalidateQueries({ queryKey: ['teams'] });
+    await qc.invalidateQueries({ queryKey: ['disciplines'] });
+    await qc.invalidateQueries({ queryKey: ['sessions'] });
+    await qc.invalidateQueries({ queryKey: ['scoreForms'] });
+    await qc.invalidateQueries({ queryKey: ['scheduleEvents'] });
+  };
 
   if (isLoading) return <Spinner />;
 
@@ -82,16 +100,26 @@ export function TeamsPage() {
                 className="cursor-pointer p-5"
                 onClick={() => nav(`/teams/${t.id}`)}
               >
-                <div className="mb-3 flex items-start justify-between">
-                  <div>
+                <div className="mb-3 flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
                     <h3 className="text-base font-bold text-[var(--text)]">{t.name}</h3>
                     {t.description && (
                       <p className="mt-1 line-clamp-2 text-sm text-[var(--text-muted)]">{t.description}</p>
                     )}
                   </div>
-                  <Badge color={t.status === 'active' ? 'green' : 'gray'}>
-                    {t.status === 'active' ? 'Hoạt động' : 'Tạm nghỉ'}
-                  </Badge>
+                  <div className="flex shrink-0 items-start gap-1">
+                    <Badge color={t.status === 'active' ? 'green' : 'gray'}>
+                      {t.status === 'active' ? 'Hoạt động' : 'Tạm nghỉ'}
+                    </Badge>
+                    <button
+                      type="button"
+                      className="rounded-lg p-1.5 text-[var(--text-faint)] opacity-0 transition-all hover:bg-red-50 hover:text-[var(--ring-red)] group-hover:opacity-100"
+                      title="Xóa đội"
+                      onClick={(e) => void removeTeam(t, e)}
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
                 </div>
                 <div className="flex gap-4 text-sm text-[var(--text-muted)]">
                   <span className="inline-flex items-center gap-1.5">
@@ -156,6 +184,7 @@ function CreateTeamModal({ open, onClose, onCreated }: { open: boolean; onClose:
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [memberIds, setMemberIds] = useState<number[]>([]);
+  const [captainId, setCaptainId] = useState<number>(0);
   const [disciplines, setDisciplines] = useState<NewDiscipline[]>([
     { name: '10m súng ngắn hơi', distance_m: 10, series_count: 6, shots_per_series: 10, max_score: 600, scoring_type: 'decimal' },
   ]);
@@ -167,6 +196,7 @@ function CreateTeamModal({ open, onClose, onCreated }: { open: boolean; onClose:
     setName('');
     setDescription('');
     setMemberIds([]);
+    setCaptainId(0);
     setDisciplines([{ name: '10m súng ngắn hơi', distance_m: 10, series_count: 6, shots_per_series: 10, max_score: 600, scoring_type: 'decimal' }]);
     setSessions([{ disciplineName: '10m súng ngắn hơi', session_date: new Date().toISOString().slice(0, 10), title: 'Buổi tập khởi động', location: 'Trường bắn' }]);
   };
@@ -178,7 +208,10 @@ function CreateTeamModal({ open, onClose, onCreated }: { open: boolean; onClose:
     await ipc('teams:createWithContent', {
       name: name.trim(),
       description: description || null,
-      members: memberIds.map((athleteId) => ({ athleteId, role: 'member' })),
+      members: memberIds.map((id) => ({
+        athleteId: id,
+        role: captainId > 0 && id === captainId ? 'captain' : 'member',
+      })),
       disciplines: validDisciplines.map((d) => ({ ...d, name: d.name.trim() })),
       sessions: validSessions,
     });
@@ -220,12 +253,37 @@ function CreateTeamModal({ open, onClose, onCreated }: { open: boolean; onClose:
                 <input
                   type="checkbox"
                   checked={memberIds.includes(a.id)}
-                  onChange={(e) => setMemberIds((prev) => e.target.checked ? [...prev, a.id] : prev.filter((id) => id !== a.id))}
+                  onChange={(e) => {
+                    if (e.target.checked) {
+                      setMemberIds((prev) => [...prev, a.id]);
+                    } else {
+                      setMemberIds((prev) => prev.filter((id) => id !== a.id));
+                      if (captainId === a.id) setCaptainId(0);
+                    }
+                  }}
                 />
                 <span>{a.full_name}</span>
               </label>
             ))}
           </div>
+          {memberIds.length > 0 && (
+            <div>
+              <Label>Đội trưởng</Label>
+              <Select
+                value={captainId}
+                onChange={(e) => setCaptainId(Number(e.target.value))}
+              >
+                <option value={0}>— Chưa chọn đội trưởng —</option>
+                {memberIds.map((id) => {
+                  const a = athletes?.find((x) => x.id === id);
+                  return (
+                    <option key={id} value={id}>{a?.full_name ?? `VĐV #${id}`}</option>
+                  );
+                })}
+              </Select>
+              <p className="mt-1 text-xs text-[var(--text-muted)]">Mỗi đội chỉ có 1 đội trưởng.</p>
+            </div>
+          )}
         </section>
 
         <section className="space-y-3">

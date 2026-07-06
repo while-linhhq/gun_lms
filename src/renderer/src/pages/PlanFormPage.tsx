@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import ReactQuill from 'react-quill-new';
 import 'react-quill-new/dist/quill.snow.css';
 
@@ -14,6 +14,7 @@ import { ArrowLeft, Save } from 'lucide-react';
 import { useCreate, useGet, useList, useUpdate } from '@/lib/hooks';
 import type { DisciplineRow, TeamRow, TrainingPlanRow } from '@/lib/types';
 import { Button, Card, Input, Label, PageHeader, Select, Spinner } from '@/components/ui';
+import { resolvePlanBack, type TeamNavState } from '@/lib/team-nav';
 
 const quillModules = {
   toolbar: {
@@ -70,6 +71,8 @@ const quillFormats = [
 
 export function PlanFormPage() {
   const nav = useNavigate();
+  const location = useLocation();
+  const returnState = (location.state as TeamNavState | null) ?? null;
   const { id } = useParams();
   const planId = id ? Number(id) : null;
   const isEdit = Number.isFinite(planId ?? NaN);
@@ -100,7 +103,23 @@ export function PlanFormPage() {
   }, [plan]);
 
   const title = useMemo(() => (isEdit ? 'Chỉnh sửa giáo án' : 'Tạo giáo án mới'), [isEdit]);
-  const teamDiscs = disciplines.filter((d) => d.team_id === form.team_id);
+
+  const teamMap = useMemo(() => new Map(teams.map((t) => [t.id, t.name])), [teams]);
+
+  const teamDiscs = useMemo(
+    () => disciplines.filter(
+      (d) => !form.team_id || d.team_id == null || Number(d.team_id) === Number(form.team_id),
+    ),
+    [disciplines, form.team_id],
+  );
+
+  const disciplineLabel = (d: DisciplineRow) => {
+    if (form.team_id) return d.name;
+    const teamName = teamMap.get(Number(d.team_id ?? 0));
+    return teamName ? `${d.name} — ${teamName}` : d.name;
+  };
+
+  const goBack = () => resolvePlanBack(returnState, nav);
 
   const save = async () => {
     if (!form.title.trim()) return;
@@ -115,12 +134,16 @@ export function PlanFormPage() {
 
     if (isEdit && planId) {
       await update.mutateAsync({ id: planId, payload });
-      nav('/plans');
+      goBack();
       return;
     }
 
     const created = await create.mutateAsync(payload);
-    nav(`/plans/library/${created.id}`);
+    if (returnState?.from === 'team') {
+      nav(`/plans/library/${created.id}`, { state: returnState });
+    } else {
+      nav(`/plans/library/${created.id}`);
+    }
   };
 
   if (isEdit && isLoading) return <Spinner />;
@@ -132,7 +155,7 @@ export function PlanFormPage() {
         subtitle="Soạn nội dung giáo án trực tiếp trong phần mềm với trình soạn thảo định dạng giống Word."
         actions={
           <div className="flex gap-2">
-            <Button onClick={() => nav('/plans')}>
+            <Button onClick={goBack}>
               <ArrowLeft size={16} /> Quay lại
             </Button>
             <Button variant="primary" onClick={save} disabled={create.isPending || update.isPending}>
@@ -184,10 +207,22 @@ export function PlanFormPage() {
               <Label>Nội dung áp dụng</Label>
               <Select value={form.discipline_id} onChange={(e) => setForm({ ...form, discipline_id: Number(e.target.value) })}>
                 <option value={0}>— Không gắn nội dung —</option>
-                {teamDiscs.map((d) => (
-                  <option key={d.id} value={d.id}>{d.name}</option>
-                ))}
+                {teamDiscs.length > 0
+                  ? teamDiscs.map((d) => (
+                    <option key={d.id} value={d.id}>{disciplineLabel(d)}</option>
+                  ))
+                  : <option disabled>— Chưa có nội dung bắn —</option>}
               </Select>
+              {!form.team_id && teamDiscs.length > 0 && (
+                <p className="mt-1 text-xs text-[var(--text-muted)]">
+                  Đang hiển thị tất cả nội dung bắn. Chọn đội để lọc theo đội.
+                </p>
+              )}
+              {form.team_id && teamDiscs.length === 0 && (
+                <p className="mt-1 text-xs text-[var(--text-muted)]">
+                  Đội này chưa có nội dung bắn. Tạo tại mục Nội dung bắn.
+                </p>
+              )}
             </div>
 
             <div>

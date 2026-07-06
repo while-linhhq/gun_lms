@@ -66,3 +66,64 @@ export async function fileToAvatarDataUrl(file: File): Promise<string> {
 
   return canvas.toDataURL('image/jpeg', QUALITY);
 }
+
+const REMOTE_PREFIXES = ['data:', 'http://', 'https://', 'blob:'];
+
+/** True when the stored path is already usable as an <img src>. */
+export function isDisplayableImageSrc(path: string): boolean {
+  return REMOTE_PREFIXES.some((p) => path.startsWith(p));
+}
+
+/** Best-effort src for a DB-stored image path (data URL or local file). */
+export function imageDisplaySrc(path: string | null | undefined): string | null {
+  if (!path) return null;
+  if (isDisplayableImageSrc(path)) return path;
+  const normalized = path.replace(/\\/g, '/');
+  return normalized.startsWith('/') ? `file://${normalized}` : `file:///${normalized}`;
+}
+
+/** Read a user-picked image file as a data URL (for confirm photos, etc.). */
+export function fileToDataUrl(file: File, maxBytes = 10 * 1024 * 1024): Promise<string> {
+  if (!file.type.startsWith('image/')) {
+    return Promise.reject(new Error('Tệp không phải ảnh'));
+  }
+  if (file.size > maxBytes) {
+    return Promise.reject(new Error('Ảnh tối đa 10MB'));
+  }
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result as string);
+    r.onerror = () => reject(new Error('Không đọc được ảnh'));
+    r.readAsDataURL(file);
+  });
+}
+
+const RESULT_MAX_W = 1600;
+const RESULT_QUALITY = 0.72;
+export const RESULT_PHOTO_MAX_BYTES = 10 * 1024 * 1024;
+
+/**
+ * Compress a shooting-result photo for DB storage (bia đạn / target).
+ * Downscales wide images and re-encodes as JPEG to keep the DB small enough
+ * for browser localStorage / IndexedDB persistence.
+ */
+export async function fileToResultPhotoDataUrl(file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Tệp không phải ảnh');
+  }
+  if (file.size > RESULT_PHOTO_MAX_BYTES) {
+    throw new Error('Ảnh tối đa 10MB');
+  }
+  const img = await loadImage(file);
+  const scale = img.width > RESULT_MAX_W ? RESULT_MAX_W / img.width : 1;
+  const w = Math.round(img.width * scale);
+  const h = Math.round(img.height * scale);
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Không khởi tạo được canvas');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, 0, 0, w, h);
+  return canvas.toDataURL('image/jpeg', RESULT_QUALITY);
+}

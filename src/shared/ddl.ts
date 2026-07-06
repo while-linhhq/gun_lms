@@ -8,6 +8,8 @@ CREATE TABLE IF NOT EXISTS teams (
   name TEXT NOT NULL,
   description TEXT,
   status TEXT NOT NULL DEFAULT 'active',
+  season_goals TEXT,
+  coach_notes TEXT,
   created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
   updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
 );
@@ -95,6 +97,10 @@ CREATE TABLE IF NOT EXISTS sessions (
   plan_id INTEGER REFERENCES training_plans(id) ON DELETE SET NULL,
   session_date TEXT NOT NULL,
   location TEXT, title TEXT, note TEXT,
+  score_columns_json TEXT,
+  inventory_finalized_at TEXT,
+  default_live_ammo_per_athlete INTEGER DEFAULT 0,
+  default_dry_fire_per_athlete INTEGER DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
 );
 CREATE TABLE IF NOT EXISTS session_records (
@@ -157,7 +163,19 @@ CREATE TABLE IF NOT EXISTS resources (
   unit TEXT,
   current_qty REAL NOT NULL DEFAULT 0,
   min_qty REAL DEFAULT 0,
+  compatible_ammo_ids TEXT,
   note TEXT
+);
+CREATE TABLE IF NOT EXISTS session_equipment (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  resource_id INTEGER NOT NULL REFERENCES resources(id) ON DELETE CASCADE,
+  line_kind TEXT NOT NULL,
+  ammo_resource_id INTEGER REFERENCES resources(id) ON DELETE SET NULL,
+  qty_planned REAL NOT NULL DEFAULT 0,
+  qty_actual REAL NOT NULL DEFAULT 0,
+  note TEXT,
+  created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
 );
 CREATE TABLE IF NOT EXISTS resource_transactions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -212,7 +230,17 @@ CREATE INDEX IF NOT EXISTS idx_srec_session ON session_records(session_id);
 CREATE INDEX IF NOT EXISTS idx_srec_athlete ON session_records(athlete_id);
 CREATE INDEX IF NOT EXISTS idx_sched_team ON schedule_events(team_id);
 CREATE INDEX IF NOT EXISTS idx_restxn_res ON resource_transactions(resource_id);
+CREATE INDEX IF NOT EXISTS idx_sess_eq_session ON session_equipment(session_id);
 CREATE INDEX IF NOT EXISTS idx_scorecol_team ON team_score_columns(team_id);
 CREATE INDEX IF NOT EXISTS idx_athscore_col ON athlete_scores(column_id);
 CREATE INDEX IF NOT EXISTS idx_athscore_athlete ON athlete_scores(athlete_id);
+CREATE TABLE IF NOT EXISTS team_activity_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  action TEXT NOT NULL,
+  detail TEXT,
+  meta_json TEXT,
+  created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+);
+CREATE INDEX IF NOT EXISTS idx_team_log_team ON team_activity_log(team_id);
 `;

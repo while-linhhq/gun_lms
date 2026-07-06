@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { useQueryClient, useQuery } from '@tanstack/react-query';
 import { Plus, FileSpreadsheet, Pencil, Trash2, ChevronRight } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
+import { useAppDialog } from '@/lib/app-dialog';
 import { useList } from '@/lib/hooks';
 import { Button, Modal, Spinner } from '@/components/ui';
 import type { ScoreFormRow, TeamRow } from '@/lib/types';
@@ -17,6 +18,7 @@ interface ScoreFormDetailedRow extends ScoreFormRow {
 export function ScoresPage() {
   const nav = useNavigate();
   const qc = useQueryClient();
+  const { confirm } = useAppDialog();
   const [open, setOpen] = useState(false);
   const [editForm, setEditForm] = useState<ScoreFormRow | null>(null);
   const [formTitle, setFormTitle] = useState('');
@@ -62,7 +64,7 @@ export function ScoresPage() {
   };
 
   const remove = async (id: number) => {
-    if (!confirm('Xóa form điểm này?')) return;
+    if (!(await confirm({ message: 'Xóa form điểm này?', danger: true, confirmLabel: 'Xóa' }))) return;
     await ipc('scoreForms:delete', id);
     await qc.invalidateQueries({ queryKey: ['scoreForms'] });
   };

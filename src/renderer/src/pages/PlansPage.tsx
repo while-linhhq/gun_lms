@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Plus, Trash2, BookOpen, CalendarRange } from 'lucide-react';
 import { useList, useRemove } from '@/lib/hooks';
+import { useAppDialog } from '@/lib/app-dialog';
 import type { TrainingPlanRow, PlanPeriodRow } from '@/lib/types';
 import {
   Card, Button, Badge, Spinner, EmptyState, PageHeader,
@@ -41,12 +42,13 @@ function TabBtn({ active, onClick, children }: { active: boolean; onClick: () =>
 
 function LibraryTab() {
   const nav = useNavigate();
+  const { confirm } = useAppDialog();
   const { data, isLoading } = useList<TrainingPlanRow>('trainingPlans');
   const remove = useRemove('trainingPlans');
 
-  const handleDelete = (e: React.MouseEvent, id: number) => {
+  const handleDelete = async (e: React.MouseEvent, id: number) => {
     e.stopPropagation();
-    if (confirm('Bạn có chắc chắn muốn xóa giáo án này?')) {
+    if (await confirm({ message: 'Bạn có chắc chắn muốn xóa giáo án này?', danger: true, confirmLabel: 'Xóa' })) {
       remove.mutate(id);
     }
   };
@@ -103,12 +105,13 @@ function LibraryTab() {
 
 function PeriodTab() {
   const nav = useNavigate();
+  const { confirm } = useAppDialog();
   const { data, isLoading } = useList<PlanPeriodRow>('plansPeriod');
   const remove = useRemove('plansPeriod');
 
-  const handleDelete = (e: React.MouseEvent, id: number) => {
+  const handleDelete = async (e: React.MouseEvent, id: number) => {
     e.stopPropagation();
-    if (confirm('Bạn có chắc chắn muốn xóa kế hoạch này?')) {
+    if (await confirm({ message: 'Bạn có chắc chắn muốn xóa kế hoạch này?', danger: true, confirmLabel: 'Xóa' })) {
       remove.mutate(id);
     }
   };

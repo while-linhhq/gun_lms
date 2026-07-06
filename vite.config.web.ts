@@ -24,5 +24,6 @@ export default defineConfig({
   server: {
     port: 5178,
     open: false,
+    allowedHosts: ['gun-lms.aivo.io.vn'],
   },
 });
