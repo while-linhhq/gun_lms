@@ -1,10 +1,10 @@
 // Athlete detail: profile header + overview + 3-dimension tabs (performance / psychology / health).
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   ArrowLeft, Plus, Pencil, Phone, Cake, CalendarDays, Target,
-  TrendingUp, TrendingDown, Crosshair, Activity, Award,
+  TrendingUp, TrendingDown, Crosshair, Activity, Award, Medal,
 } from 'lucide-react';
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
@@ -12,6 +12,7 @@ import {
 import { useList, useCreate, useUpdate } from '@/lib/hooks';
 import { ipc } from '@/lib/ipc';
 import { genderDisplay } from '@/lib/gender';
+import { normalizeSkillGroup, skillGroupLabel, type SkillGroup } from '@/lib/skill-group';
 import type {
   AthleteRow, DisciplineRow, PsychologyRow, HealthRow, FitnessRow, ProgressPoint,
   AthleteProfile,
@@ -21,6 +22,36 @@ import {
   Badge, Spinner, Avatar, AvatarUpload, SectionLabel, cn,
 } from '@/components/ui';
 import { fileToAvatarDataUrl } from '@/lib/image';
+
+function skillGroupBadgeColor(value: string | null | undefined): 'gold' | 'blue' | 'green' | 'gray' {
+  if (value === 'group_1') return 'gold';
+  if (value === 'group_2') return 'blue';
+  if (value === 'group_3') return 'green';
+  return 'gray';
+}
+
+function SkillGroupSelect({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: string | null | undefined;
+  onChange: (next: SkillGroup) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <Select
+      value={normalizeSkillGroup(value)}
+      disabled={disabled}
+      onChange={(e) => onChange(e.target.value as SkillGroup)}
+    >
+      <option value="group_1">Nhóm 1</option>
+      <option value="group_2">Nhóm 2</option>
+      <option value="group_3">Nhóm 3</option>
+      <option value="unclassified">Chưa phân cấp</option>
+    </Select>
+  );
+}
 
 type Tab = 'overview' | 'performance' | 'psychology' | 'health' | 'fitness';
 
@@ -45,6 +76,7 @@ export function AthleteDetailPage() {
     || searchParams.get('from') === 'selection';
   const [tab, setTab] = useState<Tab>('overview');
   const [editOpen, setEditOpen] = useState(false);
+  const updateAthlete = useUpdate<AthleteRow>('athletes');
 
   const { data: profile, isLoading } = useQuery({
     queryKey: ['athletes', 'profile', athleteId],
@@ -57,6 +89,15 @@ export function AthleteDetailPage() {
 
   const { athlete, stats } = profile;
   const age = ageFromDob(athlete.dob);
+  const skillGroup = normalizeSkillGroup(athlete.skill_group);
+
+  const saveSkillGroup = async (next: SkillGroup) => {
+    if (next === skillGroup) return;
+    await updateAthlete.mutateAsync({
+      id: athlete.id,
+      payload: { skill_group: next },
+    });
+  };
 
   const tabs: { key: Tab; label: string }[] = [
     { key: 'overview', label: 'Tổng quan' },
@@ -93,6 +134,9 @@ export function AthleteDetailPage() {
               <Badge color={athlete.status === 'active' ? 'green' : 'gray'}>
                 {athlete.status === 'active' ? 'Đang tập' : 'Nghỉ'}
               </Badge>
+              <Badge color={skillGroupBadgeColor(skillGroup)}>
+                Đẳng cấp: {skillGroupLabel(skillGroup)}
+              </Badge>
             </div>
             <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-[var(--text-muted)]">
               <span className="inline-flex items-center gap-1.5">
@@ -121,6 +165,17 @@ export function AthleteDetailPage() {
                   {athlete.team_names}
                 </span>
               )}
+            </div>
+            <div className="mt-3 flex max-w-sm flex-col gap-1.5">
+              <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                <Medal size={13} className="text-[var(--accent)]" />
+                Đẳng cấp
+              </div>
+              <SkillGroupSelect
+                value={skillGroup}
+                disabled={updateAthlete.isPending}
+                onChange={(next) => { void saveSkillGroup(next); }}
+              />
             </div>
           </div>
           <Button variant="gold" onClick={() => setEditOpen(true)}>
@@ -287,17 +342,25 @@ function EditModal({
   open, onClose, athlete,
 }: { open: boolean; onClose: () => void; athlete: AthleteRow }) {
   const update = useUpdate<AthleteRow>('athletes');
-  const [f, setF] = useState({
-    full_name: athlete.full_name,
-    gender: athlete.gender ?? 'male',
-    dob: athlete.dob ?? '',
-    phone: athlete.phone ?? '',
-    join_date: athlete.join_date ?? '',
-    status: athlete.status ?? 'active',
-    notes: athlete.notes ?? '',
-    avatar_path: athlete.avatar_path ?? '',
+  const emptyFrom = (a: AthleteRow) => ({
+    full_name: a.full_name,
+    gender: a.gender ?? 'male',
+    dob: a.dob ?? '',
+    phone: a.phone ?? '',
+    join_date: a.join_date ?? '',
+    status: a.status ?? 'active',
+    skill_group: normalizeSkillGroup(a.skill_group),
+    notes: a.notes ?? '',
+    avatar_path: a.avatar_path ?? '',
   });
+  const [f, setF] = useState(() => emptyFrom(athlete));
   const [avatarErr, setAvatarErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setF(emptyFrom(athlete));
+    setAvatarErr(null);
+  }, [open, athlete]);
 
   const pickAvatar = async (file: File) => {
     setAvatarErr(null);
@@ -320,6 +383,7 @@ function EditModal({
         phone: f.phone || null,
         join_date: f.join_date || null,
         status: f.status,
+        skill_group: f.skill_group,
         notes: f.notes || null,
         avatar_path: f.avatar_path || null,
       },
@@ -366,12 +430,21 @@ function EditModal({
             <Input type="date" value={f.join_date} onChange={(e) => setF({ ...f, join_date: e.target.value })} />
           </div>
         </div>
-        <div>
-          <Label>Trạng thái</Label>
-          <Select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>
-            <option value="active">Đang tập</option>
-            <option value="inactive">Nghỉ</option>
-          </Select>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <Label>Đẳng cấp</Label>
+            <SkillGroupSelect
+              value={f.skill_group}
+              onChange={(next) => setF({ ...f, skill_group: next })}
+            />
+          </div>
+          <div>
+            <Label>Trạng thái</Label>
+            <Select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>
+              <option value="active">Đang tập</option>
+              <option value="inactive">Nghỉ</option>
+            </Select>
+          </div>
         </div>
         <div>
           <Label>Ghi chú</Label>

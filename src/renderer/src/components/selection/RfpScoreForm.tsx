@@ -143,7 +143,7 @@ export function RfpScoreForm({ payload, configJson, computed, onChange, onImageS
                 <ScoreSheetComputed>{roundTotals[roundIdx]}</ScoreSheetComputed>
                 {roundIdx === 0 ? (
                   <ScoreSheetComputed highlight rowSpan={2}>
-                  <div>{computed?.grand_total ?? '—'}</div>
+                  <div>{String(computed?.grand_total ?? '—')}</div>
                   <div className="mt-1 text-[10px] font-normal text-[var(--text-muted)]">Tổng chung</div>
                 </ScoreSheetComputed>
                 ) : null}

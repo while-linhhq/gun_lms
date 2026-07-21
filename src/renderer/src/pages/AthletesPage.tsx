@@ -12,6 +12,7 @@ import {
 import { fileToAvatarDataUrl } from '@/lib/image';
 import { useAppDialog } from '@/lib/app-dialog';
 import { genderDisplay, genderFilterLabel, matchesGenderFilter, type GenderFilter } from '@/lib/gender';
+import { skillGroupLabel, type SkillGroup } from '@/lib/skill-group';
 
 function ageFrom(dob: string | null): number | null {
   if (!dob) return null;
@@ -41,6 +42,7 @@ export function AthletesPage() {
     avatar_path: '' as string,
     athlete_code: '', ethnic_group: '', id_card: '', email: '', address: '', dormitory: '',
     height_cm: '', weight_kg: '',
+    skill_group: 'unclassified' as SkillGroup,
     team_id: 0,
   };
   const [form, setForm] = useState(emptyForm);
@@ -76,6 +78,7 @@ export function AthletesPage() {
       dormitory: form.dormitory || null,
       height_cm: form.height_cm ? Number(form.height_cm) : null,
       weight_kg: form.weight_kg ? Number(form.weight_kg) : null,
+      skill_group: form.skill_group,
     };
 
     const newAthlete = await create.mutateAsync(payload);
@@ -179,6 +182,7 @@ export function AthletesPage() {
               <tr className="border-b border-[var(--border)] bg-[var(--bg-subtle)] text-left text-xs uppercase tracking-wide text-[var(--text-muted)]">
                 <th className="px-4 py-2.5 font-semibold">Vận động viên</th>
                 <th className="px-4 py-2.5 font-semibold">Mã số</th>
+                <th className="px-4 py-2.5 font-semibold">Đẳng cấp</th>
                 <th className="px-4 py-2.5 text-center font-semibold">Buổi tập</th>
                 <th className="px-4 py-2.5 text-center font-semibold">Chuyên cần</th>
                 <th className="px-4 py-2.5 text-right font-semibold">Điểm TB</th>
@@ -218,6 +222,11 @@ export function AthletesPage() {
                     </td>
                     <td className="px-4 py-3 tabular-nums text-[var(--text-muted)]">
                       {a.athlete_code || `VĐV-${String(a.id).padStart(3, '0')}`}
+                    </td>
+                    <td className="px-4 py-3">
+                      <Badge color={a.skill_group === 'group_1' ? 'gold' : a.skill_group === 'group_2' ? 'blue' : a.skill_group === 'group_3' ? 'green' : 'gray'}>
+                        {skillGroupLabel(a.skill_group)}
+                      </Badge>
                     </td>
                     <td className="px-4 py-3 text-center tabular-nums">{a.session_count}</td>
                     <td className="px-4 py-3 text-center">
@@ -403,6 +412,18 @@ export function AthletesPage() {
                 <Select value={form.team_id} onChange={(e) => setForm({ ...form, team_id: Number(e.target.value) })}>
                   <option value={0}>— Không gán —</option>
                   {teams?.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                </Select>
+              </div>
+              <div>
+                <Label>Đẳng cấp</Label>
+                <Select
+                  value={form.skill_group}
+                  onChange={(e) => setForm({ ...form, skill_group: e.target.value as SkillGroup })}
+                >
+                  <option value="group_1">Nhóm 1</option>
+                  <option value="group_2">Nhóm 2</option>
+                  <option value="group_3">Nhóm 3</option>
+                  <option value="unclassified">Chưa phân cấp</option>
                 </Select>
               </div>
               <div>

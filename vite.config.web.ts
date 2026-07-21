@@ -18,7 +18,7 @@ export default defineConfig({
   // `import initSqlJs from 'sql.js'` default-export interop works. The wasm
   // binary is imported separately via `?url` and handled as an asset.
   optimizeDeps: {
-    include: ['sql.js'],
+    include: ['sql.js', 'pdfjs-dist', 'docx-preview', 'xlsx'],
   },
   server: {
     host: '127.0.0.1',

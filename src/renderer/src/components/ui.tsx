@@ -185,16 +185,22 @@ export function PageHeader({
 }
 
 type BtnVariant = 'primary' | 'gold' | 'default' | 'ghost' | 'danger';
+type BtnSize = 'sm' | 'md';
 
 export function Button({
   children,
   variant = 'default',
+  size = 'md',
   className,
   type = 'button',
   ...rest
-}: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: BtnVariant }) {
+}: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: BtnVariant; size?: BtnSize }) {
   const base =
-    'inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold transition-all shadow-[var(--shadow-sm)] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]';
+    'inline-flex items-center gap-1.5 rounded-lg font-semibold transition-all shadow-[var(--shadow-sm)] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]';
+  const sizes: Record<BtnSize, string> = {
+    sm: 'px-2.5 py-1.5 text-xs',
+    md: 'px-3.5 py-2 text-sm',
+  };
   const variants: Record<BtnVariant, string> = {
     primary:
       'bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] shadow-[var(--shadow-md)] hover:shadow-[0_6px_18px_rgba(0,87,183,0.30)]',
@@ -207,7 +213,7 @@ export function Button({
       'border border-red-200 bg-white text-red-600 hover:bg-red-50',
   };
   return (
-    <button type={type} className={cn(base, variants[variant], className)} {...rest}>
+    <button type={type} className={cn(base, sizes[size], variants[variant], className)} {...rest}>
       {children}
     </button>
   );
@@ -258,22 +264,34 @@ export function Select({
   );
 }
 
-export function Label({ children }: { children: React.ReactNode }) {
+export function Label({
+  children,
+  className,
+  ...rest
+}: React.LabelHTMLAttributes<HTMLLabelElement>) {
   return (
-    <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+    <label
+      className={cn(
+        'mb-1 block text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]',
+        className,
+      )}
+      {...rest}
+    >
       {children}
     </label>
   );
 }
 
-type BadgeColor = 'gray' | 'green' | 'red' | 'blue' | 'amber' | 'gold' | 'navy';
+type BadgeColor = 'gray' | 'green' | 'red' | 'blue' | 'amber' | 'gold' | 'navy' | 'purple';
 
 export function Badge({
   children,
   color = 'gray',
+  className,
 }: {
   children: React.ReactNode;
   color?: BadgeColor;
+  className?: string;
 }) {
   const colors: Record<BadgeColor, string> = {
     gray: 'bg-slate-100 text-slate-600',
@@ -283,9 +301,10 @@ export function Badge({
     amber: 'bg-amber-50 text-amber-700 ring-1 ring-amber-200',
     gold: 'bg-[var(--gold)]/15 text-[var(--gold-deep)] ring-1 ring-[var(--gold)]/30',
     navy: 'bg-[var(--navy)]/8 text-[var(--navy)] ring-1 ring-[var(--navy)]/15',
+    purple: 'bg-purple-50 text-purple-700 ring-1 ring-purple-200',
   };
   return (
-    <span className={cn('inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold', colors[color])}>
+    <span className={cn('inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold', colors[color], className)}>
       {children}
     </span>
   );

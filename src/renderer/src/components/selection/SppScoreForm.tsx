@@ -132,7 +132,7 @@ export function SppScoreForm({ payload, configJson, computed, onChange, onImageS
       <div className="flex flex-wrap gap-4 rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] px-4 py-3 text-sm">
         <div>
           <span className="text-xs text-[var(--text-muted)]">Tổng điểm</span>
-          <div className="text-xl font-bold tabular-nums text-[var(--accent)]">{computed?.total_score ?? '—'}</div>
+          <div className="text-xl font-bold tabular-nums text-[var(--accent)]">{String(computed?.total_score ?? '—')}</div>
         </div>
         <div>
           <span className="text-xs text-[var(--text-muted)]">Ngưỡng đạt</span>

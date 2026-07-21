@@ -41,12 +41,13 @@ export function seedDemo(db: DbLike): void {
       { name: 'Hoàng Thị En', dob: '2005-05-14', phone: '0912 345 006', join: '2022-08-15', notes: 'Thành tích cao nhất đội nội dung 10m hơi.' },
     ];
     const athleteIds: number[] = [];
+    const skillGroups = ['group_1', 'group_1', 'group_2', 'group_2', 'group_3', 'unclassified'] as const;
     const insAth = db.prepare(`
       INSERT INTO athletes (
         full_name, gender, dob, phone, join_date, status, notes,
-        athlete_code, ethnic_group, id_card, email, address, dormitory, height_cm, weight_kg
+        athlete_code, ethnic_group, id_card, email, address, dormitory, height_cm, weight_kg, skill_group
       )
-      VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     athleteSeed.forEach((a, i) => {
       const athleteCode = `VDV-${String(i + 1).padStart(3, '0')}`;
@@ -66,6 +67,7 @@ export function seedDemo(db: DbLike): void {
           i % 2 === 0 ? 'KTX Trung tâm huấn luyện' : null,
           160 + i * 3,
           52 + i * 4,
+          skillGroups[i] ?? 'unclassified',
         ).lastInsertRowid as number,
       );
     });
@@ -233,6 +235,27 @@ export function seedDemo(db: DbLike): void {
       VALUES (?, 'month', ?, ?, ?, ?)
     `).run(team1Id, today.toISOString().slice(0, 7) + '-01', today.toISOString().slice(0, 7) + '-28',
       'Kế hoạch tháng ' + (today.getMonth() + 1), 'Tăng khối lượng tập 10m hơi, chuẩn bị giải khu vực.');
+
+    // ---- Plan board demo (1 giải + 1 giai đoạn gắn giáo án, mỗi nhóm) ----
+    const insComp = db.prepare(`
+      INSERT INTO plan_competitions (skill_group, name, note, sort_order) VALUES (?, ?, ?, 1)
+    `);
+    const insStage = db.prepare(`
+      INSERT INTO plan_stages (competition_id, name, note, sort_order) VALUES (?, ?, ?, 1)
+    `);
+    const insStagePlan = db.prepare(`
+      INSERT INTO plan_stage_plans (stage_id, plan_id, sort_order) VALUES (?, ?, 1)
+    `);
+    (['group_1', 'group_2', 'group_3', 'unclassified'] as const).forEach((sg, i) => {
+      const labels = ['Nhóm 1', 'Nhóm 2', 'Nhóm 3', 'Chưa phân cấp'] as const;
+      const compId = insComp.run(
+        sg,
+        `Giải khu vực — ${labels[i]}`,
+        'Demo board kế hoạch theo đẳng cấp',
+      ).lastInsertRowid as number;
+      const stageId = insStage.run(compId, 'Giai đoạn chuẩn bị', null).lastInsertRowid as number;
+      if (planId) insStagePlan.run(stageId, planId);
+    });
 
     const insEvent = db.prepare(`
       INSERT INTO schedule_events (team_id, event_type, title, start_datetime, end_datetime, location, discipline_id, color)

@@ -9,7 +9,7 @@ import { defaultSessionDate, minSessionDate, sessionDateError } from '@/lib/date
 import { exportTeamExcel, exportTeamPdf } from '@/lib/team-export';
 import type {
   AthleteRow, DisciplineRow, SessionRow, TeamDetailed, TeamMemberRow,
-  TrainingPlanRow, TeamMemberScoreRow, TeamDashboardStats,
+  TrainingPlanRow, TeamMemberScoreRow, TeamDashboardStats, TeamAlert,
 } from '@/lib/types';
 import {
   Avatar, Badge, Button, Card, EmptyState, Input, Label, Modal, PageHeader, Select, Spinner,
@@ -88,7 +88,7 @@ export function TeamDetailPage() {
       members: TeamMemberRow[];
       memberStats: TeamMemberScoreRow[];
       sessions: TeamSession[];
-      alerts: { athlete_name: string; type: string; message: string }[];
+      alerts: TeamAlert[];
     } | null>('teams:reportData', teamId);
     if (!report) return;
     const input = {

@@ -46,6 +46,8 @@ export interface AthleteRow {
   dormitory: string | null;
   height_cm: number | null;
   weight_kg: number | null;
+  /** group_1 | group_2 | group_3 | unclassified */
+  skill_group: string | null;
 }
 
 export interface DisciplineRow {
@@ -101,6 +103,28 @@ export interface TrainingPlanRow {
   tags: string | null;
 }
 
+export interface PlanFileRow {
+  id: number;
+  plan_id: number;
+  file_name: string;
+  ext: string;
+  mime: string | null;
+  size_bytes: number;
+  storage_key: string;
+  sort_order: number;
+  created_at?: string;
+}
+
+export interface PlanFilePayload {
+  id: number;
+  plan_id: number;
+  file_name: string;
+  ext: string;
+  mime: string | null;
+  size_bytes: number;
+  dataBase64: string;
+}
+
 export interface PlanPeriodRow {
   id: number;
   team_id: number | null;
@@ -109,6 +133,43 @@ export interface PlanPeriodRow {
   period_end: string | null;
   title: string;
   content: string | null;
+}
+
+export interface PlanCompetitionRow {
+  id: number;
+  skill_group: string;
+  name: string;
+  note: string | null;
+  sort_order: number;
+  created_at?: string;
+}
+
+export interface PlanStageRow {
+  id: number;
+  competition_id: number;
+  name: string;
+  note: string | null;
+  sort_order: number;
+  created_at?: string;
+}
+
+export interface PlanBoardPlanRef {
+  id: number;
+  title: string;
+  sort_order: number;
+}
+
+export interface PlanBoardStage extends PlanStageRow {
+  plans: PlanBoardPlanRef[];
+}
+
+export interface PlanBoardCompetition extends PlanCompetitionRow {
+  stages: PlanBoardStage[];
+}
+
+export interface PlanBoardColumn {
+  skill_group: string;
+  competitions: PlanBoardCompetition[];
 }
 
 export interface ScheduleEventRow {
@@ -342,6 +403,39 @@ export interface AmmoMonth {
   month: string;
   live_ammo: number;
   dry_fire: number;
+}
+
+export interface AmmoPlanAmmoLine {
+  ammo_name: string;
+  live_ammo: number;
+  dry_fire: number;
+  session_count: number;
+}
+
+export interface AmmoPlanAthleteRow {
+  athlete_id: number;
+  athlete_name: string;
+  skill_group: string | null;
+  team_id: number | null;
+  team_name: string | null;
+  live_ammo: number;
+  dry_fire: number;
+  session_count: number;
+  ammo_lines: AmmoPlanAmmoLine[];
+}
+
+export interface AmmoPlanBucket {
+  purpose: 'training' | 'competition';
+  athlete_count: number;
+  total_live_ammo: number;
+  total_dry_fire: number;
+  athletes: AmmoPlanAthleteRow[];
+}
+
+export interface AmmoPlanUsage {
+  training: AmmoPlanBucket;
+  competition: AmmoPlanBucket;
+  filter: { teamId: number | null; from: string | null; to: string | null };
 }
 
 export interface ScoreDiscipline {

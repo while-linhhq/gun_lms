@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS athletes (
   dormitory TEXT,
   height_cm REAL,
   weight_kg REAL,
+  skill_group TEXT NOT NULL DEFAULT 'unclassified',
   created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
   updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
 );
@@ -330,4 +331,50 @@ CREATE INDEX IF NOT EXISTS idx_sel_exams_content ON selection_exams(content_id);
 CREATE INDEX IF NOT EXISTS idx_sel_exams_date ON selection_exams(exam_date);
 CREATE INDEX IF NOT EXISTS idx_sel_part_exam ON selection_exam_participants(exam_id);
 CREATE INDEX IF NOT EXISTS idx_sel_part_athlete ON selection_exam_participants(athlete_id);
+
+-- Plan board: skill group → competition (giải) → stage (giai đoạn) → training plans
+CREATE TABLE IF NOT EXISTS plan_competitions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  skill_group TEXT NOT NULL,
+  name TEXT NOT NULL,
+  note TEXT,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+);
+CREATE TABLE IF NOT EXISTS plan_stages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  competition_id INTEGER NOT NULL REFERENCES plan_competitions(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  note TEXT,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+);
+CREATE TABLE IF NOT EXISTS plan_stage_plans (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  stage_id INTEGER NOT NULL REFERENCES plan_stages(id) ON DELETE CASCADE,
+  plan_id INTEGER NOT NULL REFERENCES training_plans(id) ON DELETE CASCADE,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  UNIQUE(stage_id, plan_id)
+);
+CREATE INDEX IF NOT EXISTS idx_plan_comp_skill ON plan_competitions(skill_group, sort_order, id);
+CREATE INDEX IF NOT EXISTS idx_plan_stages_comp ON plan_stages(competition_id, sort_order, id);
+CREATE INDEX IF NOT EXISTS idx_plan_stage_plans_stage ON plan_stage_plans(stage_id, sort_order, id);
+
+-- Training plan attachments (PDF / DOCX / XLSX) — metadata + base64 blob for shared Electron/web
+CREATE TABLE IF NOT EXISTS training_plan_files (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  plan_id INTEGER NOT NULL REFERENCES training_plans(id) ON DELETE CASCADE,
+  file_name TEXT NOT NULL,
+  ext TEXT NOT NULL,
+  mime TEXT,
+  size_bytes INTEGER NOT NULL DEFAULT 0,
+  storage_key TEXT NOT NULL UNIQUE,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+);
+CREATE TABLE IF NOT EXISTS training_plan_file_blobs (
+  storage_key TEXT PRIMARY KEY,
+  data_base64 TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_plan_files_plan ON training_plan_files(plan_id, sort_order, id);
 `;

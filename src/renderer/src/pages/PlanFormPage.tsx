@@ -15,6 +15,7 @@ import { useCreate, useGet, useList, useUpdate } from '@/lib/hooks';
 import type { DisciplineRow, TeamRow, TrainingPlanRow } from '@/lib/types';
 import { Button, Card, Input, Label, PageHeader, Select, Spinner } from '@/components/ui';
 import { resolvePlanBack, type TeamNavState } from '@/lib/team-nav';
+import { PlanFileList } from '@/components/plan-files/PlanFileList';
 
 const quillModules = {
   toolbar: {
@@ -152,7 +153,7 @@ export function PlanFormPage() {
     <div className="space-y-5 pb-8">
       <PageHeader
         title={title}
-        subtitle="Soạn nội dung giáo án trực tiếp trong phần mềm với trình soạn thảo định dạng giống Word."
+        subtitle="Đính kèm PDF/DOCX/XLSX và xem trực tiếp trong phần mềm. Ghi chú soạn thảo là tùy chọn."
         actions={
           <div className="flex gap-2">
             <Button onClick={goBack}>
@@ -166,7 +167,7 @@ export function PlanFormPage() {
       />
 
       <Card className="p-5">
-        <div className="grid gap-4 lg:grid-cols-[1fr_280px]">
+        <div className="grid gap-4 lg:grid-cols-[1fr_300px]">
           <div className="space-y-4">
             <div>
               <Label>Tiêu đề giáo án</Label>
@@ -177,16 +178,18 @@ export function PlanFormPage() {
               />
             </div>
 
+            <PlanFileList planId={isEdit ? planId : null} />
+
             <div>
-              <Label>Nội dung giáo án</Label>
-              <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-white [&_.ql-container]:min-h-[520px] [&_.ql-editor]:min-h-[520px]">
+              <Label>Ghi chú (tuỳ chọn)</Label>
+              <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-white [&_.ql-container]:min-h-[280px] [&_.ql-editor]:min-h-[280px]">
                 <ReactQuill
                   theme="snow"
                   value={form.content}
                   onChange={(content) => setForm({ ...form, content })}
                   modules={quillModules}
                   formats={quillFormats}
-                  placeholder="Soạn giáo án: mục tiêu, nội dung khởi động, bài tập chính, khối lượng bắn, lỗi cần sửa, ghi chú HLV..."
+                  placeholder="Ghi chú HLV, mục tiêu buổi… (không bắt buộc nếu đã đính kèm file)"
                 />
               </div>
             </div>
@@ -226,13 +229,15 @@ export function PlanFormPage() {
             </div>
 
             <div>
-              <Label>Tags</Label>
+              <Label>Thẻ (tag)</Label>
               <Input
                 value={form.tags}
                 onChange={(e) => setForm({ ...form, tags: e.target.value })}
-                placeholder="cơ bản, cò, tâm lý"
+                placeholder="cơ bản, cò, tâm lý, khởi động"
               />
-              <p className="mt-1 text-xs text-[var(--text-muted)]">Phân cách bằng dấu phẩy.</p>
+              <p className="mt-1 text-xs text-[var(--text-muted)]">
+                Phân cách bằng dấu phẩy. Dùng để lọc khi gán giáo án vào giai đoạn trên board Kế hoạch.
+              </p>
             </div>
           </aside>
         </div>
