@@ -1,12 +1,12 @@
-// ScoresPage: list of score forms (each = 1 Excel file). Click → detail sheet.
+// Scores hub: Huấn luyện (placeholder) | Biểu mẫu cũ.
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient, useQuery } from '@tanstack/react-query';
-import { Plus, FileSpreadsheet, Pencil, Trash2, ChevronRight } from 'lucide-react';
+import { Plus, FileSpreadsheet, Pencil, Trash2, ChevronRight, Construction } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
 import { useAppDialog } from '@/lib/app-dialog';
 import { useList } from '@/lib/hooks';
-import { Button, Modal, Spinner } from '@/components/ui';
+import { Button, Modal, Spinner, cn, Badge } from '@/components/ui';
 import type { ScoreFormRow, TeamRow } from '@/lib/types';
 
 interface ScoreFormDetailedRow extends ScoreFormRow {
@@ -15,7 +15,60 @@ interface ScoreFormDetailedRow extends ScoreFormRow {
   athlete_count: number;
 }
 
+type ScoresTab = 'training' | 'legacy';
+
+const TABS: { id: ScoresTab; label: string }[] = [
+  { id: 'training', label: 'Huấn luyện' },
+  { id: 'legacy', label: 'Biểu mẫu cũ' },
+];
+
 export function ScoresPage() {
+  const [tab, setTab] = useState<ScoresTab>('legacy');
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h1 className="text-2xl font-bold">Điểm</h1>
+        <p className="text-sm text-[var(--text-muted)]">Huấn luyện và biểu mẫu đánh giá cũ. Thi tuyển → menu Thi tuyển.</p>
+      </div>
+
+      <div className="flex gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] p-1">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setTab(t.id)}
+            className={cn(
+              'flex-1 rounded-md px-3 py-2 text-sm font-medium transition',
+              tab === t.id
+                ? 'bg-[var(--bg)] text-[var(--text)] shadow-sm'
+                : 'text-[var(--text-muted)] hover:text-[var(--text)]',
+            )}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'training' && <TrainingPlaceholder />}
+      {tab === 'legacy' && <LegacyScoreFormsTab />}
+    </div>
+  );
+}
+
+function TrainingPlaceholder() {
+  return (
+    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border)] py-16 text-center">
+      <Construction size={40} className="mb-3 text-[var(--text-faint)]" />
+      <h2 className="text-lg font-semibold">Điểm huấn luyện</h2>
+      <p className="mt-1 max-w-md text-sm text-[var(--text-muted)]">
+        Đang phát triển. Chấm điểm buổi tập vẫn dùng trong chi tiết buổi tập (SessionEvaluation).
+      </p>
+    </div>
+  );
+}
+
+function LegacyScoreFormsTab() {
   const nav = useNavigate();
   const qc = useQueryClient();
   const { confirm } = useAppDialog();
@@ -74,14 +127,19 @@ export function ScoresPage() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">Cột điểm</h1>
-        <Button onClick={openCreate}><Plus size={16} /> Thêm form điểm</Button>
+        <div>
+          <Badge color="gray">Biểu mẫu cũ</Badge>
+          <p className="mt-1 text-sm text-[var(--text-muted)]">
+            Form cột điểm Excel — giữ song song trong Phase 1, sẽ chuyển đổi sau.
+          </p>
+        </div>
+        <Button onClick={openCreate}><Plus size={16} /> Thêm form</Button>
       </div>
 
       {allForms?.length === 0 && (
         <div className="py-12 text-center text-[var(--text-muted)]">
           <FileSpreadsheet size={48} className="mx-auto mb-3 opacity-30" />
-          <p>Chưa có form điểm nào. Tạo form điểm mới để bắt đầu.</p>
+          <p>Chưa có biểu mẫu cũ.</p>
         </div>
       )}
 
@@ -91,7 +149,7 @@ export function ScoresPage() {
             <div
               key={f.id}
               className="group cursor-pointer rounded-xl border border-[var(--border)] bg-[var(--bg)] p-4 transition hover:border-[var(--primary)] hover:shadow-sm"
-              onClick={() => nav(`/scores/${f.id}`)}
+              onClick={() => nav(`/scores/legacy/${f.id}`)}
             >
               <div className="mb-2 flex items-start justify-between">
                 <div className="flex items-center gap-2">
@@ -105,7 +163,7 @@ export function ScoresPage() {
               </div>
               <div className="space-y-1 text-xs text-[var(--text-muted)]">
                 <p>Đội: {f.team_name}</p>
-                <p>Cột: {f.column_count} &middot; VĐV: {f.athlete_count}</p>
+                <p>Cột: {f.column_count} · VĐV: {f.athlete_count}</p>
               </div>
               {f.note && <p className="mt-1 text-xs italic text-[var(--text-muted)]">{f.note}</p>}
               <div className="mt-2 flex justify-end">

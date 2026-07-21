@@ -3,6 +3,8 @@
 // browser builds (no filesystem access needed — the data URL is stored in
 // the `avatar_path` column and rendered directly by <img src>).
 
+import { ipc } from '@/lib/ipc';
+
 const TARGET_W = 360; // portrait width (px)
 const TARGET_H = 480; // 3:4 ratio
 const QUALITY = 0.82;
@@ -107,6 +109,25 @@ export const RESULT_PHOTO_MAX_BYTES = 10 * 1024 * 1024;
  * Downscales wide images and re-encodes as JPEG to keep the DB small enough
  * for browser localStorage / IndexedDB persistence.
  */
+/** Persist a JPEG/data URL to app media storage; returns path (or data URL in browser). */
+export async function persistResultPhoto(stored: string, fileName = 'target.jpg'): Promise<string> {
+  if (!stored.startsWith('data:')) return stored;
+  const m = stored.match(/^data:image\/(\w+);base64,(.+)$/);
+  if (!m) throw new Error('Ảnh không hợp lệ');
+  const ext = m[1] === 'jpeg' ? 'jpg' : m[1];
+  try {
+    const result = await ipc<{ path: string }>('media:saveImage', {
+      sub: 'selection-targets',
+      fileName: fileName.replace(/\.\w+$/, '') + `.${ext}`,
+      dataBase64: m[2],
+    });
+    return result.path;
+  } catch {
+    // Fallback: lưu data URL trực tiếp (giống avatar VĐV) nếu ghi file thất bại.
+    return stored;
+  }
+}
+
 export async function fileToResultPhotoDataUrl(file: File): Promise<string> {
   if (!file.type.startsWith('image/')) {
     throw new Error('Tệp không phải ảnh');
@@ -125,5 +146,52 @@ export async function fileToResultPhotoDataUrl(file: File): Promise<string> {
   if (!ctx) throw new Error('Không khởi tạo được canvas');
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(img, 0, 0, w, h);
+  return canvas.toDataURL('image/jpeg', RESULT_QUALITY);
+}
+
+/** Load image from data URL or file:// path. */
+export function loadImageFromSrc(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Không tải được ảnh'));
+    img.src = imageDisplaySrc(src) ?? src;
+  });
+}
+
+/** Crop region (image pixel coordinates) and re-encode as JPEG data URL. */
+export async function cropImageDataUrl(
+  src: string,
+  crop: { x: number; y: number; width: number; height: number },
+  quality = RESULT_QUALITY,
+): Promise<string> {
+  const img = await loadImageFromSrc(src);
+  const x = Math.max(0, Math.min(crop.x, img.width - 1));
+  const y = Math.max(0, Math.min(crop.y, img.height - 1));
+  const w = Math.max(1, Math.min(crop.width, img.width - x));
+  const h = Math.max(1, Math.min(crop.height, img.height - y));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(w);
+  canvas.height = Math.round(h);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Không khởi tạo được canvas');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, x, y, w, h, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/jpeg', quality);
+}
+
+/** Rotate image 90° clockwise or counter-clockwise. */
+export async function rotateImageDataUrl(src: string, degrees: 90 | -90): Promise<string> {
+  const img = await loadImageFromSrc(src);
+  const canvas = document.createElement('canvas');
+  const swap = Math.abs(degrees) === 90;
+  canvas.width = swap ? img.height : img.width;
+  canvas.height = swap ? img.width : img.height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Không khởi tạo được canvas');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  ctx.rotate((degrees * Math.PI) / 180);
+  ctx.drawImage(img, -img.width / 2, -img.height / 2);
   return canvas.toDataURL('image/jpeg', RESULT_QUALITY);
 }

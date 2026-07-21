@@ -12,9 +12,30 @@ import {
   getSessionStatus,
   type SessionLifecycleStatus,
 } from '@/lib/session-status';
+import {
+  getSessionEquipmentStatus,
+  matchesEquipmentFilter,
+  EQUIPMENT_BORDER,
+  type SessionEquipmentFilter,
+  type SessionEquipmentStatus,
+} from '@/lib/session-equipment-status';
 import type { DisciplineRow, SessionRow, TrainingPlanRow } from '@/lib/types';
 import { Badge, Button, Card, EmptyState, Input, Label, Select, cn } from '@/components/ui';
 import { useAppDialog } from '@/lib/app-dialog';
+
+const ATTENDANCE_SHORT: Record<SessionLifecycleStatus, string> = {
+  upcoming: 'Sắp tới',
+  today: 'Hôm nay',
+  awaiting_attendance: 'Chờ ĐD',
+  in_progress: 'Đang ĐD',
+  completed: 'Xong',
+};
+
+function EquipmentPipeline({ status }: { status: SessionEquipmentStatus }) {
+  const color = status === 'completed' ? 'green' : status === 'configured' ? 'blue' : 'amber';
+  const label = status === 'completed' ? 'Hoàn thành' : status === 'configured' ? 'Đã cấu hình' : 'Đang cấu hình';
+  return <Badge color={color}>{label}</Badge>;
+}
 
 export interface TeamSession extends SessionRow {
   discipline_name?: string | null;
@@ -25,6 +46,7 @@ export interface TeamSession extends SessionRow {
   late_count?: number;
   absent_count?: number;
   scored_count?: number;
+  equipment_gun_count?: number;
 }
 
 const STATUS_ICON: Record<SessionLifecycleStatus, typeof CalendarClock> = {
@@ -60,6 +82,7 @@ export function TeamSessionsTab({
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [equipmentFilter, setEquipmentFilter] = useState<SessionEquipmentFilter>('all');
 
   const locations = useMemo(() => {
     const set = new Set(sessions.map((s) => s.location).filter(Boolean) as string[]);
@@ -81,6 +104,7 @@ export function TeamSessionsTab({
           member_count: members,
         }),
         attendanceLabel: attendanceSummary({ present, late, absent, taken, members }),
+        equipmentMeta: getSessionEquipmentStatus(s),
       };
     }),
   [sessions]);
@@ -94,13 +118,15 @@ export function TeamSessionsTab({
       if (dateFrom && s.session_date < dateFrom) return false;
       if (dateTo && s.session_date > dateTo) return false;
       if (statusFilter !== 'all' && s.statusMeta.status !== statusFilter) return false;
+      if (!matchesEquipmentFilter(s.equipmentMeta.status, equipmentFilter)) return false;
       if (!q) return true;
       const hay = `${s.title ?? ''} ${s.session_date} ${s.discipline_name ?? ''} ${s.location ?? ''} ${s.plan_title ?? ''}`.toLowerCase();
       return hay.includes(q.toLowerCase());
     });
-  }, [enriched, sidebarDisc, planFilter, locationFilter, dateFrom, dateTo, statusFilter, q]);
+  }, [enriched, sidebarDisc, planFilter, locationFilter, dateFrom, dateTo, statusFilter, equipmentFilter, q]);
 
-  const hasActiveFilters = !!(q || planFilter || locationFilter || dateFrom || dateTo || statusFilter !== 'all');
+  const hasActiveFilters = !!(q || planFilter || locationFilter || dateFrom || dateTo
+    || statusFilter !== 'all' || equipmentFilter !== 'all');
 
   const clearFilters = () => {
     setQ('');
@@ -109,6 +135,7 @@ export function TeamSessionsTab({
     setDateFrom('');
     setDateTo('');
     setStatusFilter('all');
+    setEquipmentFilter('all');
   };
 
   const remove = async (session: TeamSession) => {
@@ -199,6 +226,19 @@ export function TeamSessionsTab({
                 <option value="in_progress">Đang điểm danh</option>
               </Select>
             </div>
+            <div>
+              <Label className="text-xs">Thiết bị / kho</Label>
+              <Select
+                className="h-9"
+                value={equipmentFilter}
+                onChange={(e) => setEquipmentFilter(e.target.value as SessionEquipmentFilter)}
+              >
+                <option value="all">Tất cả</option>
+                <option value="configuring">Chưa cấu hình</option>
+                <option value="not_finalized">Chưa chốt kho</option>
+                <option value="completed">Hoàn thành</option>
+              </Select>
+            </div>
           </div>
         </Card>
       )}
@@ -248,14 +288,15 @@ export function TeamSessionsTab({
           <Card className="min-w-0 overflow-hidden">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-[var(--border)] bg-[var(--bg-subtle)] text-left text-xs uppercase tracking-wide text-[var(--text-muted)]">
-                  <th className="whitespace-nowrap px-3 py-3 font-semibold">Trạng thái</th>
-                  <th className="whitespace-nowrap px-3 py-3 font-semibold">Ngày</th>
-                  <th className="whitespace-nowrap px-3 py-3 font-semibold">Buổi tập</th>
-                  <th className="whitespace-nowrap px-3 py-3 font-semibold">Nội dung</th>
-                  <th className="whitespace-nowrap px-3 py-3 font-semibold">Giáo án</th>
-                  <th className="whitespace-nowrap px-3 py-3 font-semibold">Địa điểm</th>
-                  <th className="w-11 shrink-0 px-1 py-3" aria-label="Thao tác" />
+                <tr className="border-b border-[var(--border)] bg-[var(--bg-subtle)] text-left text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
+                  <th className="whitespace-nowrap px-3 py-2.5 font-semibold">Ngày</th>
+                  <th className="min-w-[140px] whitespace-nowrap px-3 py-2.5 font-semibold">Buổi tập</th>
+                  <th className="whitespace-nowrap px-3 py-2.5 font-semibold">Điểm danh</th>
+                  <th className="whitespace-nowrap px-3 py-2.5 font-semibold">Thiết bị / kho</th>
+                  <th className="whitespace-nowrap px-3 py-2.5 font-semibold">Nội dung</th>
+                  <th className="whitespace-nowrap px-3 py-2.5 font-semibold">Giáo án</th>
+                  <th className="whitespace-nowrap px-3 py-2.5 font-semibold">Địa điểm</th>
+                  <th className="w-11 shrink-0 px-1 py-2.5" aria-label="Thao tác" />
                 </tr>
               </thead>
               <tbody>
@@ -264,42 +305,50 @@ export function TeamSessionsTab({
                   return (
                     <tr
                       key={s.id}
-                      className="group cursor-pointer border-b border-[var(--border)] last:border-0 hover:brightness-[0.98]"
-                      style={{
-                        background: s.statusMeta.rowTint ?? 'transparent',
-                        boxShadow: `inset 3px 0 0 ${s.statusMeta.dotColor}`,
-                      }}
+                      className="group cursor-pointer border-b border-[var(--border)] last:border-0 hover:bg-[var(--bg-subtle)]/80"
+                      style={{ boxShadow: `inset 3px 0 0 ${EQUIPMENT_BORDER[s.equipmentMeta.status]}` }}
                       onClick={() => nav(`/sessions/${s.id}`, { state: { from: 'team', teamTab: 'sessions', teamId } })}
                     >
-                      <td className="max-w-[180px] whitespace-nowrap px-3 py-3">
-                        <span className="inline-flex max-w-full items-center gap-1.5">
-                          <Badge color={s.statusMeta.color}>
-                            <span className="inline-flex items-center gap-1">
-                              <Icon size={12} />
-                              {s.statusMeta.label}
-                            </span>
-                          </Badge>
-                          {s.attendanceLabel && (
-                            <span className="truncate text-[11px] text-[var(--text-muted)]" title={s.attendanceLabel}>
-                              {s.attendanceLabel}
-                            </span>
+                      <td className="whitespace-nowrap px-3 py-2.5 tabular-nums font-medium">{s.session_date}</td>
+                      <td className="max-w-[180px] px-3 py-2.5">
+                        <div className="truncate font-semibold" title={s.title || 'Buổi tập'}>
+                          {s.title || 'Buổi tập'}
+                        </div>
+                        {s.attendanceLabel && (
+                          <div className="truncate text-[11px] text-[var(--text-muted)]" title={s.attendanceLabel}>
+                            {s.attendanceLabel}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <span
+                          className={cn(
+                            'inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold',
+                            s.statusMeta.status === 'completed' && 'bg-emerald-50 text-emerald-800',
+                            s.statusMeta.status === 'awaiting_attendance' && 'bg-red-50 text-red-800',
+                            s.statusMeta.status === 'in_progress' && 'bg-amber-50 text-amber-900',
+                            s.statusMeta.status === 'today' && 'bg-violet-50 text-violet-800',
+                            s.statusMeta.status === 'upcoming' && 'bg-blue-50 text-blue-800',
                           )}
+                          title={s.statusMeta.hint}
+                        >
+                          <Icon size={12} />
+                          {ATTENDANCE_SHORT[s.statusMeta.status]}
                         </span>
                       </td>
-                      <td className="whitespace-nowrap px-3 py-3 tabular-nums font-medium">{s.session_date}</td>
-                      <td className="max-w-[160px] truncate whitespace-nowrap px-3 py-3 font-semibold" title={s.title || 'Buổi tập'}>
-                        {s.title || 'Buổi tập'}
+                      <td className="px-3 py-2.5">
+                        <EquipmentPipeline status={s.equipmentMeta.status} />
                       </td>
-                      <td className="max-w-[140px] truncate whitespace-nowrap px-3 py-3 text-xs font-semibold text-blue-700" title={s.discipline_name ?? undefined}>
+                      <td className="max-w-[120px] truncate whitespace-nowrap px-3 py-2.5 text-xs font-medium text-blue-700" title={s.discipline_name ?? undefined}>
                         {s.discipline_name || '—'}
                       </td>
-                      <td className="max-w-[130px] truncate whitespace-nowrap px-3 py-3 text-[var(--text-muted)]" title={s.plan_title ?? undefined}>
+                      <td className="max-w-[110px] truncate whitespace-nowrap px-3 py-2.5 text-[var(--text-muted)]" title={s.plan_title ?? undefined}>
                         {s.plan_title || '—'}
                       </td>
-                      <td className="max-w-[120px] truncate whitespace-nowrap px-3 py-3 text-[var(--text-muted)]" title={s.location ?? undefined}>
+                      <td className="max-w-[100px] truncate whitespace-nowrap px-3 py-2.5 text-[var(--text-muted)]" title={s.location ?? undefined}>
                         {s.location || '—'}
                       </td>
-                      <td className="w-11 shrink-0 px-1 py-3">
+                      <td className="w-11 shrink-0 px-1 py-2.5">
                         <button
                           className={cn(
                             'flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-faint)]',

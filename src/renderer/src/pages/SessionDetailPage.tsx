@@ -17,12 +17,23 @@ export function SessionDetailPage() {
   const sessionId = Number(id);
   const nav = useNavigate();
   const location = useLocation();
-  const returnTo = (location.state as { from?: string; teamTab?: string } | null)?.from;
+  const returnTo = (location.state as {
+    from?: string;
+    teamTab?: string;
+    ledgerResourceId?: number;
+    openEquipment?: boolean;
+  } | null)?.from;
+  const ledgerResourceId = (location.state as { ledgerResourceId?: number } | null)?.ledgerResourceId;
+  const openEquipmentOnLoad = (location.state as { openEquipment?: boolean } | null)?.openEquipment;
   const returnTeamTab = (location.state as { teamTab?: string } | null)?.teamTab;
   const qc = useQueryClient();
   const [toast, setToast] = useState<string | null>(null);
   const [toastVisible, setToastVisible] = useState(false);
-  const [equipmentOpen, setEquipmentOpen] = useState(false);
+  const [equipmentOpen, setEquipmentOpen] = useState(!!openEquipmentOnLoad);
+
+  useEffect(() => {
+    if (openEquipmentOnLoad) setEquipmentOpen(true);
+  }, [openEquipmentOnLoad, sessionId]);
 
   const { data: session } = useQuery({
     queryKey: ['sessions', 'get', sessionId],
@@ -121,17 +132,26 @@ export function SessionDetailPage() {
 
   if (!session) return <Spinner />;
 
-  const backLabel = returnTo === 'team' && team?.name
-    ? `Quản lý đội — ${team.name}`
-    : 'Danh sách buổi tập';
+  const backLabel = returnTo === 'ledger'
+    ? 'Lịch sử trang thiết bị'
+    : returnTo === 'team' && team?.name
+      ? `Quản lý đội — ${team.name}`
+      : 'Danh sách buổi tập';
+
+  const goBack = () => {
+    if (returnTo === 'ledger' && ledgerResourceId) {
+      nav('/resources', { state: { openLedgerResourceId: ledgerResourceId } });
+    } else if (returnTo === 'team' && teamId) {
+      nav(teamBackUrlPath);
+    } else {
+      nav('/sessions');
+    }
+  };
 
   return (
     <div className="space-y-4">
       <button
-        onClick={() => {
-          if (returnTo === 'team' && teamId) nav(teamBackUrlPath);
-          else nav('/sessions');
-        }}
+        onClick={goBack}
         className="flex items-center gap-1 text-sm text-[var(--text-muted)] hover:text-[var(--text)]"
       >
         <ArrowLeft size={15} /> {backLabel}
@@ -186,6 +206,12 @@ export function SessionDetailPage() {
               aria-hidden
             />
           )}
+          {session.inventory_finalized_at && (
+            <span
+              className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-[var(--surface)] bg-emerald-500"
+              aria-hidden
+            />
+          )}
         </button>
       </div>
 
@@ -205,6 +231,11 @@ export function SessionDetailPage() {
           onFinalizedChange={() => {
             qc.invalidateQueries({ queryKey: ['sessions', 'get', sessionId] });
             qc.invalidateQueries({ queryKey: ['sessions', 'equipment', sessionId] });
+          }}
+          onSaved={() => {
+            setToast('Đã lưu cấu hình thiết bị buổi tập.');
+            setToastVisible(true);
+            window.setTimeout(() => setToastVisible(false), 2000);
           }}
         />
       </Modal>

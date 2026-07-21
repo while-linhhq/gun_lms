@@ -217,6 +217,8 @@ export async function installBrowserMock(): Promise<void> {
   addMissingColumn('teams', 'season_goals', 'TEXT');
   addMissingColumn('teams', 'coach_notes', 'TEXT');
   addMissingColumn('sessions', 'inventory_finalized_at', 'TEXT');
+  addMissingColumn('sessions', 'default_live_ammo_per_athlete', 'INTEGER DEFAULT 0');
+  addMissingColumn('sessions', 'default_dry_fire_per_athlete', 'INTEGER DEFAULT 0');
   addMissingColumn('resources', 'compatible_ammo_ids', 'TEXT');
   db.exec(`
     CREATE TABLE IF NOT EXISTS session_equipment (
@@ -239,6 +241,7 @@ export async function installBrowserMock(): Promise<void> {
     backfillDisciplineTeams();
     backfillSessionScheduleEvents();
     backfillScoreForms();
+    migrateSelectionExamsPhase2();
   } catch (err) {
     console.warn('[browser-mock] backfill skipped/failed (non-fatal)', err);
   } finally {
@@ -323,6 +326,48 @@ export async function installBrowserMock(): Promise<void> {
     }
   }
 
+  function migrateSelectionExamsPhase2() {
+    addMissingColumn('selection_exams', 'content_id', 'INTEGER REFERENCES selection_contents(id)');
+    const info = db.exec(`PRAGMA table_info(selection_exams)`);
+    if (!info.length) return;
+    const cols = info[0].values.map((r: any) => ({ name: r[1] as string, notnull: r[3] as number }));
+    const teamCol = cols.find((c) => c.name === 'team_id');
+    const eventCol = cols.find((c) => c.name === 'competition_event_id');
+    if (teamCol?.notnull !== 1 && eventCol?.notnull !== 1) return;
+
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS selection_exams_phase2 (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        competition_event_id INTEGER REFERENCES competition_events(id),
+        content_id INTEGER REFERENCES selection_contents(id),
+        exam_date TEXT NOT NULL,
+        team_id INTEGER REFERENCES teams(id) ON DELETE SET NULL,
+        location TEXT,
+        coach_name TEXT,
+        note TEXT,
+        exam_type TEXT NOT NULL DEFAULT 'selection',
+        created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+        updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+      );
+    `);
+    db.exec(`
+      INSERT INTO selection_exams_phase2 (
+        id, name, competition_event_id, content_id, exam_date, team_id,
+        location, coach_name, note, exam_type, created_at, updated_at
+      )
+      SELECT
+        id, name, competition_event_id, content_id, exam_date, team_id,
+        location, coach_name, note, exam_type, created_at, updated_at
+      FROM selection_exams;
+    `);
+    db.exec(`DROP TABLE selection_exams;`);
+    db.exec(`ALTER TABLE selection_exams_phase2 RENAME TO selection_exams;`);
+    db.exec(`CREATE INDEX IF NOT EXISTS idx_sel_exams_team ON selection_exams(team_id);`);
+    db.exec(`CREATE INDEX IF NOT EXISTS idx_sel_exams_content ON selection_exams(content_id);`);
+    db.exec(`CREATE INDEX IF NOT EXISTS idx_sel_exams_date ON selection_exams(exam_date);`);
+  }
+
   const persist = async (): Promise<void> => {
     const bytes = db.export();
     const b64 = toBase64(bytes);
@@ -361,7 +406,7 @@ export async function installBrowserMock(): Promise<void> {
   const stubs: Record<string, (...args: any[]) => any> = {
     'media:saveImage': (args: { fileName: string; dataBase64: string }) => ({
       // In browser mode keep the data URL in memory so <img> can render it.
-      path: `data:image/*;base64,${args.dataBase64}`,
+      path: `data:image/jpeg;base64,${args.dataBase64}`,
     }),
     'backup:export': () => {
       const blob = new Blob([db.export() as unknown as BlobPart], {
@@ -414,6 +459,8 @@ export async function installBrowserMock(): Promise<void> {
     /:(create|update|delete|save|link|unlink)$/.test(channel) ||
     channel === 'resourceTxn:create' ||
     channel === 'sessions:equipmentSave' ||
+    channel === 'sessions:saveShootingConfig' ||
+    channel === 'sessions:syncAthleteShooting' ||
     channel === 'sessions:finalizeInventory' ||
     channel === 'sessions:reopenInventory' ||
     TEAM_MUTATING.has(channel);

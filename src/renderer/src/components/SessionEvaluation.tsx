@@ -309,7 +309,7 @@ export function SessionEvaluation({
               {attSummary.late ? ` · ${attSummary.late} đi trễ` : ''}
               {attSummary.absent ? ` · ${attSummary.absent} vắng` : ''}
               {defaultLiveAmmo > 0 ? ` · ${defaultLiveAmmo} đạn/VĐV` : ''}
-              {inventoryLocked ? ' · Đã chốt kho' : ''}
+              {inventoryLocked ? ' · Hoàn thành' : ''}
             </p>
           </div>
         </div>
@@ -395,7 +395,7 @@ export function SessionEvaluation({
           <div className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)] p-4 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm text-[var(--text-muted)]">
               {inventoryLocked
-                ? 'Buổi đã chốt kho — dùng「Mở lại buổi」ở phần Trang thiết bị để sửa.'
+                ? 'Buổi đã hoàn thành — dùng「Mở lại buổi」ở phần Trang thiết bị để sửa.'
                 : 'Điểm danh + điểm số. Đạn/bắn khô lấy từ cấu hình chung phía trên — đổi điểm danh vắng sẽ tự cập nhật.'}
             </p>
             <Button

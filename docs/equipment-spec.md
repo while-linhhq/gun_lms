@@ -90,5 +90,35 @@ resource_transactions  (in | out | adjust, session_id)
 
 ## Phase triển khai
 
-1. **Đang làm:** schema, chốt/mở buổi, súng–đạn, checklist, cảnh báo tồn, kho UI cơ bản.
-2. **Sau:** bia, báo cáo kiểm kê UI, thi đấu, súng theo seri, 1-n đạn linh hoạt.
+1. **Đã làm:** schema, chốt/mở buổi, súng–đạn, checklist, cảnh báo tồn, kho UI, **sổ cái đối chiếu**.
+2. **Sau:** bia, báo cáo kiểm kê tổng hợp, thi đấu, súng theo seri, 1-n đạn linh hoạt.
+
+## Sổ cái & đối chiếu (đã chốt)
+
+### C — Tồn khởi tạo khi thêm SKU (ví dụ)
+
+HLV thêm hàng **「Đạn 5 mm」**, nhập **tồn ban đầu = 5.000 viên**:
+
+| Hành động | Kết quả |
+|-----------|---------|
+| Lưu SKU | Kho hiển thị **5.000 viên** |
+| Sổ cái | Dòng 1: **「Tồn khởi tạo」** +5.000 (điểm xuất phát để đối chiếu) |
+
+Sau đó chốt buổi trừ 320 viên → sổ cái thấy: Khởi tạo → Chốt buổi (Đội A, 2026-03-01, Buổi X) → tồn còn 4.680.
+
+> Dòng khởi tạo **không cộng tồn thêm lần nữa** — tồn đã set khi tạo SKU; sổ chỉ ghi lại để audit.
+
+### A — Mở lại buổi: giữ lịch sử
+
+- **Không xóa** giao dịch cũ.
+- Thêm dòng **「Hoàn tác」** (đạn) / **「Trả súng」** (súng) khi mở lại buổi.
+- Chốt lại → dòng mới. Toàn bộ chuỗi còn trong sổ cái.
+
+### B — Súng khi chốt buổi
+
+- Ghi **「Mượn súng」** vào sổ (đội · ngày · buổi).
+- **Không trừ** `current_qty` súng trong kho (mượn theo buổi, không tiêu hao).
+
+### UI
+
+- **Trang thiết bị** → bấm SKU hoặc **「Lịch sử」** → bảng: thời gian, loại, số lượng, tồn sau, **đội, ngày tập, buổi tập** (link buổi).

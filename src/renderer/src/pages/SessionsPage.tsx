@@ -7,6 +7,7 @@ import { ipc } from '@/lib/ipc';
 import { useList } from '@/lib/hooks';
 import { minSessionDate, sessionDateError, defaultSessionDate } from '@/lib/dates';
 import type { DisciplineRow, SessionRow, TeamDetailed, TrainingPlanRow } from '@/lib/types';
+import { getSessionEquipmentStatus, matchesEquipmentFilter, type SessionEquipmentFilter } from '@/lib/session-equipment-status';
 import {
   Card, PageHeader, Button, Input, Select, Label, Modal, Badge, Spinner, EmptyState,
 } from '@/components/ui';
@@ -15,6 +16,7 @@ interface SessionDetailed extends SessionRow {
   discipline_name?: string | null;
   team_name?: string | null;
   plan_title?: string | null;
+  equipment_gun_count?: number;
 }
 
 export function SessionsPage() {
@@ -32,6 +34,7 @@ export function SessionsPage() {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [teamFilter, setTeamFilter] = useState<number>(0);
+  const [equipmentFilter, setEquipmentFilter] = useState<SessionEquipmentFilter>('all');
   const [f, setF] = useState({
     team_id: 0, session_date: defaultSessionDate(), discipline_id: 0, plan_id: 0, location: '', title: '',
     start_time: '08:00', end_time: '10:00',
@@ -44,10 +47,12 @@ export function SessionsPage() {
   const filtered = useMemo(() => {
     return (data ?? []).filter((s) => {
       if (teamFilter && s.team_id !== teamFilter) return false;
+      const equipStatus = getSessionEquipmentStatus(s).status;
+      if (!matchesEquipmentFilter(equipStatus, equipmentFilter)) return false;
       if (q && !`${s.title ?? ''} ${s.team_name ?? ''} ${s.discipline_name ?? ''}`.toLowerCase().includes(q.toLowerCase())) return false;
       return true;
     });
-  }, [data, q, teamFilter]);
+  }, [data, q, teamFilter, equipmentFilter]);
 
   const submit = async () => {
     const err = sessionDateError(f.session_date);
@@ -91,15 +96,30 @@ export function SessionsPage() {
           <option value={0}>Tất cả đội</option>
           {teams?.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
         </Select>
+        <Select
+          className="sm:w-56"
+          value={equipmentFilter}
+          onChange={(e) => setEquipmentFilter(e.target.value as SessionEquipmentFilter)}
+        >
+          <option value="all">Tất cả thiết bị</option>
+          <option value="configuring">Chưa cấu hình</option>
+          <option value="not_finalized">Chưa chốt kho</option>
+          <option value="completed">Hoàn thành</option>
+        </Select>
       </div>
 
       {isLoading ? (
         <Spinner />
       ) : filtered.length === 0 ? (
-        <EmptyState title="Chưa có buổi tập" hint="Tạo buổi tập từ trang Đội hoặc tại đây." />
+        <EmptyState
+          title={equipmentFilter !== 'all' ? 'Không có buổi phù hợp bộ lọc' : 'Chưa có buổi tập'}
+          hint={equipmentFilter !== 'all' ? 'Thử đổi bộ lọc thiết bị / kho hoặc đội.' : 'Tạo buổi tập từ trang Đội hoặc tại đây.'}
+        />
       ) : (
         <div className="space-y-2">
-          {filtered.map((s) => (
+          {filtered.map((s) => {
+            const equipMeta = getSessionEquipmentStatus(s);
+            return (
             <Card
               key={s.id}
               className="group p-0"
@@ -119,13 +139,15 @@ export function SessionsPage() {
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
+                  <Badge color={equipMeta.color}>{equipMeta.label}</Badge>
                   {s.plan_title && <Badge color="amber">📘 {s.plan_title}</Badge>}
                   <Badge color="blue">{s.team_name || 'Chưa gán đội'}</Badge>
                   <ChevronRight size={16} className="text-[var(--text-muted)]" />
                 </div>
               </div>
             </Card>
-          ))}
+            );
+          })}
         </div>
       )}
 

@@ -30,6 +30,7 @@ export default defineConfig({
     },
     plugins: [react(), tailwindcss()],
     server: {
+      
       allowedHosts: ['gun-lms.aivo.io.vn'],
     },
     build: {

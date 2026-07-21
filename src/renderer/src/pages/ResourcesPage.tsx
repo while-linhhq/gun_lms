@@ -1,9 +1,12 @@
-// Resources: shared inventory (ammo, guns) with in/out transactions.
-import { useMemo, useState } from 'react';
-import { Plus, Trash2, Boxes, ArrowDownCircle, ArrowUpCircle } from 'lucide-react';
+// Resources: shared inventory with per-SKU ledger (đối chiếu đội / ngày / buổi).
+import { useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { Plus, Trash2, Boxes, ArrowDownCircle, ArrowUpCircle, History } from 'lucide-react';
 import { useList, useCreate, useRemove, useInvalidate } from '@/lib/hooks';
 import { ipc } from '@/lib/ipc';
-import type { ResourceRow } from '@/lib/types';
+import type { ResourceMilestoneRow, ResourceRow } from '@/lib/types';
+import { formatMilestoneQty, milestoneQtyClassName, milestoneStatusColor } from '@/lib/resource-ledger';
 import { parseCompatibleAmmoIds } from '@shared/equipment-inventory';
 import {
   Card, PageHeader, Button, Input, Select, Label, Modal, Badge, Spinner, EmptyState,
@@ -20,18 +23,65 @@ const TYPE_UNIT: Record<string, string> = {
   accessory: 'cái',
 };
 
+const LEDGER_LIMIT_OPTIONS = [
+  { value: '5', label: '5 mốc gần nhất' },
+  { value: '10', label: '10 mốc gần nhất' },
+  { value: '20', label: '20 mốc gần nhất' },
+  { value: 'all', label: 'Tất cả' },
+] as const;
+
+type LedgerLimit = (typeof LEDGER_LIMIT_OPTIONS)[number]['value'];
+
+function filterLedgerRows(rows: ResourceMilestoneRow[], limit: LedgerLimit): ResourceMilestoneRow[] {
+  if (limit === 'all' || rows.length === 0) return rows;
+  const n = Number(limit);
+  const opening = rows.find((r) => r.milestone_kind === 'opening');
+  const rest = rows.filter((r) => r.milestone_kind !== 'opening');
+  if (!opening) return rows.slice(-n);
+  if (rest.length <= n - 1) return rows;
+  return [opening, ...rest.slice(-(n - 1))];
+}
+
 export function ResourcesPage() {
+  const nav = useNavigate();
+  const location = useLocation();
   const { data, isLoading } = useList<ResourceRow>('resources');
   const create = useCreate<ResourceRow>('resources');
   const remove = useRemove('resources');
   const invalidate = useInvalidate();
   const [open, setOpen] = useState(false);
   const [txnFor, setTxnFor] = useState<ResourceRow | null>(null);
+  const [ledgerFor, setLedgerFor] = useState<ResourceRow | null>(null);
+  const [ledgerLimit, setLedgerLimit] = useState<LedgerLimit>('5');
   const [f, setF] = useState({
     name: '', resource_type: 'ammo', unit: 'viên', current_qty: 0, min_qty: 0, compatible_ammo_ids: [] as number[],
   });
   const [txn, setTxn] = useState({ txn_type: 'in', quantity: 0, note: '' });
   const [formError, setFormError] = useState('');
+
+  const { data: ledger = [], isLoading: ledgerLoading, refetch: refetchLedger } = useQuery({
+    queryKey: ['resourceTxn', 'ledger', ledgerFor?.id],
+    queryFn: () => ipc<ResourceMilestoneRow[]>('resourceTxn:ledger', ledgerFor!.id),
+    enabled: !!ledgerFor?.id,
+  });
+
+  const visibleLedger = useMemo(
+    () => filterLedgerRows(ledger, ledgerLimit),
+    [ledger, ledgerLimit],
+  );
+
+  const gunBorrowSessions = useMemo(() => {
+    if (!ledgerFor || ledgerFor.resource_type !== 'gun') return 0;
+    return ledger.filter((r) => r.milestone_kind === 'gun_borrow').length;
+  }, [ledger, ledgerFor]);
+
+  useEffect(() => {
+    const openId = (location.state as { openLedgerResourceId?: number } | null)?.openLedgerResourceId;
+    if (!openId || !data?.length) return;
+    const resource = data.find((r) => r.id === openId);
+    if (resource) setLedgerFor(resource);
+    nav('/resources', { replace: true, state: {} });
+  }, [data, location.state, nav]);
 
   const ammoOptions = useMemo(
     () => (data ?? []).filter((r) => r.resource_type === 'ammo'),
@@ -79,15 +129,24 @@ export function ResourcesPage() {
     if (!txnFor || !txn.quantity) return;
     await ipc('resourceTxn:create', { resource_id: txnFor.id, ...txn });
     invalidate(['resources']);
+    if (ledgerFor?.id === txnFor.id) await refetchLedger();
     setTxn({ txn_type: 'in', quantity: 0, note: '' });
     setTxnFor(null);
+  };
+
+  const formatDate = (iso: string) => {
+    try {
+      return iso.replace('T', ' ').slice(0, 16);
+    } catch {
+      return iso;
+    }
   };
 
   return (
     <div>
       <PageHeader
         title="Trang thiết bị"
-        subtitle="Kho chung — đạn, súng; nhập/xuất; gắn loại đạn cho súng"
+        subtitle="Kho chung — sổ cái đối chiếu theo đội · ngày · buổi tập"
         actions={<Button variant="primary" onClick={() => { setFormError(''); setOpen(true); }}><Plus size={16} /> Thêm thiết bị</Button>}
       />
       {isLoading ? (
@@ -103,28 +162,39 @@ export function ResourcesPage() {
               ? compat.map((id) => data.find((x) => x.id === id)?.name).filter(Boolean).join(', ')
               : '';
             return (
-              <Card key={r.id} className="flex items-center justify-between p-4">
-                <div className="flex items-center gap-3">
-                  <Boxes size={18} className="text-[var(--text-muted)]" />
-                  <div>
-                    <div className="flex items-center gap-2 font-medium">
+              <Card key={r.id} className="flex items-center justify-between gap-3 p-4">
+                <button
+                  type="button"
+                  className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                  onClick={() => setLedgerFor(r)}
+                >
+                  <Boxes size={18} className="shrink-0 text-[var(--text-muted)]" />
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 font-medium">
                       {r.name}
                       <Badge color="gray">{TYPE_LABEL[r.resource_type] ?? r.resource_type}</Badge>
                       {low && <Badge color="red">Tồn thấp</Badge>}
                     </div>
                     <div className="text-sm text-[var(--text-muted)]">
-                      Tồn: <span className={low ? 'font-semibold text-red-600' : 'font-semibold text-[var(--text)]'}>{r.current_qty}</span> {r.unit}
+                      {r.resource_type === 'gun' ? 'Tồn kho' : 'Tồn'}:{' '}
+                      <span className={low ? 'font-semibold text-red-600' : 'font-semibold text-[var(--text)]'}>{r.current_qty}</span> {r.unit}
+                      {r.resource_type === 'gun' && (
+                        <span className="text-[var(--text-faint)]"> · chỉ đổi qua Nhập/Xuất</span>
+                      )}
                       {r.min_qty ? ` • Ngưỡng: ${r.min_qty}` : ''}
                       {compatLabel ? ` • Đạn: ${compatLabel}` : ''}
                     </div>
                   </div>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <Button onClick={() => { setTxn({ txn_type: 'in', quantity: 0, note: '' }); setTxnFor(r); }}>
-                    <ArrowDownCircle size={15} /> Nhập
+                </button>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <Button variant="ghost" className="h-8 text-xs" onClick={() => setLedgerFor(r)}>
+                    <History size={14} /> Lịch sử
                   </Button>
-                  <Button onClick={() => { setTxn({ txn_type: 'out', quantity: 0, note: '' }); setTxnFor(r); }}>
-                    <ArrowUpCircle size={15} /> Xuất
+                  <Button className="h-8" onClick={() => { setTxn({ txn_type: 'in', quantity: 0, note: '' }); setTxnFor(r); }}>
+                    <ArrowDownCircle size={14} /> Nhập
+                  </Button>
+                  <Button className="h-8" onClick={() => { setTxn({ txn_type: 'out', quantity: 0, note: '' }); setTxnFor(r); }}>
+                    <ArrowUpCircle size={14} /> Xuất
                   </Button>
                   <button className="text-[var(--text-muted)] hover:text-red-600" onClick={() => remove.mutate(r.id)}>
                     <Trash2 size={15} />
@@ -135,6 +205,127 @@ export function ResourcesPage() {
           })}
         </div>
       )}
+
+      <Modal
+        open={!!ledgerFor}
+        onClose={() => setLedgerFor(null)}
+        title={ledgerFor ? `${ledgerFor.name} — Lịch sử mốc` : 'Lịch sử mốc'}
+        xl
+      >
+        {ledgerFor && (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[var(--bg-subtle)] px-3 py-2 text-sm">
+              <div className="flex flex-wrap items-center gap-3">
+                <span>
+                  <strong>{ledgerFor.resource_type === 'gun' ? 'Tồn kho' : 'Tồn hiện tại'}:</strong>{' '}
+                  {ledgerFor.current_qty} {ledgerFor.unit}
+                </span>
+                <span className="text-[var(--text-muted)]">Loại: {TYPE_LABEL[ledgerFor.resource_type]}</span>
+                {ledgerFor.resource_type === 'gun' && gunBorrowSessions > 0 && (
+                  <span className="text-[var(--text-muted)]">
+                    Sổ mượn: <strong>{gunBorrowSessions}</strong> buổi đã ghi
+                  </span>
+                )}
+              </div>
+              {ledger.length > 0 && (
+                <div className="flex items-center gap-2">
+                  <Label className="mb-0 text-xs text-[var(--text-muted)]">Hiển thị</Label>
+                  <Select
+                    className="h-8 w-auto min-w-[10rem] text-xs"
+                    value={ledgerLimit}
+                    onChange={(e) => setLedgerLimit(e.target.value as LedgerLimit)}
+                  >
+                    {LEDGER_LIMIT_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    ))}
+                  </Select>
+                </div>
+              )}
+            </div>
+            {ledgerLoading ? (
+              <Spinner />
+            ) : ledger.length === 0 ? (
+              <EmptyState
+                title="Chưa có mốc nào"
+                hint={ledgerFor.resource_type === 'gun'
+                  ? 'Nhập tồn kho ban đầu hoặc chốt buổi tập để ghi sổ mượn.'
+                  : 'Thêm tồn kho hoặc chốt buổi tập để bắt đầu ghi nhận lịch sử.'}
+              />
+            ) : (
+              <>
+              <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
+                <table className="w-full min-w-[640px] text-sm">
+                  <thead>
+                    <tr className="border-b border-[var(--border)] bg-[var(--bg-subtle)] text-left text-[10px] font-bold uppercase tracking-wide text-[var(--text-muted)]">
+                      <th className="px-3 py-2">Ngày</th>
+                      <th className="px-3 py-2">Sự kiện</th>
+                      <th className="px-3 py-2 text-right">
+                        {ledgerFor.resource_type === 'gun' ? 'Phân bổ' : 'Biến động'}
+                      </th>
+                      {ledgerFor.resource_type !== 'gun' && <th className="px-3 py-2 text-right">Tồn sau</th>}
+                      <th className="px-3 py-2">Đội</th>
+                      <th className="px-3 py-2">Ngày tập</th>
+                      <th className="px-3 py-2">Trạng thái</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visibleLedger.map((row) => (
+                      <tr
+                        key={`${row.milestone_kind}-${row.id}`}
+                        className={`border-b border-[var(--border)] last:border-0 ${row.milestone_kind === 'opening' ? 'bg-[var(--bg-subtle)]/60' : ''}`}
+                      >
+                        <td className="whitespace-nowrap px-3 py-2 text-xs text-[var(--text-muted)]">
+                          {formatDate(row.event_date)}
+                        </td>
+                        <td className="px-3 py-2">
+                          <div className="font-medium">{row.label}</div>
+                          {row.session_id ? (
+                            <button
+                              type="button"
+                              className="mt-0.5 text-left text-sm text-[var(--accent)] hover:underline"
+                              onClick={() => {
+                                nav(`/sessions/${row.session_id}`, {
+                                  state: {
+                                    from: 'ledger',
+                                    ledgerResourceId: ledgerFor.id,
+                                    openEquipment: true,
+                                  },
+                                });
+                              }}
+                            >
+                              {row.session_title ?? `Buổi #${row.session_id}`}
+                            </button>
+                          ) : row.detail && row.milestone_kind !== 'opening' ? (
+                            <div className="mt-0.5 text-xs text-[var(--text-muted)] line-clamp-2">{row.detail}</div>
+                          ) : null}
+                        </td>
+                        <td className="px-3 py-2 text-right font-semibold tabular-nums">
+                          {row.quantity_change != null ? (
+                            <span className={milestoneQtyClassName(row)}>
+                              {formatMilestoneQty(row)} {ledgerFor.unit}
+                            </span>
+                          ) : '—'}
+                        </td>
+                        {ledgerFor.resource_type !== 'gun' && (
+                          <td className="px-3 py-2 text-right tabular-nums font-medium">
+                            {row.balance_after != null ? `${row.balance_after} ${ledgerFor.unit}` : '—'}
+                          </td>
+                        )}
+                        <td className="px-3 py-2">{row.team_name ?? '—'}</td>
+                        <td className="px-3 py-2 whitespace-nowrap">{row.session_date ?? '—'}</td>
+                        <td className="px-3 py-2">
+                          <Badge color={milestoneStatusColor(row.status)}>{row.status}</Badge>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              </>
+            )}
+          </div>
+        )}
+      </Modal>
 
       <Modal open={open} onClose={() => setOpen(false)} title="Thêm trang thiết bị">
         <div className="space-y-3">
@@ -157,7 +348,11 @@ export function ResourcesPage() {
               </Select>
             </div>
             <div><Label>Đơn vị</Label><Input value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })} /></div>
-            <div><Label>Số lượng tồn</Label><Input type="number" value={f.current_qty} onChange={(e) => setF({ ...f, current_qty: Number(e.target.value) })} /></div>
+            <div>
+              <Label>Số lượng tồn ban đầu</Label>
+              <Input type="number" value={f.current_qty} onChange={(e) => setF({ ...f, current_qty: Number(e.target.value) })} />
+              <p className="mt-1 text-[10px] text-[var(--text-muted)]">Ghi vào sổ cái dòng「Tồn khởi tạo」để đối chiếu sau này.</p>
+            </div>
             <div><Label>Ngưỡng cảnh báo</Label><Input type="number" value={f.min_qty} onChange={(e) => setF({ ...f, min_qty: Number(e.target.value) })} /></div>
           </div>
           {f.resource_type === 'gun' && (
