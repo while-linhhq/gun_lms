@@ -62,7 +62,7 @@ export function ScoreSheetHeadCell({
   colSpan,
   className,
 }: {
-  children: ReactNode;
+  children?: ReactNode;
   colSpan?: number;
   className?: string;
 }) {
@@ -135,7 +135,8 @@ export function ScoreSheetComputed({
   sub,
   rowSpan,
 }: {
-  children: ReactNode;
+  // loosely typed: selection compute helpers often return number | {} | null
+  children?: any;
   highlight?: boolean;
   sub?: ReactNode;
   rowSpan?: number;

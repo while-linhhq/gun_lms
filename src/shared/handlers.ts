@@ -104,15 +104,30 @@ export function createHandlers(db: DbLike): HandlerMap {
     'full_name', 'dob', 'gender', 'phone',
     'avatar_path', 'join_date', 'status', 'notes',
     'athlete_code', 'ethnic_group', 'id_card', 'email',
-    'address', 'dormitory', 'height_cm', 'weight_kg',
+    'address', 'dormitory', 'height_cm', 'weight_kg', 'skill_group',
   ]);
+
+  const normalizeAthleteSkillGroup = (payload: Record<string, unknown>) => {
+    const g = payload.skill_group;
+    if (g === 'group_1' || g === 'group_2' || g === 'group_3') {
+      payload.skill_group = g;
+    } else {
+      payload.skill_group = 'unclassified';
+    }
+  };
 
   const athletesCreate = h['athletes:create'] as (payload: Record<string, unknown>) => unknown;
   h['athletes:create'] = (payload: Record<string, unknown>) => {
     if (!payload.gender || (payload.gender !== 'male' && payload.gender !== 'female')) {
       throw new Error('Giới tính là bắt buộc (Nam hoặc Nữ)');
     }
+    normalizeAthleteSkillGroup(payload);
     return athletesCreate(payload);
+  };
+  const athletesUpdate = h['athletes:update'] as (id: number, payload: Record<string, unknown>) => unknown;
+  h['athletes:update'] = (id: number, payload: Record<string, unknown>) => {
+    if ('skill_group' in payload) normalizeAthleteSkillGroup(payload);
+    return athletesUpdate(id, payload);
   };
   crud('disciplines', 'disciplines', [
     'team_id', 'name', 'distance_m', 'series_count',
@@ -124,6 +139,256 @@ export function createHandlers(db: DbLike): HandlerMap {
   crud('plansPeriod', 'plans_period', [
     'team_id', 'period_type', 'period_start', 'period_end', 'title', 'content',
   ]);
+
+  // ---- Training plan file attachments (PDF/DOCX/XLSX) ----
+  const PLAN_FILE_EXTS = new Set(['pdf', 'docx', 'xlsx']);
+  const PLAN_FILE_MAX_BYTES = 25 * 1024 * 1024;
+  const PLAN_FILE_MAX_COUNT = 20;
+
+  const sanitizePlanFileName = (name: string) => {
+    const base = String(name ?? '').split(/[/\\]/).pop() ?? 'file';
+    return base.replace(/[^\w.\u00C0-\u024F\u1E00-\u1EFF ()_-]+/g, '_').slice(0, 180) || 'file';
+  };
+  const normalizePlanFileExt = (fileName: string, extHint?: string) => {
+    const fromName = (fileName.split('.').pop() ?? '').toLowerCase();
+    const e = (extHint ?? fromName).toLowerCase().replace(/^\./, '');
+    return e;
+  };
+  const deletePlanFileBlobs = (planId: number) => {
+    const rows = db.prepare(`SELECT storage_key FROM training_plan_files WHERE plan_id = ?`).all(planId) as { storage_key: string }[];
+    const delBlob = db.prepare(`DELETE FROM training_plan_file_blobs WHERE storage_key = ?`);
+    for (const r of rows) delBlob.run(r.storage_key);
+  };
+
+  const trainingPlansDelete = h['trainingPlans:delete'] as (id: number) => unknown;
+  h['trainingPlans:delete'] = (id: number) => {
+    deletePlanFileBlobs(id);
+    return trainingPlansDelete(id);
+  };
+
+  h['planFiles:list'] = (planId: number) => {
+    if (!planId) return [];
+    return db.prepare(`
+      SELECT id, plan_id, file_name, ext, mime, size_bytes, storage_key, sort_order, created_at
+      FROM training_plan_files
+      WHERE plan_id = ?
+      ORDER BY sort_order ASC, id ASC
+    `).all(planId);
+  };
+
+  h['planFiles:add'] = (payload: {
+    planId: number;
+    fileName: string;
+    mime?: string | null;
+    dataBase64: string;
+  }) => {
+    const planId = Number(payload.planId);
+    if (!Number.isFinite(planId)) throw new Error('planId không hợp lệ');
+    const plan = db.prepare(`SELECT id FROM training_plans WHERE id = ?`).get(planId);
+    if (!plan) throw new Error('Không tìm thấy giáo án');
+
+    const count = (db.prepare(`SELECT COUNT(*) AS n FROM training_plan_files WHERE plan_id = ?`).get(planId) as { n: number }).n;
+    if (count >= PLAN_FILE_MAX_COUNT) throw new Error(`Tối đa ${PLAN_FILE_MAX_COUNT} file / giáo án`);
+
+    const fileName = sanitizePlanFileName(payload.fileName);
+    const ext = normalizePlanFileExt(fileName);
+    if (!PLAN_FILE_EXTS.has(ext)) throw new Error('Chỉ hỗ trợ PDF, DOCX, XLSX');
+
+    const dataBase64 = String(payload.dataBase64 ?? '');
+    if (!dataBase64) throw new Error('File rỗng');
+    // base64 length ≈ 4/3 of bytes
+    const size_bytes = Math.floor((dataBase64.length * 3) / 4);
+    if (size_bytes > PLAN_FILE_MAX_BYTES) throw new Error('File vượt quá 25MB');
+
+    const storage_key = `plan-files/${planId}/${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}.${ext}`;
+    const max = db.prepare(`SELECT COALESCE(MAX(sort_order), 0) AS m FROM training_plan_files WHERE plan_id = ?`).get(planId) as { m: number };
+    const mime = payload.mime != null && String(payload.mime).trim() ? String(payload.mime).trim() : null;
+
+    const run = db.transaction(() => {
+      db.prepare(`INSERT INTO training_plan_file_blobs (storage_key, data_base64) VALUES (?, ?)`).run(storage_key, dataBase64);
+      const info = db.prepare(`
+        INSERT INTO training_plan_files (plan_id, file_name, ext, mime, size_bytes, storage_key, sort_order)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `).run(planId, fileName, ext, mime, size_bytes, storage_key, (max?.m ?? 0) + 1);
+      return db.prepare(`
+        SELECT id, plan_id, file_name, ext, mime, size_bytes, storage_key, sort_order, created_at
+        FROM training_plan_files WHERE id = ?
+      `).get(info.lastInsertRowid);
+    });
+    return run();
+  };
+
+  h['planFiles:delete'] = (fileId: number) => {
+    const row = db.prepare(`SELECT * FROM training_plan_files WHERE id = ?`).get(fileId) as { storage_key: string } | undefined;
+    if (!row) throw new Error('Không tìm thấy file');
+    db.transaction(() => {
+      db.prepare(`DELETE FROM training_plan_file_blobs WHERE storage_key = ?`).run(row.storage_key);
+      db.prepare(`DELETE FROM training_plan_files WHERE id = ?`).run(fileId);
+    })();
+    return { id: fileId };
+  };
+
+  h['planFiles:read'] = (fileId: number) => {
+    const row = db.prepare(`
+      SELECT id, plan_id, file_name, ext, mime, size_bytes, storage_key
+      FROM training_plan_files WHERE id = ?
+    `).get(fileId) as Record<string, unknown> | undefined;
+    if (!row) throw new Error('Không tìm thấy file');
+    const blob = db.prepare(`SELECT data_base64 FROM training_plan_file_blobs WHERE storage_key = ?`)
+      .get(row.storage_key) as { data_base64: string } | undefined;
+    if (!blob?.data_base64) throw new Error('Dữ liệu file bị thiếu');
+    return { ...row, dataBase64: blob.data_base64 };
+  };
+
+  // ---- Plan board: competition → stage → library plans ----
+  const PLAN_SKILL_GROUPS = ['group_1', 'group_2', 'group_3', 'unclassified'] as const;
+  const normalizePlanSkillGroup = (v: unknown): (typeof PLAN_SKILL_GROUPS)[number] => {
+    if (v === 'group_1' || v === 'group_2' || v === 'group_3') return v;
+    return 'unclassified';
+  };
+
+  h['planCompetitions:create'] = (payload: Record<string, unknown>) => {
+    const name = String(payload.name ?? '').trim();
+    if (!name) throw new Error('Tên giải là bắt buộc');
+    const skill_group = normalizePlanSkillGroup(payload.skill_group);
+    const note = payload.note != null && String(payload.note).trim() ? String(payload.note).trim() : null;
+    const max = db.prepare(
+      `SELECT COALESCE(MAX(sort_order), 0) AS m FROM plan_competitions WHERE skill_group = ?`,
+    ).get(skill_group) as { m: number };
+    const info = db.prepare(`
+      INSERT INTO plan_competitions (skill_group, name, note, sort_order)
+      VALUES (?, ?, ?, ?)
+    `).run(skill_group, name, note, (max?.m ?? 0) + 1);
+    return db.prepare(`SELECT * FROM plan_competitions WHERE id = ?`).get(info.lastInsertRowid);
+  };
+  h['planCompetitions:update'] = (id: number, payload: Record<string, unknown>) => {
+    const row = db.prepare(`SELECT * FROM plan_competitions WHERE id = ?`).get(id) as Record<string, unknown> | undefined;
+    if (!row) throw new Error('Không tìm thấy giải');
+    const name = payload.name !== undefined ? String(payload.name).trim() : String(row.name);
+    if (!name) throw new Error('Tên giải là bắt buộc');
+    const note = payload.note !== undefined
+      ? (payload.note != null && String(payload.note).trim() ? String(payload.note).trim() : null)
+      : (row.note as string | null);
+    const skill_group = payload.skill_group !== undefined
+      ? normalizePlanSkillGroup(payload.skill_group)
+      : String(row.skill_group);
+    db.prepare(`UPDATE plan_competitions SET name = ?, note = ?, skill_group = ? WHERE id = ?`)
+      .run(name, note, skill_group, id);
+    return db.prepare(`SELECT * FROM plan_competitions WHERE id = ?`).get(id);
+  };
+  h['planCompetitions:delete'] = (id: number) => {
+    db.prepare(`DELETE FROM plan_competitions WHERE id = ?`).run(id);
+    return { id };
+  };
+
+  h['planStages:create'] = (payload: Record<string, unknown>) => {
+    const competitionId = Number(payload.competition_id);
+    if (!Number.isFinite(competitionId)) throw new Error('competition_id không hợp lệ');
+    const comp = db.prepare(`SELECT id FROM plan_competitions WHERE id = ?`).get(competitionId);
+    if (!comp) throw new Error('Không tìm thấy giải');
+    const name = String(payload.name ?? '').trim();
+    if (!name) throw new Error('Tên giai đoạn là bắt buộc');
+    const note = payload.note != null && String(payload.note).trim() ? String(payload.note).trim() : null;
+    const max = db.prepare(
+      `SELECT COALESCE(MAX(sort_order), 0) AS m FROM plan_stages WHERE competition_id = ?`,
+    ).get(competitionId) as { m: number };
+    const info = db.prepare(`
+      INSERT INTO plan_stages (competition_id, name, note, sort_order)
+      VALUES (?, ?, ?, ?)
+    `).run(competitionId, name, note, (max?.m ?? 0) + 1);
+    return db.prepare(`SELECT * FROM plan_stages WHERE id = ?`).get(info.lastInsertRowid);
+  };
+  h['planStages:update'] = (id: number, payload: Record<string, unknown>) => {
+    const row = db.prepare(`SELECT * FROM plan_stages WHERE id = ?`).get(id) as Record<string, unknown> | undefined;
+    if (!row) throw new Error('Không tìm thấy giai đoạn');
+    const name = payload.name !== undefined ? String(payload.name).trim() : String(row.name);
+    if (!name) throw new Error('Tên giai đoạn là bắt buộc');
+    const note = payload.note !== undefined
+      ? (payload.note != null && String(payload.note).trim() ? String(payload.note).trim() : null)
+      : (row.note as string | null);
+    db.prepare(`UPDATE plan_stages SET name = ?, note = ? WHERE id = ?`).run(name, note, id);
+    return db.prepare(`SELECT * FROM plan_stages WHERE id = ?`).get(id);
+  };
+  h['planStages:delete'] = (id: number) => {
+    db.prepare(`DELETE FROM plan_stages WHERE id = ?`).run(id);
+    return { id };
+  };
+  h['planStages:setPlans'] = (stageId: number, planIds: unknown) => {
+    const stage = db.prepare(`SELECT id FROM plan_stages WHERE id = ?`).get(stageId);
+    if (!stage) throw new Error('Không tìm thấy giai đoạn');
+    const ids = Array.isArray(planIds)
+      ? [...new Set(planIds.map((x) => Number(x)).filter((n) => Number.isFinite(n) && n > 0))]
+      : [];
+    const run = db.transaction(() => {
+      db.prepare(`DELETE FROM plan_stage_plans WHERE stage_id = ?`).run(stageId);
+      const ins = db.prepare(
+        `INSERT INTO plan_stage_plans (stage_id, plan_id, sort_order) VALUES (?, ?, ?)`,
+      );
+      ids.forEach((planId, i) => {
+        const exists = db.prepare(`SELECT id FROM training_plans WHERE id = ?`).get(planId);
+        if (!exists) return;
+        ins.run(stageId, planId, i + 1);
+      });
+    });
+    run();
+    return db.prepare(`
+      SELECT tp.id, tp.title, psp.sort_order
+      FROM plan_stage_plans psp
+      JOIN training_plans tp ON tp.id = psp.plan_id
+      WHERE psp.stage_id = ?
+      ORDER BY psp.sort_order, tp.id
+    `).all(stageId);
+  };
+
+  h['planBoard:tree'] = () => {
+    const competitions = db.prepare(`
+      SELECT * FROM plan_competitions
+      ORDER BY skill_group, sort_order, id
+    `).all() as Array<{
+      id: number; skill_group: string; name: string; note: string | null;
+      sort_order: number; created_at: string;
+    }>;
+    const stages = db.prepare(`
+      SELECT * FROM plan_stages ORDER BY competition_id, sort_order, id
+    `).all() as Array<{
+      id: number; competition_id: number; name: string; note: string | null;
+      sort_order: number; created_at: string;
+    }>;
+    const links = db.prepare(`
+      SELECT psp.stage_id, tp.id, tp.title, psp.sort_order
+      FROM plan_stage_plans psp
+      JOIN training_plans tp ON tp.id = psp.plan_id
+      ORDER BY psp.stage_id, psp.sort_order, tp.id
+    `).all() as Array<{ stage_id: number; id: number; title: string; sort_order: number }>;
+
+    const plansByStage = new Map<number, Array<{ id: number; title: string; sort_order: number }>>();
+    for (const l of links) {
+      const arr = plansByStage.get(l.stage_id) ?? [];
+      arr.push({ id: l.id, title: l.title, sort_order: l.sort_order });
+      plansByStage.set(l.stage_id, arr);
+    }
+    const stagesByComp = new Map<number, Array<{
+      id: number; competition_id: number; name: string; note: string | null;
+      sort_order: number; created_at: string;
+      plans: Array<{ id: number; title: string; sort_order: number }>;
+    }>>();
+    for (const s of stages) {
+      const arr = stagesByComp.get(s.competition_id) ?? [];
+      arr.push({ ...s, plans: plansByStage.get(s.id) ?? [] });
+      stagesByComp.set(s.competition_id, arr);
+    }
+
+    return PLAN_SKILL_GROUPS.map((skill_group) => ({
+      skill_group,
+      competitions: competitions
+        .filter((c) => c.skill_group === skill_group)
+        .map((c) => ({
+          ...c,
+          stages: stagesByComp.get(c.id) ?? [],
+        })),
+    }));
+  };
+
   crud('scheduleEvents', 'schedule_events', [
     'team_id', 'event_type', 'title', 'start_datetime', 'end_datetime',
     'location', 'plan_id', 'discipline_id', 'session_id', 'color', 'note',
@@ -1127,6 +1392,140 @@ export function createHandlers(db: DbLike): HandlerMap {
       GROUP BY month ORDER BY month ASC
     `).all() as { month: string; live_ammo: number; dry_fire: number }[];
     return rows;
+  };
+
+  // Ammo plan report: per-athlete usage split training vs competition.
+  // Competition = session linked to schedule_events.event_type = 'competition'; else training.
+  // Ammo type = primary session_equipment ammo line (or gun.ammo_resource_id fallback).
+  h['ammoPlan:usage'] = (filter?: { teamId?: number | null; from?: string | null; to?: string | null }) => {
+    const teamId = filter?.teamId != null && Number(filter.teamId) > 0 ? Number(filter.teamId) : null;
+    const from = filter?.from && String(filter.from).trim() ? String(filter.from).trim() : null;
+    const to = filter?.to && String(filter.to).trim() ? String(filter.to).trim() : null;
+
+    const where: string[] = [
+      `(COALESCE(sr.live_ammo, 0) > 0 OR COALESCE(sr.dry_fire, 0) > 0)`,
+      `sr.attendance_status != 'absent'`,
+    ];
+    const params: unknown[] = [];
+    if (teamId != null) {
+      where.push(`s.team_id = ?`);
+      params.push(teamId);
+    }
+    if (from) {
+      where.push(`s.session_date >= ?`);
+      params.push(from);
+    }
+    if (to) {
+      where.push(`s.session_date <= ?`);
+      params.push(to);
+    }
+
+    const rows = db.prepare(`
+      SELECT
+        a.id AS athlete_id,
+        a.full_name AS athlete_name,
+        a.skill_group AS skill_group,
+        s.team_id AS team_id,
+        t.name AS team_name,
+        CASE
+          WHEN EXISTS (
+            SELECT 1 FROM schedule_events se
+            WHERE se.session_id = s.id AND se.event_type = 'competition'
+          ) THEN 'competition'
+          ELSE 'training'
+        END AS purpose,
+        COALESCE((
+          SELECT ar.name
+          FROM session_equipment se
+          LEFT JOIN resources ar ON ar.id = COALESCE(se.ammo_resource_id, se.resource_id)
+          WHERE se.session_id = s.id
+            AND (
+              se.line_kind = 'ammo'
+              OR (se.line_kind = 'gun' AND se.ammo_resource_id IS NOT NULL)
+            )
+          ORDER BY CASE WHEN se.line_kind = 'ammo' THEN 0 ELSE 1 END, se.id
+          LIMIT 1
+        ), 'Chưa gắn loại đạn') AS ammo_name,
+        COALESCE(SUM(sr.live_ammo), 0) AS live_ammo,
+        COALESCE(SUM(sr.dry_fire), 0) AS dry_fire,
+        COUNT(DISTINCT s.id) AS session_count
+      FROM session_records sr
+      JOIN sessions s ON s.id = sr.session_id
+      JOIN athletes a ON a.id = sr.athlete_id
+      LEFT JOIN teams t ON t.id = s.team_id
+      WHERE ${where.join(' AND ')}
+      GROUP BY a.id, a.full_name, a.skill_group, s.team_id, t.name, purpose, ammo_name
+      ORDER BY a.full_name COLLATE NOCASE ASC, purpose ASC, ammo_name ASC
+    `).all(...params) as {
+      athlete_id: number;
+      athlete_name: string;
+      skill_group: string | null;
+      team_id: number | null;
+      team_name: string | null;
+      purpose: 'training' | 'competition';
+      ammo_name: string;
+      live_ammo: number;
+      dry_fire: number;
+      session_count: number;
+    }[];
+
+    const mapBucket = (purpose: 'training' | 'competition') => {
+      const subset = rows.filter((r) => r.purpose === purpose);
+      const byAthlete = new Map<number, {
+        athlete_id: number;
+        athlete_name: string;
+        skill_group: string | null;
+        team_id: number | null;
+        team_name: string | null;
+        live_ammo: number;
+        dry_fire: number;
+        session_count: number;
+        ammo_lines: { ammo_name: string; live_ammo: number; dry_fire: number; session_count: number }[];
+      }>();
+      for (const r of subset) {
+        let a = byAthlete.get(r.athlete_id);
+        if (!a) {
+          a = {
+            athlete_id: r.athlete_id,
+            athlete_name: r.athlete_name,
+            skill_group: r.skill_group,
+            team_id: r.team_id,
+            team_name: r.team_name,
+            live_ammo: 0,
+            dry_fire: 0,
+            session_count: 0,
+            ammo_lines: [],
+          };
+          byAthlete.set(r.athlete_id, a);
+        }
+        a.live_ammo += Number(r.live_ammo) || 0;
+        a.dry_fire += Number(r.dry_fire) || 0;
+        a.session_count += Number(r.session_count) || 0;
+        a.ammo_lines.push({
+          ammo_name: r.ammo_name,
+          live_ammo: Number(r.live_ammo) || 0,
+          dry_fire: Number(r.dry_fire) || 0,
+          session_count: Number(r.session_count) || 0,
+        });
+      }
+      const athletes = [...byAthlete.values()].sort((x, y) =>
+        x.athlete_name.localeCompare(y.athlete_name, 'vi'));
+      const total_live = athletes.reduce((s, a) => s + a.live_ammo, 0);
+      const total_dry = athletes.reduce((s, a) => s + a.dry_fire, 0);
+      return {
+        purpose,
+        athlete_count: athletes.length,
+        total_live_ammo: total_live,
+        total_dry_fire: total_dry,
+        athletes,
+      };
+    };
+
+    return {
+      training: mapBucket('training'),
+      competition: mapBucket('competition'),
+      filter: { teamId, from, to },
+    };
   };
 
   // Avg score per discipline — active disciplines only

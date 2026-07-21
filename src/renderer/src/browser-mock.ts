@@ -212,6 +212,7 @@ export async function installBrowserMock(): Promise<void> {
   addMissingColumn('athletes', 'dormitory', 'TEXT');
   addMissingColumn('athletes', 'height_cm', 'REAL');
   addMissingColumn('athletes', 'weight_kg', 'REAL');
+  addMissingColumn('athletes', 'skill_group', "TEXT NOT NULL DEFAULT 'unclassified'");
   addMissingColumn('team_score_columns', 'form_id', 'INTEGER REFERENCES score_forms(id) ON DELETE CASCADE');
   addMissingColumn('sessions', 'score_columns_json', 'TEXT');
   addMissingColumn('teams', 'season_goals', 'TEXT');
@@ -463,6 +464,8 @@ export async function installBrowserMock(): Promise<void> {
     channel === 'sessions:syncAthleteShooting' ||
     channel === 'sessions:finalizeInventory' ||
     channel === 'sessions:reopenInventory' ||
+    channel === 'planFiles:add' ||
+    channel === 'planFiles:delete' ||
     TEAM_MUTATING.has(channel);
 
   window.api = {

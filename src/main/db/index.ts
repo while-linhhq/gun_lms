@@ -61,6 +61,7 @@ function runMigrations(db: Database.Database) {
   addMissingColumn(db, 'athletes', 'dormitory', 'TEXT');
   addMissingColumn(db, 'athletes', 'height_cm', 'REAL');
   addMissingColumn(db, 'athletes', 'weight_kg', 'REAL');
+  addMissingColumn(db, 'athletes', 'skill_group', "TEXT NOT NULL DEFAULT 'unclassified'");
   addMissingColumn(db, 'team_score_columns', 'form_id', 'INTEGER REFERENCES score_forms(id) ON DELETE CASCADE');
   addMissingColumn(db, 'sessions', 'score_columns_json', 'TEXT');
   addMissingColumn(db, 'teams', 'season_goals', 'TEXT');

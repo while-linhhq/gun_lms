@@ -29,6 +29,7 @@ export interface AthleteRow {
   join_date: string | null;
   status: string;
   notes: string | null;
+  skill_group: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -81,6 +82,18 @@ export interface TrainingPlanRow {
   tags: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface PlanFileRow {
+  id: number;
+  plan_id: number;
+  file_name: string;
+  ext: string;
+  mime: string | null;
+  size_bytes: number;
+  storage_key: string;
+  sort_order: number;
+  created_at?: string;
 }
 
 export interface PlanPeriodRow {
