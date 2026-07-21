@@ -243,4 +243,91 @@ CREATE TABLE IF NOT EXISTS team_activity_log (
   created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
 );
 CREATE INDEX IF NOT EXISTS idx_team_log_team ON team_activity_log(team_id);
+
+CREATE TABLE IF NOT EXISTS competition_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  discipline_id INTEGER REFERENCES disciplines(id) ON DELETE SET NULL,
+  code TEXT,
+  name TEXT NOT NULL,
+  gender TEXT NOT NULL,
+  age_category TEXT,
+  scoring_template TEXT NOT NULL,
+  config_json TEXT NOT NULL DEFAULT '{}',
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+);
+CREATE TABLE IF NOT EXISTS selection_pool (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  athlete_id INTEGER NOT NULL REFERENCES athletes(id) ON DELETE CASCADE,
+  note TEXT,
+  created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+  UNIQUE(athlete_id)
+);
+CREATE TABLE IF NOT EXISTS selection_seasons (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  gender TEXT NOT NULL,
+  year INTEGER NOT NULL,
+  note TEXT,
+  created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+  UNIQUE(gender, year)
+);
+CREATE TABLE IF NOT EXISTS selection_competitions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  season_id INTEGER NOT NULL REFERENCES selection_seasons(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+  UNIQUE(season_id, name)
+);
+CREATE TABLE IF NOT EXISTS selection_contents (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  competition_id INTEGER NOT NULL REFERENCES selection_competitions(id) ON DELETE CASCADE,
+  legacy_event_id INTEGER REFERENCES competition_events(id) ON DELETE SET NULL,
+  code TEXT,
+  name TEXT NOT NULL,
+  scoring_template TEXT NOT NULL,
+  config_json TEXT NOT NULL DEFAULT '{}',
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+);
+CREATE TABLE IF NOT EXISTS selection_exams (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  competition_event_id INTEGER REFERENCES competition_events(id),
+  content_id INTEGER REFERENCES selection_contents(id),
+  exam_date TEXT NOT NULL,
+  team_id INTEGER REFERENCES teams(id) ON DELETE SET NULL,
+  location TEXT,
+  coach_name TEXT,
+  note TEXT,
+  exam_type TEXT NOT NULL DEFAULT 'selection',
+  created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+  updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+);
+CREATE TABLE IF NOT EXISTS selection_exam_participants (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  exam_id INTEGER NOT NULL REFERENCES selection_exams(id) ON DELETE CASCADE,
+  athlete_id INTEGER NOT NULL REFERENCES athletes(id) ON DELETE CASCADE,
+  attendance_status TEXT NOT NULL DEFAULT 'pending',
+  rank INTEGER,
+  pass_override INTEGER,
+  pass_override_reason TEXT,
+  score_payload_json TEXT NOT NULL DEFAULT '{}',
+  score_computed_json TEXT,
+  note TEXT,
+  created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+  updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+  UNIQUE(exam_id, athlete_id)
+);
+CREATE INDEX IF NOT EXISTS idx_comp_events_active ON competition_events(is_active);
+CREATE INDEX IF NOT EXISTS idx_sel_pool_athlete ON selection_pool(athlete_id);
+CREATE INDEX IF NOT EXISTS idx_sel_seasons_gender_year ON selection_seasons(gender, year);
+CREATE INDEX IF NOT EXISTS idx_sel_comp_season ON selection_competitions(season_id);
+CREATE INDEX IF NOT EXISTS idx_sel_content_comp ON selection_contents(competition_id);
+CREATE INDEX IF NOT EXISTS idx_sel_exams_team ON selection_exams(team_id);
+CREATE INDEX IF NOT EXISTS idx_sel_exams_content ON selection_exams(content_id);
+CREATE INDEX IF NOT EXISTS idx_sel_exams_date ON selection_exams(exam_date);
+CREATE INDEX IF NOT EXISTS idx_sel_part_exam ON selection_exam_participants(exam_id);
+CREATE INDEX IF NOT EXISTS idx_sel_part_athlete ON selection_exam_participants(athlete_id);
 `;

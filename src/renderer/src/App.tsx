@@ -1,9 +1,8 @@
 // App shell: Olympic-themed dark sidebar + routed content.
-import { NavLink, Route, Routes, Navigate } from 'react-router-dom';
+import { NavLink, Route, Routes, Navigate, useLocation, useParams } from 'react-router-dom';
 import {
   LayoutDashboard,
   Users,
-  Target,
   CalendarDays,
   BookOpen,
   Boxes,
@@ -12,6 +11,7 @@ import {
   Crosshair,
   UsersRound,
   ClipboardList,
+  Trophy,
   type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/components/ui';
@@ -32,6 +32,10 @@ import { TeamsPage } from '@/pages/TeamsPage';
 import { TeamDetailPage } from '@/pages/TeamDetailPage';
 import { ScoresPage } from '@/pages/ScoresPage';
 import { ScoreColumnDetailPage } from '@/pages/ScoreColumnDetailPage';
+import { SelectionModulePage } from '@/pages/selection/SelectionModulePage';
+import { SelectionAthletesTab } from '@/pages/selection/SelectionAthletesTab';
+import { SelectionExplorerPage } from '@/pages/selection/SelectionExplorerPage';
+import { SelectionExamDetailPage } from '@/pages/selection/SelectionExamDetailPage';
 
 interface NavItem {
   to: string;
@@ -43,12 +47,13 @@ const NAV: NavItem[] = [
   { to: '/dashboard', label: 'Tổng quan', icon: LayoutDashboard },
   { to: '/athletes', label: 'Vận động viên', icon: Users },
   { to: '/teams', label: 'Quản lý đội', icon: UsersRound },
-  { to: '/sessions', label: 'Buổi tập', icon: Target },
+  // Buổi tập — tạm ẩn Phase 1 (route vẫn hoạt động qua Quản lý đội)
   { to: '/disciplines', label: 'Nội dung bắn', icon: Crosshair },
   { to: '/calendar', label: 'Lịch trình', icon: CalendarDays },
   { to: '/plans', label: 'Giáo án & Kế hoạch', icon: BookOpen },
   { to: '/resources', label: 'Trang thiết bị', icon: Boxes },
-  { to: '/scores', label: 'Cột điểm', icon: ClipboardList },
+  { to: '/selection', label: 'Thi tuyển', icon: Trophy },
+  { to: '/scores', label: 'Điểm', icon: ClipboardList },
   { to: '/analytics', label: 'Phân tích', icon: LineChart },
   { to: '/journal', label: 'Nhật ký HLV', icon: NotebookPen },
 ];
@@ -139,6 +144,21 @@ function Sidebar() {
   );
 }
 
+function RedirectToSetup() {
+  const location = useLocation();
+  return <Navigate to={{ pathname: '/selection/setup', search: location.search }} replace />;
+}
+
+function RedirectScoringDetail() {
+  const { id } = useParams();
+  const location = useLocation();
+  const sp = new URLSearchParams(location.search);
+  sp.set('view', 'scoring');
+  if (id) sp.set('examId', id);
+  const qs = sp.toString();
+  return <Navigate to={{ pathname: '/selection/setup', search: qs ? `?${qs}` : '' }} replace />;
+}
+
 export function App() {
   return (
     <div className="flex h-full">
@@ -164,7 +184,20 @@ export function App() {
             <Route path="/resources" element={<ResourcesPage />} />
             <Route path="/analytics" element={<AnalyticsPage />} />
             <Route path="/journal" element={<JournalPage />} />
+            <Route path="/selection" element={<SelectionModulePage />}>
+              <Route path="athletes" element={<SelectionAthletesTab />} />
+              <Route path="setup/scoring/:id" element={<RedirectScoringDetail />} />
+              <Route path="setup" element={<SelectionExplorerPage />} />
+              <Route path="specialty" element={<RedirectToSetup />} />
+              <Route path="competitions" element={<RedirectToSetup />} />
+              <Route path="contents" element={<RedirectToSetup />} />
+              <Route path="forms" element={<RedirectToSetup />} />
+              <Route path="scoring" element={<RedirectToSetup />} />
+              <Route path="scoring/:id" element={<RedirectScoringDetail />} />
+            </Route>
             <Route path="/scores" element={<ScoresPage />} />
+            <Route path="/scores/selection/:id" element={<SelectionExamDetailPage />} />
+            <Route path="/scores/legacy/:id" element={<ScoreColumnDetailPage />} />
             <Route path="/scores/:id" element={<ScoreColumnDetailPage />} />
           </Routes>
         </div>

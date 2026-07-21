@@ -43,8 +43,8 @@ export function Avatar({
   src?: string | null;
   size?: number;
 }) {
-  const width = size;
-  const height = Math.round((size * 4) / 3);
+  const width = typeof size === 'number' && Number.isFinite(size) ? size : 40;
+  const height = Math.round((width * 4) / 3);
   const bg = AVATAR_COLORS[hashIndex(name, AVATAR_COLORS.length)];
   if (src) {
     return (
@@ -54,7 +54,7 @@ export function Avatar({
         width={width}
         height={height}
         className="shrink-0 rounded-lg object-cover ring-2 ring-white shadow-[var(--shadow-sm)]"
-        style={{ width, height }}
+        style={{ width, height, maxWidth: width, maxHeight: height }}
       />
     );
   }

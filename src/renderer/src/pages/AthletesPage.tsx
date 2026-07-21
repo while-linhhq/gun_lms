@@ -11,6 +11,7 @@ import {
 } from '@/components/ui';
 import { fileToAvatarDataUrl } from '@/lib/image';
 import { useAppDialog } from '@/lib/app-dialog';
+import { genderDisplay, genderFilterLabel, matchesGenderFilter, type GenderFilter } from '@/lib/gender';
 
 function ageFrom(dob: string | null): number | null {
   if (!dob) return null;
@@ -34,6 +35,7 @@ export function AthletesPage() {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
+  const [genderFilter, setGenderFilter] = useState<GenderFilter>('all');
   const emptyForm = {
     full_name: '', gender: 'male', dob: '', join_date: '', phone: '', status: 'active', notes: '',
     avatar_path: '' as string,
@@ -56,6 +58,7 @@ export function AthletesPage() {
 
   const submit = async () => {
     if (!form.full_name.trim()) return;
+    if (form.gender !== 'male' && form.gender !== 'female') return;
     const payload: Record<string, any> = {
       full_name: form.full_name.trim(),
       gender: form.gender,
@@ -94,10 +97,11 @@ export function AthletesPage() {
     if (!athletes) return [];
     return athletes.filter((a) => {
       if (statusFilter !== 'all' && (a.status ?? 'active') !== statusFilter) return false;
+      if (!matchesGenderFilter(a.gender, genderFilter)) return false;
       if (q && !a.full_name.toLowerCase().includes(q.toLowerCase())) return false;
       return true;
     });
-  }, [athletes, q, statusFilter]);
+  }, [athletes, q, statusFilter, genderFilter]);
 
   const summary = useMemo(() => {
     const list = athletes ?? [];
@@ -147,6 +151,14 @@ export function AthletesPage() {
           />
         </div>
         <div className="w-40">
+          <Select value={genderFilter} onChange={(e) => setGenderFilter(e.target.value as GenderFilter)}>
+            <option value="all">{genderFilterLabel('all')}</option>
+            <option value="male">{genderFilterLabel('male')}</option>
+            <option value="female">{genderFilterLabel('female')}</option>
+            <option value="unclassified">{genderFilterLabel('unclassified')}</option>
+          </Select>
+        </div>
+        <div className="w-40">
           <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}>
             <option value="all">Tất cả trạng thái</option>
             <option value="active">Đang tập</option>
@@ -157,8 +169,8 @@ export function AthletesPage() {
 
       {filtered.length === 0 ? (
         <EmptyState
-          title={q || statusFilter !== 'all' ? 'Không có VĐV khớp bộ lọc' : 'Chưa có vận động viên'}
-          hint={q || statusFilter !== 'all' ? 'Thử đổi từ khóa hoặc bộ lọc.' : 'Thêm VĐV đầu tiên để bắt đầu.'}
+          title={q || statusFilter !== 'all' || genderFilter !== 'all' ? 'Không có VĐV khớp bộ lọc' : 'Chưa có vận động viên'}
+          hint={q || statusFilter !== 'all' || genderFilter !== 'all' ? 'Thử đổi từ khóa hoặc bộ lọc.' : 'Thêm VĐV đầu tiên để bắt đầu.'}
         />
       ) : (
         <Card className="overflow-x-auto">
@@ -197,7 +209,7 @@ export function AthletesPage() {
                             )}
                           </div>
                           <div className="text-xs text-[var(--text-muted)]">
-                            {a.gender === 'female' ? 'Nữ' : 'Nam'}
+                            {genderDisplay(a.gender)}
                             {age != null && ` • ${age} tuổi`}
                             {a.phone && ` • ${a.phone}`}
                           </div>
@@ -266,7 +278,7 @@ export function AthletesPage() {
             />
             <span className="text-xs text-[var(--text-muted)]">Ảnh đại diện</span>
             <div className="mt-auto flex w-full flex-col gap-2 pt-4">
-              <Button variant="primary" className="w-full" onClick={submit} disabled={create.isPending}>
+              <Button variant="primary" className="w-full" onClick={submit} disabled={create.isPending || (form.gender !== 'male' && form.gender !== 'female')}>
                 Lưu VĐV
               </Button>
               <Button className="w-full" onClick={() => setOpen(false)}>Hủy</Button>
@@ -293,8 +305,8 @@ export function AthletesPage() {
                 />
               </div>
               <div>
-                <Label>Giới tính</Label>
-                <Select value={form.gender} onChange={(e) => setForm({ ...form, gender: e.target.value })}>
+                <Label>Giới tính <span className="text-[var(--ring-red)]">*</span></Label>
+                <Select value={form.gender} onChange={(e) => setForm({ ...form, gender: e.target.value })} required>
                   <option value="male">Nam</option>
                   <option value="female">Nữ</option>
                 </Select>

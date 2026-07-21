@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Boxes, Lock, Plus, Trash2, Unlock } from 'lucide-react';
+import { Boxes, CheckCircle2, Lock, Plus, Target, Trash2, Unlock, Users } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
 import { useList } from '@/lib/hooks';
 import type { ResourceRow, SessionEquipmentLine } from '@/lib/types';
-import { parseCompatibleAmmoIds } from '@shared/equipment-inventory';
+import { parseCompatibleAmmoIds, getAmmoStockStatus } from '@shared/equipment-inventory';
 import {
   Badge, Button, Card, Input, Label, Modal, Select, cn,
 } from '@/components/ui';
@@ -32,6 +32,7 @@ export function SessionEquipmentPanel({
   defaultDryFirePerAthlete = 0,
   inModal = false,
   onFinalizedChange,
+  onSaved,
 }: {
   sessionId: number;
   teamName?: string;
@@ -40,6 +41,7 @@ export function SessionEquipmentPanel({
   defaultDryFirePerAthlete?: number;
   inModal?: boolean;
   onFinalizedChange?: () => void;
+  onSaved?: () => void;
 }) {
   const qc = useQueryClient();
   const { data: resources = [] } = useList<ResourceRow>('resources');
@@ -66,6 +68,8 @@ export function SessionEquipmentPanel({
   const [confirmRows, setConfirmRows] = useState<ConfirmRow[]>([]);
   const [warnings, setWarnings] = useState<{ name: string; need: number; have: number; unit: string | null }[]>([]);
   const [busy, setBusy] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const [saveOk, setSaveOk] = useState(false);
   const [shooting, setShooting] = useState({
     livePerAthlete: defaultLiveAmmoPerAthlete,
     dryPerAthlete: defaultDryFirePerAthlete,
@@ -109,8 +113,209 @@ export function SessionEquipmentPanel({
     return ammoItems.filter((a) => ids.includes(a.id));
   };
 
+  const hasSavedConfig = useMemo(
+    () => lines.some((l) => l.line_kind === 'gun')
+      && (defaultLiveAmmoPerAthlete > 0 || shooting.livePerAthlete > 0),
+    [lines, defaultLiveAmmoPerAthlete, shooting.livePerAthlete],
+  );
+
+  const statusBadge = locked ? (
+    <Badge color="green"><Lock size={12} /> Hoàn thành</Badge>
+  ) : hasSavedConfig ? (
+    <Badge color="blue"><Unlock size={12} /> Đã cấu hình</Badge>
+  ) : (
+    <Badge color="amber"><Unlock size={12} /> Đang cấu hình</Badge>
+  );
+
+  const primaryAmmoId = drafts[0]?.ammo_resource_id
+    ?? lines.find((l) => l.line_kind === 'gun')?.ammo_resource_id;
+
   const hasGunsConfigured = drafts.length > 0
     && drafts.every((d) => d.resource_id > 0 && d.ammo_resource_id > 0);
+
+  const plannedAmmoQty = useMemo(() => {
+    if (!locked && drafts.length > 0) {
+      return drafts.reduce((s, d) => s + (d.ammo_qty_planned ?? 0), 0);
+    }
+    return lines.filter((l) => l.line_kind === 'ammo').reduce((s, l) => s + (l.qty_planned ?? 0), 0);
+  }, [lines, drafts, locked]);
+  const actualAmmoQty = liveAmmo?.total ?? 0;
+  const presentCount = shootingSummary?.present_count ?? 0;
+  const projectedAmmo = shooting.livePerAthlete * presentCount;
+  const projectedDry = shooting.dryPerAthlete * presentCount;
+  const displayActualAmmo = locked
+    ? (shootingSummary?.total_live_ammo ?? actualAmmoQty)
+    : projectedAmmo;
+
+  const primaryAmmo = useMemo(
+    () => ammoItems.find((a) => a.id === primaryAmmoId),
+    [ammoItems, primaryAmmoId],
+  );
+
+  const plannedByAmmo = useMemo(() => {
+    const m = new Map<number, number>();
+    for (const d of drafts) {
+      if (d.ammo_resource_id > 0) {
+        m.set(d.ammo_resource_id, (m.get(d.ammo_resource_id) ?? 0) + (d.ammo_qty_planned ?? 0));
+      }
+    }
+    return m;
+  }, [drafts]);
+
+  const plannedStockChecks = useMemo(() => {
+    const rows: ReturnType<typeof getAmmoStockStatus>[] = [];
+    for (const [ammoId, qty] of plannedByAmmo) {
+      if (qty <= 0) continue;
+      const ammo = ammoItems.find((a) => a.id === ammoId);
+      const status = getAmmoStockStatus(ammoId, qty, ammo);
+      if (status) rows.push(status);
+    }
+    return rows;
+  }, [plannedByAmmo, ammoItems]);
+
+  const finalizeStockStatus = useMemo(
+    () => getAmmoStockStatus(primaryAmmoId, displayActualAmmo, primaryAmmo),
+    [primaryAmmoId, displayActualAmmo, primaryAmmo],
+  );
+
+  const finalizeBlocked = !!finalizeStockStatus && !finalizeStockStatus.sufficient && displayActualAmmo > 0;
+  const plannedHasShortfall = plannedStockChecks.some((s) => s != null && !s.sufficient);
+
+  const completedGunLines = useMemo(
+    () => lines.filter((l) => l.line_kind === 'gun'),
+    [lines],
+  );
+
+  const formatFinalizedAt = (iso?: string | null) => {
+    if (!iso) return '—';
+    return iso.replace('T', ' ').slice(0, 16);
+  };
+
+  const completedView = (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200/90 bg-gradient-to-r from-emerald-50/90 to-[var(--surface)] px-4 py-3">
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+            <CheckCircle2 size={18} />
+          </span>
+          <div>
+            <div className="text-sm font-bold text-emerald-900">Đã chốt kho</div>
+            <div className="text-[11px] text-emerald-800/70">{formatFinalizedAt(finalizedAt)}</div>
+          </div>
+        </div>
+        {teamName && (
+          <span className="rounded-full bg-white/80 px-2.5 py-1 text-xs font-medium text-[var(--text-muted)]">
+            {teamName}
+          </span>
+        )}
+      </div>
+
+      {shootingSummary && (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {[
+            { label: 'Đạn / VĐV', value: shootingSummary.live_per_athlete, unit: 'viên' },
+            { label: 'Khô / VĐV', value: shootingSummary.dry_per_athlete, unit: 'phát' },
+            { label: 'Tổng đạn chốt', value: shootingSummary.total_live_ammo, unit: 'viên', accent: true },
+            { label: 'VĐV có mặt', value: shootingSummary.present_count, unit: 'người', showUsers: true },
+          ].map((chip) => (
+            <div
+              key={chip.label}
+              className={cn(
+                'rounded-xl border px-3 py-2.5',
+                chip.accent
+                  ? 'border-violet-200 bg-violet-50/80'
+                  : 'border-[var(--border)] bg-[var(--bg-subtle)]/50',
+              )}
+            >
+              <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                {chip.showUsers && <Users size={11} />}
+                {chip.label}
+              </div>
+              <div className={cn(
+                'mt-1 text-xl font-bold tabular-nums',
+                chip.accent ? 'text-violet-900' : 'text-[var(--text)]',
+              )}>
+                {chip.value}
+                <span className="ml-1 text-xs font-normal text-[var(--text-muted)]">{chip.unit}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {completedGunLines.length > 0 && (
+        <div className="space-y-2">
+          <div className="text-[10px] font-bold uppercase tracking-wide text-[var(--text-muted)]">
+            Thiết bị đã dùng
+          </div>
+          {completedGunLines.map((gun) => {
+            const ammoPlan = lines.find(
+              (a) => a.line_kind === 'ammo'
+                && (a.resource_id === gun.ammo_resource_id
+                  || a.note === `gun:${gun.resource_id}`
+                  || a.note?.includes(String(gun.resource_id))),
+            );
+            const planned = ammoPlan?.qty_planned ?? plannedAmmoQty;
+            const actual = ammoPlan?.qty_actual || displayActualAmmo;
+            const variance = planned > 0 && actual > 0 ? actual - planned : 0;
+
+            return (
+              <div
+                key={gun.id}
+                className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]"
+              >
+                <div className="flex items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--bg-subtle)]/40 px-4 py-3">
+                  <div>
+                    <div className="font-semibold text-[var(--text)]">{gun.resource_name}</div>
+                    {gun.ammo_resource_name && (
+                      <div className="mt-0.5 text-xs text-[var(--text-muted)]">{gun.ammo_resource_name}</div>
+                    )}
+                  </div>
+                  <div className="text-right">
+                    <div className="text-2xl font-bold tabular-nums text-[var(--text)]">{gun.qty_actual}</div>
+                    <div className="text-[10px] font-medium uppercase text-[var(--text-muted)]">khẩu</div>
+                  </div>
+                </div>
+                {(planned > 0 || actual > 0) && (
+                  <div className="grid grid-cols-2 divide-x divide-[var(--border)]">
+                    <div className="px-4 py-3 text-center">
+                      <div className="text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">Kế hoạch</div>
+                      <div className="mt-1 text-lg font-bold tabular-nums text-[var(--text)]">{planned}</div>
+                      <div className="text-[10px] text-[var(--text-faint)]">viên</div>
+                    </div>
+                    <div className="px-4 py-3 text-center">
+                      <div className="text-[10px] font-semibold uppercase tracking-wide text-violet-700">Đã chốt</div>
+                      <div className="mt-1 text-lg font-bold tabular-nums text-violet-900">{actual}</div>
+                      <div className="text-[10px] text-violet-700/70">viên</div>
+                    </div>
+                  </div>
+                )}
+                {variance !== 0 && (
+                  <div className={cn(
+                    'border-t px-4 py-2 text-center text-xs font-medium',
+                    variance < 0 ? 'border-amber-100 bg-amber-50/80 text-amber-800' : 'border-emerald-100 bg-emerald-50/80 text-emerald-800',
+                  )}>
+                    Lệch kế hoạch: {variance > 0 ? '+' : ''}{variance} viên
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {shootingSummary && shootingSummary.dry_per_athlete > 0 && (
+        <div className="flex items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)]/40 px-4 py-3">
+          <Target size={18} className="shrink-0 text-[var(--text-muted)]" />
+          <div className="text-sm">
+            <span className="font-semibold">{shootingSummary.dry_per_athlete * shootingSummary.present_count}</span>
+            <span className="text-[var(--text-muted)]"> phát bắn khô</span>
+            <span className="text-[var(--text-faint)]"> ({shootingSummary.dry_per_athlete}/VĐV)</span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 
   const addGunLine = () => {
     const first = guns[0];
@@ -124,20 +329,30 @@ export function SessionEquipmentPanel({
     }]);
   };
 
-  const savePlan = async () => {
+  const savePlan = async (): Promise<boolean> => {
     if (!drafts.length) {
       window.alert('Thêm ít nhất một súng cho buổi tập.');
-      return;
+      return false;
     }
     if (drafts.some((d) => !d.ammo_resource_id)) {
       window.alert('Mỗi dòng súng phải chọn loại đạn.');
-      return;
+      return false;
+    }
+    if (!hasGunsConfigured) {
+      window.alert('Hoàn tất cấu hình súng (chọn loại đạn) trước khi lưu.');
+      return false;
+    }
+    if (shooting.livePerAthlete <= 0) {
+      window.alert('Nhập「Đạn thật / VĐV」lớn hơn 0 trước khi lưu.');
+      return false;
     }
     if (shooting.livePerAthlete < 0 || shooting.dryPerAthlete < 0) {
       window.alert('Số đạn / bắn khô không được âm.');
-      return;
+      return false;
     }
     setSaving(true);
+    setSaveError('');
+    setSaveOk(false);
     try {
       const payload: {
         session_id: number;
@@ -177,21 +392,42 @@ export function SessionEquipmentPanel({
         });
       }
       await ipc('sessions:equipmentSave', sessionId, payload);
-      await ipc('sessions:saveShootingConfig', sessionId, {
+      const sync = await ipc<{
+        present_count: number;
+        total_live_ammo: number;
+        live_per_athlete: number;
+        dry_per_athlete: number;
+      }>('sessions:saveShootingConfig', sessionId, {
         default_live_ammo_per_athlete: shooting.livePerAthlete,
         default_dry_fire_per_athlete: shooting.dryPerAthlete,
       });
+      qc.setQueryData(['sessions', 'liveAmmo', sessionId], { total: sync.total_live_ammo });
+      qc.setQueryData(['sessions', 'shootingSummary', sessionId], {
+        present_count: sync.present_count,
+        total_live_ammo: sync.total_live_ammo,
+        live_per_athlete: sync.live_per_athlete,
+        dry_per_athlete: sync.dry_per_athlete,
+        projected_total: sync.total_live_ammo,
+      });
       await refetch();
       await refetchShooting();
-      await qc.invalidateQueries({ queryKey: ['sessions', 'liveAmmo', sessionId] });
       await qc.invalidateQueries({ queryKey: ['sessionRecords', sessionId] });
       await qc.invalidateQueries({ queryKey: ['sessions', 'get', sessionId] });
+      setSaveOk(true);
+      onSaved?.();
+      window.setTimeout(() => setSaveOk(false), 3000);
+      return true;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Lưu cấu hình thất bại.';
+      setSaveError(msg);
+      window.alert(msg);
+      return false;
     } finally {
       setSaving(false);
     }
   };
 
-  const buildConfirmRows = (): ConfirmRow[] => {
+  const buildConfirmRows = (ammoTotalOverride?: number): ConfirmRow[] => {
     const rows: ConfirmRow[] = [];
     for (const l of lines.filter((x) => x.line_kind === 'gun')) {
       rows.push({
@@ -202,7 +438,7 @@ export function SessionEquipmentPanel({
         checked: true,
       });
     }
-    const ammoTotal = liveAmmo?.total ?? 0;
+    const ammoTotal = ammoTotalOverride ?? liveAmmo?.total ?? 0;
     const gunLine = lines.find((l) => l.line_kind === 'gun');
     const ammoResId = gunLine?.ammo_resource_id;
     const ammoName = gunLine?.ammo_resource_name ?? ammoItems.find((a) => a.id === ammoResId)?.name ?? 'Đạn';
@@ -228,24 +464,44 @@ export function SessionEquipmentPanel({
       return;
     }
     if (shooting.livePerAthlete <= 0) {
-      window.alert('Hãy cấu hình「Đạn thật / VĐV」và lưu cấu hình trước khi chốt kho.');
+      window.alert('Hãy cấu hình「Đạn thật / VĐV」lớn hơn 0.');
       return;
     }
-    const actual = liveAmmo?.total ?? 0;
-    if (actual <= 0) {
-      window.alert('Chưa có đạn trên VĐV — bấm「Lưu cấu hình」để đồng bộ đạn cho đội.');
+    if (finalizeBlocked) {
+      window.alert(
+        `${primaryAmmo?.name ?? 'Đạn'}: kho còn ${primaryAmmo?.current_qty ?? 0} ${primaryAmmo?.unit ?? 'viên'}, `
+        + `cần ${displayActualAmmo} khi chốt.\n\nNhập thêm đạn tại Trang thiết bị trước khi chốt kho.`,
+      );
       return;
     }
-    if (!locked) await savePlan();
+    if (!locked) {
+      const saved = await savePlan();
+      if (!saved) return;
+    }
+    const fresh = await ipc<{ total: number }>('sessions:liveAmmoTotal', sessionId);
+    if ((fresh?.total ?? 0) <= 0) {
+      const summary = await ipc<{
+        present_count: number;
+        total_live_ammo: number;
+      }>('sessions:shootingSummary', sessionId);
+      if (summary.present_count <= 0) {
+        window.alert(
+          'Không có VĐV có mặt để tính đạn.\n\nKiểm tra: đội đã có thành viên chưa? VĐV có đang「Vắng」toàn bộ không?',
+        );
+      } else {
+        window.alert('Chưa đồng bộ được đạn — thử「Lưu cấu hình」lại.');
+      }
+      return;
+    }
+    qc.setQueryData(['sessions', 'liveAmmo', sessionId], fresh);
     await refetch();
     await refetchShooting();
-    await qc.invalidateQueries({ queryKey: ['sessions', 'liveAmmo', sessionId] });
-    setConfirmRows(buildConfirmRows());
+    setConfirmRows(buildConfirmRows(fresh.total));
     setWarnings([]);
     setFinalizeOpen(true);
   };
 
-  const doFinalize = async (force = false) => {
+  const doFinalize = async () => {
     setBusy(true);
     try {
       const confirmLines = confirmRows.filter((r) => r.checked).map((r) => ({
@@ -253,20 +509,20 @@ export function SessionEquipmentPanel({
         line_kind: r.line_kind,
         qty: r.qty,
       }));
-      const result = await ipc<{
+      await ipc<{
         ok: boolean;
         warnings: { name: string; need: number; have: number; unit: string | null }[];
         finalized_at?: string;
       }>('sessions:finalizeInventory', sessionId, confirmLines);
-
-      if (result.warnings?.length && !force) {
-        setWarnings(result.warnings);
-        return;
-      }
       setFinalizeOpen(false);
+      setWarnings([]);
       await qc.invalidateQueries({ queryKey: ['sessions', 'get', sessionId] });
       await qc.invalidateQueries({ queryKey: ['resources'] });
       onFinalizedChange?.();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Chốt kho thất bại.';
+      setWarnings([{ name: primaryAmmo?.name ?? 'Đạn', need: displayActualAmmo, have: primaryAmmo?.current_qty ?? 0, unit: primaryAmmo?.unit ?? 'viên' }]);
+      window.alert(msg);
     } finally {
       setBusy(false);
     }
@@ -286,14 +542,6 @@ export function SessionEquipmentPanel({
     }
   };
 
-  const plannedAmmoQty = useMemo(
-    () => lines.filter((l) => l.line_kind === 'ammo').reduce((s, l) => s + (l.qty_planned ?? 0), 0),
-    [lines],
-  );
-  const actualAmmoQty = liveAmmo?.total ?? 0;
-  const presentCount = shootingSummary?.present_count ?? 0;
-  const projectedAmmo = shooting.livePerAthlete * presentCount;
-
   const actionBar = (
     <div className={cn(
       'flex flex-wrap items-center justify-end gap-2',
@@ -306,8 +554,14 @@ export function SessionEquipmentPanel({
           <Button variant="ghost" className="h-9" disabled={saving} onClick={() => void savePlan()}>
             {saving ? 'Đang lưu...' : 'Lưu cấu hình'}
           </Button>
-          <Button variant="primary" className="h-9" onClick={() => void openFinalize()}>
-            Kết thúc &amp; chốt kho
+          <Button
+            variant="primary"
+            className="h-9"
+            disabled={saving || busy || finalizeBlocked}
+            title={finalizeBlocked ? 'Kho đạn không đủ — nhập thêm trước khi chốt' : undefined}
+            onClick={() => void openFinalize()}
+          >
+            {busy ? 'Đang chốt...' : 'Kết thúc ; chốt kho'}
           </Button>
         </>
       )}
@@ -341,27 +595,26 @@ export function SessionEquipmentPanel({
           <div className="flex items-center gap-2">
             <Boxes size={16} className="text-[var(--accent)]" />
             <span className="text-sm font-bold text-[var(--text)]">Trang thiết bị buổi tập</span>
-            {locked ? (
-              <Badge color="green"><Lock size={12} /> Đã chốt kho</Badge>
-            ) : (
-              <Badge color="amber"><Unlock size={12} /> Chưa chốt kho</Badge>
-            )}
+            {statusBadge}
           </div>
         </div>
       )}
 
-      {inModal && (
+      {inModal && !locked && (
         <div className="flex flex-wrap items-center justify-between gap-2">
-          {locked ? (
-            <Badge color="green"><Lock size={12} /> Đã chốt kho</Badge>
-          ) : (
-            <Badge color="amber"><Unlock size={12} /> Chưa chốt kho</Badge>
-          )}
+          {statusBadge}
           {stepBar}
         </div>
       )}
 
-      {!inModal && stepBar}
+      {!inModal && !locked && (
+        <div className="flex flex-wrap items-center gap-2">
+          {statusBadge}
+          {stepBar}
+        </div>
+      )}
+
+      {locked ? completedView : null}
 
       {!locked && (
         <div className="space-y-3">
@@ -461,6 +714,15 @@ export function SessionEquipmentPanel({
                       value={d.ammo_qty_planned}
                       onChange={(e) => setDrafts((prev) => prev.map((x, i) => i === idx ? { ...x, ammo_qty_planned: Number(e.target.value) } : x))}
                     />
+                    {d.ammo_resource_id > 0 && (() => {
+                      const ammo = ammoItems.find((a) => a.id === d.ammo_resource_id);
+                      if (!ammo) return null;
+                      return (
+                        <p className="mt-0.5 text-[10px] text-[var(--text-muted)]">
+                          Kho: <strong>{ammo.current_qty}</strong> {ammo.unit ?? 'viên'}
+                        </p>
+                      );
+                    })()}
                   </div>
                 </div>
               </div>
@@ -501,22 +763,47 @@ export function SessionEquipmentPanel({
           </div>
           {presentCount > 0 && shooting.livePerAthlete > 0 && (
             <p className="text-xs text-violet-900">
-              Dự kiến: <strong>{shooting.livePerAthlete}</strong> × <strong>{presentCount}</strong> VĐV
-              = <strong>{projectedAmmo}</strong> viên
+              <strong>{shooting.livePerAthlete}</strong> × <strong>{presentCount}</strong> VĐV = <strong>{projectedAmmo}</strong> viên
               {shooting.dryPerAthlete > 0 && (
-                <span> · <strong>{shooting.dryPerAthlete * presentCount}</strong> phát khô</span>
+                <span> · <strong>{projectedDry}</strong> phát khô</span>
               )}
             </p>
           )}
-          <div className="rounded-lg border border-violet-200/60 bg-white/60 px-3 py-2 text-xs text-violet-900">
+          {presentCount === 0 && hasGunsConfigured && (
+            <p className="text-xs font-medium text-amber-800">
+              Đội chưa có VĐV hoặc tất cả đang vắng — không thể phân bổ đạn.
+            </p>
+          )}
+          <div className={cn(
+            'rounded-lg border px-3 py-2 text-xs',
+            finalizeBlocked
+              ? 'border-red-200 bg-red-50 text-red-900'
+              : 'border-violet-200/60 bg-white/60 text-violet-900',
+          )}>
             <span className="font-semibold">Đạn kế hoạch:</span> {plannedAmmoQty} viên
             <span className="mx-2 opacity-40">·</span>
-            <span className="font-semibold">Đạn thực tế:</span> {actualAmmoQty} viên
+            <span className="font-semibold">Đạn thực tế:</span> {displayActualAmmo} viên
             {presentCount > 0 && <span className="opacity-70"> ({presentCount} VĐV)</span>}
-            {plannedAmmoQty > 0 && actualAmmoQty > 0 && plannedAmmoQty !== actualAmmoQty && (
+            {primaryAmmo && (
+              <>
+                <span className="mx-2 opacity-40">·</span>
+                <span className="font-semibold">Kho:</span> {primaryAmmo.current_qty} {primaryAmmo.unit ?? 'viên'}
+              </>
+            )}
+            {plannedAmmoQty > 0 && displayActualAmmo > 0 && plannedAmmoQty !== displayActualAmmo && (
               <span className="ml-1 font-medium text-amber-700">
-                (lệch {actualAmmoQty - plannedAmmoQty > 0 ? '+' : ''}{actualAmmoQty - plannedAmmoQty})
+                (lệch {displayActualAmmo - plannedAmmoQty > 0 ? '+' : ''}{displayActualAmmo - plannedAmmoQty})
               </span>
+            )}
+            {finalizeBlocked && finalizeStockStatus && (
+              <p className="mt-1 font-medium">
+                Thiếu {finalizeStockStatus.shortfall} {primaryAmmo?.unit ?? 'viên'} — không chốt được.
+              </p>
+            )}
+            {plannedHasShortfall && !finalizeBlocked && (
+              <p className="mt-1 font-medium text-amber-800">
+                Kế hoạch vượt kho — nhập thêm đạn trước khi chốt.
+              </p>
             )}
           </div>
         </div>
@@ -528,31 +815,13 @@ export function SessionEquipmentPanel({
         </p>
       )}
 
-      {locked && shootingSummary && (
-        <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)]/60 px-3 py-2 text-xs">
-          Đã cấu hình: <strong>{shootingSummary.live_per_athlete}</strong> đạn/VĐV
-          · <strong>{shootingSummary.dry_per_athlete}</strong> khô/VĐV
-          · tổng chốt <strong>{shootingSummary.total_live_ammo}</strong> viên
-        </div>
+      {saveError && (
+        <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">{saveError}</p>
       )}
-
-      {locked && lines.length > 0 && (
-        <div className="rounded-lg bg-[var(--bg-subtle)] p-3 text-sm">
-          <div className="text-xs font-bold uppercase text-[var(--text-muted)]">Đã sử dụng khi chốt</div>
-          <ul className="mt-2 space-y-1">
-            {lines.filter((l) => l.line_kind === 'gun').map((l) => {
-              const ammoPlan = lines.find((a) => a.line_kind === 'ammo' && a.resource_id === l.ammo_resource_id);
-              return (
-                <li key={l.id}>
-                  • {l.resource_name}: {l.qty_actual} khẩu
-                  {l.ammo_resource_name ? ` · đạn ${l.ammo_resource_name}` : ''}
-                  {ammoPlan ? ` (KH ${ammoPlan.qty_planned} → TT ${ammoPlan.qty_actual || actualAmmoQty} viên)` : ''}
-                </li>
-              );
-            })}
-          </ul>
-          <p className="mt-2 text-xs text-[var(--text-faint)]">Chốt lúc: {finalizedAt?.replace('T', ' ').slice(0, 19)}</p>
-        </div>
+      {saveOk && (
+        <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+          Đã lưu cấu hình.
+        </p>
       )}
 
       {actionBar}
@@ -568,8 +837,13 @@ export function SessionEquipmentPanel({
       )}
 
       <Modal open={finalizeOpen} onClose={() => setFinalizeOpen(false)} title="Chốt kho — xác nhận thiết bị">
+        {primaryAmmo && displayActualAmmo > 0 && finalizeBlocked && (
+          <p className="mb-3 text-sm font-medium text-red-700">
+            {primaryAmmo.name}: kho {primaryAmmo.current_qty}, cần {displayActualAmmo} — không đủ để chốt.
+          </p>
+        )}
         <p className="mb-3 text-sm text-[var(--text-muted)]">
-          Tích các mục đội đã dùng. Hệ thống trừ đạn theo tổng VĐV có mặt; VĐV vắng không tính.
+          Hệ thống trừ <strong>{displayActualAmmo}</strong> viên đạn (VĐV có mặt).
         </p>
         <div className="space-y-2">
           {confirmRows.map((row, i) => (
@@ -588,21 +862,23 @@ export function SessionEquipmentPanel({
           )}
         </div>
         {warnings.length > 0 && (
-          <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-            <div className="font-semibold">Cảnh báo tồn kho không đủ:</div>
+          <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900">
+            <div className="font-semibold">Không đủ tồn kho — không thể chốt:</div>
             <ul className="mt-1 list-inside list-disc">
               {warnings.map((w) => (
-                <li key={w.name}>{w.name}: cần {w.need} {w.unit ?? ''}, còn {w.have}</li>
+                <li key={w.name}>{w.name}: cần {w.need} {w.unit ?? ''}, kho còn {w.have}</li>
               ))}
             </ul>
-            <Button variant="primary" className="mt-2 h-8" disabled={busy} onClick={() => void doFinalize(true)}>
-              Vẫn chốt kho
-            </Button>
+            <p className="mt-2 text-xs">Nhập thêm đạn tại Trang thiết bị rồi chốt lại.</p>
           </div>
         )}
         <div className="mt-4 flex justify-end gap-2">
-          <Button variant="ghost" onClick={() => setFinalizeOpen(false)}>Hủy</Button>
-          <Button variant="primary" disabled={busy} onClick={() => void doFinalize(false)}>
+          <Button variant="ghost" onClick={() => { setFinalizeOpen(false); setWarnings([]); }}>Hủy</Button>
+          <Button
+            variant="primary"
+            disabled={busy || finalizeBlocked}
+            onClick={() => void doFinalize()}
+          >
             {busy ? 'Đang chốt...' : 'Xác nhận chốt kho'}
           </Button>
         </div>

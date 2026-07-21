@@ -10,14 +10,21 @@
 import {
   finalizeSessionInventory,
   getSessionShootingSummary,
+  listResourceLedger,
   listSessionEquipment,
   parseCompatibleAmmoIds,
+  recordInitialStockLedger,
   reopenSessionInventory,
   saveSessionEquipment,
   sumPresentLiveAmmo,
   syncSessionAthleteShooting,
   updateSessionShootingDefaults,
 } from './equipment-inventory';
+import { athleteMatchesEventGender, isAthleteGenderKnown } from './selection-scoring/gender';
+import { computeRanks, computeScoreSheet } from './selection-scoring/compute';
+import { getTemplate } from './selection-scoring/registry';
+import { seedCompetitionEventsIfEmpty } from './selection-scoring/seed-events';
+import { seedSelectionHierarchyIfEmpty } from './selection-scoring/seed-hierarchy';
 
 export interface RunResult {
   lastInsertRowid: number;
@@ -99,6 +106,14 @@ export function createHandlers(db: DbLike): HandlerMap {
     'athlete_code', 'ethnic_group', 'id_card', 'email',
     'address', 'dormitory', 'height_cm', 'weight_kg',
   ]);
+
+  const athletesCreate = h['athletes:create'] as (payload: Record<string, unknown>) => unknown;
+  h['athletes:create'] = (payload: Record<string, unknown>) => {
+    if (!payload.gender || (payload.gender !== 'male' && payload.gender !== 'female')) {
+      throw new Error('Giới tính là bắt buộc (Nam hoặc Nữ)');
+    }
+    return athletesCreate(payload);
+  };
   crud('disciplines', 'disciplines', [
     'team_id', 'name', 'distance_m', 'series_count',
     'shots_per_series', 'max_score', 'scoring_type', 'is_active',
@@ -162,10 +177,15 @@ export function createHandlers(db: DbLike): HandlerMap {
     if (!ids.length) throw new Error('Súng phải chọn ít nhất một loại đạn phù hợp');
   }
 
-  const resourcesCreate = h['resources:create'] as (payload: Record<string, unknown>) => unknown;
+  const resourcesCreate = h['resources:create'] as (payload: Record<string, unknown>) => Record<string, unknown>;
   h['resources:create'] = (payload: Record<string, unknown>) => {
     assertGunHasCompatibleAmmo(payload);
-    return resourcesCreate(payload);
+    const openingQty = Number(payload.current_qty ?? 0);
+    const result = resourcesCreate(payload) as Record<string, unknown> & { id: number };
+    if (openingQty > 0 && result?.id) {
+      recordInitialStockLedger(db, result.id, openingQty);
+    }
+    return result;
   };
 
   const resourcesUpdate = h['resources:update'] as (id: number, payload: Record<string, unknown>) => unknown;
@@ -192,6 +212,685 @@ export function createHandlers(db: DbLike): HandlerMap {
   crud('athleteScores', 'athlete_scores', [
     'column_id', 'athlete_id', 'score', 'coach_note', 'period_start', 'period_end',
   ]);
+
+  // ---- Selection / competition scoring (Phase 1 + Phase 2 hierarchy) ----
+  seedCompetitionEventsIfEmpty(db);
+  seedSelectionHierarchyIfEmpty(db);
+
+  crud('competitionEvents', 'competition_events', [
+    'discipline_id', 'code', 'name', 'gender', 'age_category', 'scoring_template', 'config_json', 'is_active',
+  ]);
+
+  crud('selectionPool', 'selection_pool', ['athlete_id', 'note']);
+  crud('selectionSeasons', 'selection_seasons', ['gender', 'year', 'note']);
+  crud('selectionCompetitions', 'selection_competitions', ['season_id', 'name', 'sort_order', 'is_active']);
+  crud('selectionContents', 'selection_contents', [
+    'competition_id', 'legacy_event_id', 'code', 'name', 'scoring_template', 'config_json', 'is_active',
+  ]);
+
+  crud('selectionExams', 'selection_exams', [
+    'name', 'competition_event_id', 'content_id', 'exam_date', 'team_id', 'location', 'coach_name', 'note', 'exam_type',
+  ]);
+
+  interface ExamScoringMeta {
+    id: number;
+    competition_event_id: number | null;
+    content_id: number | null;
+    team_id: number | null;
+    event_name: string;
+    event_gender: string;
+    scoring_template: string;
+    config_json: string;
+    competition_name?: string | null;
+    season_year?: number | null;
+    season_gender?: string | null;
+  }
+
+  function getExamEvent(examId: number): ExamScoringMeta | undefined {
+    return db.prepare(`
+      SELECT se.id, se.competition_event_id, se.content_id, se.team_id,
+        COALESCE(sc.name, ce.name) AS event_name,
+        COALESCE(ss.gender, ce.gender) AS event_gender,
+        COALESCE(sc.scoring_template, ce.scoring_template) AS scoring_template,
+        COALESCE(sc.config_json, ce.config_json) AS config_json,
+        scomp.name AS competition_name,
+        ss.year AS season_year,
+        ss.gender AS season_gender
+      FROM selection_exams se
+      LEFT JOIN selection_contents sc ON sc.id = se.content_id
+      LEFT JOIN selection_competitions scomp ON scomp.id = sc.competition_id
+      LEFT JOIN selection_seasons ss ON ss.id = scomp.season_id
+      LEFT JOIN competition_events ce ON ce.id = se.competition_event_id
+      WHERE se.id = ?
+    `).get(examId) as ExamScoringMeta | undefined;
+  }
+
+  function getContentMeta(contentId: number) {
+    return db.prepare(`
+      SELECT sc.*, scomp.name AS competition_name, ss.gender, ss.year
+      FROM selection_contents sc
+      JOIN selection_competitions scomp ON scomp.id = sc.competition_id
+      JOIN selection_seasons ss ON ss.id = scomp.season_id
+      WHERE sc.id = ?
+    `).get(contentId) as {
+      id: number;
+      name: string;
+      scoring_template: string;
+      config_json: string;
+      gender: string;
+      year: number;
+      competition_name: string;
+    } | undefined;
+  }
+
+  function listPoolAthleteIds(gender: 'male' | 'female'): number[] {
+    return (db.prepare(`
+      SELECT sp.athlete_id
+      FROM selection_pool sp
+      JOIN athletes a ON a.id = sp.athlete_id
+      WHERE a.gender = ?
+      ORDER BY a.full_name ASC
+    `).all(gender) as { athlete_id: number }[]).map((r) => r.athlete_id);
+  }
+
+  function recalculateExamRanks(examId: number) {
+    const meta = getExamEvent(examId);
+    if (!meta) return;
+    const rows = db.prepare(`
+      SELECT id, attendance_status, score_computed_json, pass_override
+      FROM selection_exam_participants WHERE exam_id = ?
+    `).all(examId) as {
+      id: number;
+      attendance_status: string;
+      score_computed_json: string | null;
+      pass_override: number | null;
+    }[];
+
+    const candidates = rows.map((r) => {
+      let computed: Record<string, unknown> = {};
+      if (r.score_computed_json) {
+        try { computed = JSON.parse(r.score_computed_json); } catch { /* ignore */ }
+      }
+      return { participantId: r.id, attendance_status: r.attendance_status, computed };
+    });
+
+    const rankMap = computeRanks(meta.scoring_template, candidates);
+    const upd = db.prepare(`UPDATE selection_exam_participants SET rank = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`);
+    for (const [pid, rank] of rankMap) {
+      upd.run(rank, pid);
+    }
+  }
+
+  function saveParticipantScore(
+    participantId: number,
+    payload: unknown,
+    passOverride?: { pass_override?: boolean | null; pass_override_reason?: string | null },
+  ) {
+    const row = db.prepare(`
+      SELECT sep.*, se.competition_event_id
+      FROM selection_exam_participants sep
+      JOIN selection_exams se ON se.id = sep.exam_id
+      WHERE sep.id = ?
+    `).get(participantId) as {
+      id: number;
+      exam_id: number;
+      pass_override: number | null;
+      pass_override_reason: string | null;
+    } | undefined;
+    if (!row) throw new Error('Không tìm thấy phiếu điểm');
+
+    const meta = getExamEvent(row.exam_id);
+    if (!meta) throw new Error('Không tìm thấy kỳ thi');
+
+    const tpl = getTemplate(meta.scoring_template);
+    if (!tpl) throw new Error('Template chấm điểm không hợp lệ');
+
+    const normalized = tpl.normalizePayload(payload, meta.config_json);
+    const computed = computeScoreSheet(meta.scoring_template, normalized, meta.config_json);
+
+    const passEffective = Boolean(computed.passed);
+
+    const computedOut = { ...computed, pass_effective: passEffective };
+
+    db.prepare(`
+      UPDATE selection_exam_participants
+      SET score_payload_json = ?, score_computed_json = ?,
+          pass_override = NULL, pass_override_reason = NULL,
+          updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `).run(
+      JSON.stringify(normalized),
+      JSON.stringify(computedOut),
+      participantId,
+    );
+
+    recalculateExamRanks(row.exam_id);
+    return db.prepare(`SELECT * FROM selection_exam_participants WHERE id = ?`).get(participantId);
+  }
+
+  h['competitionEvents:listActive'] = () => {
+    return db.prepare(`
+      SELECT * FROM competition_events WHERE is_active = 1 ORDER BY scoring_template, gender, name
+    `).all();
+  };
+
+  h['selectionPool:listDetailed'] = (filter?: { gender?: 'male' | 'female' | 'all' }) => {
+    let sql = `
+      SELECT sp.*,
+        a.full_name, a.gender, a.athlete_code, a.avatar_path, a.dob, a.status
+      FROM selection_pool sp
+      JOIN athletes a ON a.id = sp.athlete_id
+    `;
+    const params: string[] = [];
+    if (filter?.gender && filter.gender !== 'all') {
+      sql += ` WHERE a.gender = ?`;
+      params.push(filter.gender);
+    }
+    sql += ` ORDER BY a.full_name ASC`;
+    return db.prepare(sql).all(...params);
+  };
+
+  h['selectionPool:addAthletes'] = (athleteIds: number[], note?: string | null) => {
+    if (!athleteIds?.length) return [];
+    const ins = db.prepare(`
+      INSERT OR IGNORE INTO selection_pool (athlete_id, note) VALUES (?, ?)
+    `);
+    return db.transaction(() => {
+      for (const athleteId of athleteIds) {
+        const athlete = db.prepare(`SELECT id, gender FROM athletes WHERE id = ?`).get(athleteId) as
+          { id: number; gender: string | null } | undefined;
+        if (!athlete) throw new Error(`VĐV #${athleteId} không tồn tại`);
+        if (!isAthleteGenderKnown(athlete.gender)) {
+          throw new Error(`${athleteId}: VĐV chưa phân loại giới tính — không thể thêm vào pool thi tuyển`);
+        }
+        ins.run(athleteId, note ?? null);
+      }
+      return h['selectionPool:listDetailed']();
+    })();
+  };
+
+  h['selectionSeasons:listWithStats'] = () => {
+    return db.prepare(`
+      SELECT ss.*,
+        (SELECT COUNT(*) FROM selection_competitions c WHERE c.season_id = ss.id) AS competition_count
+      FROM selection_seasons ss
+      ORDER BY ss.year DESC, ss.gender ASC
+    `).all();
+  };
+
+  const seasonsCreate = h['selectionSeasons:create'] as (payload: Record<string, unknown>) => { id: number; gender: string; year: number };
+  h['selectionSeasons:create'] = (payload: Record<string, unknown>) => {
+    const gender = payload.gender as string;
+    const year = Number(payload.year);
+    if (!gender || !Number.isFinite(year)) {
+      throw new Error('Chuyên môn và năm là bắt buộc');
+    }
+
+    const existing = db.prepare(`
+      SELECT id FROM selection_seasons WHERE gender = ? AND year = ?
+    `).get(gender, year) as { id: number } | undefined;
+    if (existing) {
+      throw new Error(`Năm "${year}" đã tồn tại`);
+    }
+
+    return db.transaction(() => {
+      const season = seasonsCreate(payload);
+      const cnt = db.prepare(`SELECT COUNT(*) AS n FROM selection_competitions WHERE season_id = ?`).get(season.id) as { n: number };
+      if ((cnt?.n ?? 0) === 0) {
+        db.prepare(`INSERT INTO selection_competitions (season_id, name, sort_order, is_active) VALUES (?, ?, 0, 1)`).run(season.id, 'Giải mặc định');
+      }
+      return season;
+    })();
+  };
+
+  h['selectionNav:getContextLabels'] = (ctx: {
+    seasonId?: number | null;
+    competitionId?: number | null;
+    contentId?: number | null;
+  }) => {
+    const labels: {
+      season?: { gender: string; year: number } | null;
+      competition?: { name: string } | null;
+      content?: { name: string; scoring_template: string } | null;
+    } = {};
+
+    if (ctx.contentId) {
+      const row = db.prepare(`
+        SELECT sc.name, sc.scoring_template, scomp.name AS competition_name, scomp.id AS competition_id,
+          ss.gender, ss.year, ss.id AS season_id
+        FROM selection_contents sc
+        JOIN selection_competitions scomp ON scomp.id = sc.competition_id
+        JOIN selection_seasons ss ON ss.id = scomp.season_id
+        WHERE sc.id = ?
+      `).get(ctx.contentId) as {
+        name: string; scoring_template: string; competition_name: string; competition_id: number;
+        gender: string; year: number; season_id: number;
+      } | undefined;
+      if (row) {
+        labels.content = { name: row.name, scoring_template: row.scoring_template };
+        labels.competition = { name: row.competition_name };
+        labels.season = { gender: row.gender, year: row.year };
+      }
+      return labels;
+    }
+
+    if (ctx.competitionId) {
+      const row = db.prepare(`
+        SELECT scomp.name, ss.gender, ss.year
+        FROM selection_competitions scomp
+        JOIN selection_seasons ss ON ss.id = scomp.season_id
+        WHERE scomp.id = ?
+      `).get(ctx.competitionId) as { name: string; gender: string; year: number } | undefined;
+      if (row) {
+        labels.competition = { name: row.name };
+        labels.season = { gender: row.gender, year: row.year };
+      }
+      return labels;
+    }
+
+    if (ctx.seasonId) {
+      const row = db.prepare(`SELECT gender, year FROM selection_seasons WHERE id = ?`).get(ctx.seasonId) as
+        { gender: string; year: number } | undefined;
+      if (row) labels.season = row;
+    }
+
+    return labels;
+  };
+
+  h['selectionNav:getTree'] = () => {
+    const seasons = db.prepare(`
+      SELECT ss.*,
+        (SELECT COUNT(*) FROM selection_competitions c WHERE c.season_id = ss.id) AS competition_count
+      FROM selection_seasons ss
+      ORDER BY ss.gender ASC, ss.year DESC
+    `).all();
+    const competitions = db.prepare(`
+      SELECT sc.*,
+        (SELECT COUNT(*) FROM selection_contents ct WHERE ct.competition_id = sc.id) AS content_count
+      FROM selection_competitions sc
+      ORDER BY sc.season_id ASC, sc.sort_order ASC, sc.name ASC
+    `).all();
+    const contents = db.prepare(`
+      SELECT id, competition_id, name, code, scoring_template, is_active
+      FROM selection_contents
+      ORDER BY scoring_template ASC, name ASC
+    `).all();
+    return { seasons, competitions, contents };
+  };
+
+  h['selectionCompetitions:listBySeason'] = (seasonId: number) => {
+    return db.prepare(`
+      SELECT sc.*,
+        (SELECT COUNT(*) FROM selection_contents ct WHERE ct.competition_id = sc.id) AS content_count,
+        (SELECT COUNT(*) FROM selection_exams e
+          JOIN selection_contents ct ON ct.id = e.content_id
+          WHERE ct.competition_id = sc.id) AS exam_count
+      FROM selection_competitions sc
+      WHERE sc.season_id = ?
+      ORDER BY sc.sort_order ASC, sc.name ASC
+    `).all(seasonId);
+  };
+
+  h['selectionContents:listByCompetition'] = (competitionId: number) => {
+    return db.prepare(`
+      SELECT sc.*,
+        (SELECT COUNT(*) FROM selection_exams e WHERE e.content_id = sc.id) AS exam_count
+      FROM selection_contents sc
+      WHERE sc.competition_id = ?
+      ORDER BY scoring_template, name
+    `).all(competitionId);
+  };
+
+  h['selectionContents:getWithContext'] = (contentId: number) => {
+    const row = db.prepare(`
+      SELECT sc.*,
+        scomp.name AS competition_name, scomp.id AS competition_id,
+        ss.gender, ss.year, ss.id AS season_id
+      FROM selection_contents sc
+      JOIN selection_competitions scomp ON scomp.id = sc.competition_id
+      JOIN selection_seasons ss ON ss.id = scomp.season_id
+      WHERE sc.id = ?
+    `).get(contentId);
+    return row ?? null;
+  };
+
+  const competitionsDelete = h['selectionCompetitions:delete'] as (id: number) => { id: number };
+  h['selectionCompetitions:delete'] = (competitionId: number) => {
+    return db.transaction(() => {
+      const comp = db.prepare(`SELECT id, name FROM selection_competitions WHERE id = ?`).get(competitionId) as
+        { id: number; name: string } | undefined;
+      if (!comp) throw new Error('Không tìm thấy giải');
+
+      const contentIds = db.prepare(`SELECT id FROM selection_contents WHERE competition_id = ?`).all(competitionId) as
+        { id: number }[];
+      for (const { id } of contentIds) {
+        db.prepare(`DELETE FROM selection_exams WHERE content_id = ?`).run(id);
+      }
+      competitionsDelete(competitionId);
+      return { id: competitionId, name: comp.name };
+    })();
+  };
+
+  const contentsDelete = h['selectionContents:delete'] as (id: number) => { id: number };
+  h['selectionContents:delete'] = (contentId: number) => {
+    return db.transaction(() => {
+      const row = db.prepare(`SELECT id, name FROM selection_contents WHERE id = ?`).get(contentId) as
+        { id: number; name: string } | undefined;
+      if (!row) throw new Error('Không tìm thấy nội dung');
+
+      db.prepare(`DELETE FROM selection_exams WHERE content_id = ?`).run(contentId);
+      contentsDelete(contentId);
+      return { id: contentId, name: row.name };
+    })();
+  };
+
+  h['selectionExams:listDetailed'] = (filter?: { team_id?: number; content_id?: number }) => {
+    let sql = `
+      SELECT se.*,
+        t.name AS team_name,
+        COALESCE(sc.name, ce.name) AS event_name,
+        COALESCE(ss.gender, ce.gender) AS event_gender,
+        COALESCE(sc.scoring_template, ce.scoring_template) AS scoring_template,
+        scomp.name AS competition_name,
+        ss.year AS season_year,
+        (SELECT COUNT(*) FROM selection_exam_participants p WHERE p.exam_id = se.id) AS participant_count
+      FROM selection_exams se
+      LEFT JOIN teams t ON t.id = se.team_id
+      LEFT JOIN selection_contents sc ON sc.id = se.content_id
+      LEFT JOIN selection_competitions scomp ON scomp.id = sc.competition_id
+      LEFT JOIN selection_seasons ss ON ss.id = scomp.season_id
+      LEFT JOIN competition_events ce ON ce.id = se.competition_event_id
+    `;
+    const where: string[] = [];
+    const params: number[] = [];
+    if (filter?.team_id) {
+      where.push(`se.team_id = ?`);
+      params.push(filter.team_id);
+    }
+    if (filter?.content_id) {
+      where.push(`se.content_id = ?`);
+      params.push(filter.content_id);
+    }
+    if (where.length) sql += ` WHERE ${where.join(' AND ')}`;
+    sql += ` ORDER BY se.exam_date DESC, se.id DESC`;
+    return db.prepare(sql).all(...params);
+  };
+
+  h['selectionExams:getDetail'] = (examId: number) => {
+    const exam = db.prepare(`
+      SELECT se.*,
+        t.name AS team_name,
+        COALESCE(sc.name, ce.name) AS event_name,
+        COALESCE(ss.gender, ce.gender) AS event_gender,
+        COALESCE(sc.scoring_template, ce.scoring_template) AS scoring_template,
+        COALESCE(sc.config_json, ce.config_json) AS config_json,
+        ce.age_category,
+        scomp.name AS competition_name,
+        ss.year AS season_year,
+        ss.gender AS season_gender,
+        sc.id AS content_id_resolved
+      FROM selection_exams se
+      LEFT JOIN teams t ON t.id = se.team_id
+      LEFT JOIN selection_contents sc ON sc.id = se.content_id
+      LEFT JOIN selection_competitions scomp ON scomp.id = sc.competition_id
+      LEFT JOIN selection_seasons ss ON ss.id = scomp.season_id
+      LEFT JOIN competition_events ce ON ce.id = se.competition_event_id
+      WHERE se.id = ?
+    `).get(examId);
+    if (!exam) return null;
+
+    const participants = db.prepare(`
+      SELECT sep.*,
+        a.full_name, a.gender, a.athlete_code, a.avatar_path
+      FROM selection_exam_participants sep
+      JOIN athletes a ON a.id = sep.athlete_id
+      WHERE sep.exam_id = ?
+      ORDER BY (sep.rank IS NULL), sep.rank ASC, a.full_name ASC
+    `).all(examId);
+
+    return { exam, participants };
+  };
+
+  h['selectionExams:createForContent'] = (payload: {
+    content_id: number;
+    exam_date: string;
+    name?: string | null;
+    location?: string | null;
+    note?: string | null;
+    athlete_ids?: number[];
+  }) => {
+    if (!payload.content_id) throw new Error('Nội dung thi là bắt buộc');
+    if (!payload.exam_date) throw new Error('Ngày thi là bắt buộc');
+
+    const content = getContentMeta(payload.content_id);
+    if (!content) throw new Error('Nội dung thi không tồn tại');
+
+    const tpl = getTemplate(content.scoring_template);
+    const emptyPayload = tpl ? tpl.emptyPayload(content.config_json) : {};
+    const defaultName = `${content.competition_name} · ${content.name} · ${payload.exam_date}`;
+    const examName = payload.name?.trim() || defaultName;
+
+    return db.transaction(() => {
+      const info = db.prepare(`
+        INSERT INTO selection_exams (name, content_id, exam_date, location, note)
+        VALUES (?, ?, ?, ?, ?)
+      `).run(
+        examName,
+        payload.content_id,
+        payload.exam_date,
+        payload.location ?? null,
+        payload.note ?? null,
+      );
+      const examId = info.lastInsertRowid as number;
+
+      let athleteIds = payload.athlete_ids;
+      if (!athleteIds?.length) {
+        athleteIds = listPoolAthleteIds(content.gender as 'male' | 'female');
+      }
+
+      const ins = db.prepare(`
+        INSERT INTO selection_exam_participants (exam_id, athlete_id, score_payload_json)
+        VALUES (?, ?, ?)
+      `);
+
+      for (const athleteId of athleteIds) {
+        const athlete = db.prepare(`SELECT id, gender FROM athletes WHERE id = ?`).get(athleteId) as
+          { id: number; gender: string | null } | undefined;
+        if (!athlete) throw new Error(`VĐV #${athleteId} không tồn tại`);
+        if (!isAthleteGenderKnown(athlete.gender)) {
+          throw new Error(`VĐV chưa phân loại giới tính — không thể đăng ký thi`);
+        }
+        if (!athleteMatchesEventGender(athlete.gender, content.gender as 'male' | 'female')) {
+          throw new Error(`Giới tính VĐV không khớp nội dung thi`);
+        }
+        try {
+          ins.run(examId, athleteId, JSON.stringify(emptyPayload));
+        } catch {
+          // UNIQUE — skip duplicate athlete in same session
+        }
+      }
+
+      return h['selectionExams:getDetail'](examId);
+    })();
+  };
+
+  h['selectionExams:createWithParticipants'] = (payload: {
+    name: string;
+    competition_event_id?: number;
+    content_id?: number;
+    exam_date: string;
+    team_id?: number | null;
+    location?: string | null;
+    coach_name?: string | null;
+    note?: string | null;
+    athlete_ids?: number[];
+  }) => {
+    if (payload.content_id) {
+      return h['selectionExams:createForContent']({
+        content_id: payload.content_id,
+        exam_date: payload.exam_date,
+        name: payload.name,
+        location: payload.location,
+        note: payload.note,
+        athlete_ids: payload.athlete_ids,
+      });
+    }
+
+    if (!payload.name?.trim()) throw new Error('Tên kỳ thi là bắt buộc');
+    if (!payload.competition_event_id) throw new Error('Nội dung bắn là bắt buộc');
+    if (!payload.exam_date) throw new Error('Ngày thi là bắt buộc');
+
+    const event = db.prepare(`SELECT * FROM competition_events WHERE id = ?`).get(payload.competition_event_id) as
+      { id: number; gender: string; scoring_template: string; config_json: string } | undefined;
+    if (!event) throw new Error('Nội dung thi không tồn tại');
+
+    const tpl = getTemplate(event.scoring_template);
+    const emptyPayload = tpl ? tpl.emptyPayload(event.config_json) : {};
+
+    return db.transaction(() => {
+      const info = db.prepare(`
+        INSERT INTO selection_exams (name, competition_event_id, exam_date, team_id, location, coach_name, note)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        payload.name.trim(),
+        payload.competition_event_id,
+        payload.exam_date,
+        payload.team_id ?? null,
+        payload.location ?? null,
+        payload.coach_name ?? null,
+        payload.note ?? null,
+      );
+      const examId = info.lastInsertRowid as number;
+
+      let athleteIds = payload.athlete_ids;
+      if (!athleteIds?.length && payload.team_id) {
+        athleteIds = (db.prepare(`
+          SELECT tm.athlete_id
+          FROM team_members tm
+          JOIN athletes a ON a.id = tm.athlete_id
+          WHERE tm.team_id = ? AND a.gender = ?
+        `).all(payload.team_id, event.gender) as { athlete_id: number }[]).map((r) => r.athlete_id);
+      }
+
+      const ins = db.prepare(`
+        INSERT INTO selection_exam_participants (exam_id, athlete_id, score_payload_json)
+        VALUES (?, ?, ?)
+      `);
+
+      for (const athleteId of athleteIds ?? []) {
+        const athlete = db.prepare(`SELECT id, gender FROM athletes WHERE id = ?`).get(athleteId) as
+          { id: number; gender: string | null } | undefined;
+        if (!athlete) throw new Error(`VĐV #${athleteId} không tồn tại`);
+        if (!isAthleteGenderKnown(athlete.gender)) {
+          throw new Error(`VĐV chưa phân loại giới tính — không thể đăng ký thi`);
+        }
+        if (!athleteMatchesEventGender(athlete.gender, event.gender as 'male' | 'female')) {
+          throw new Error(`Giới tính VĐV không khớp nội dung thi`);
+        }
+        ins.run(examId, athleteId, JSON.stringify(emptyPayload));
+      }
+
+      return h['selectionExams:getDetail'](examId);
+    })();
+  };
+
+  h['selectionExams:delete'] = (examId: number) => {
+    db.prepare(`DELETE FROM selection_exams WHERE id = ?`).run(examId);
+    return { id: examId };
+  };
+
+  h['selectionExamParticipants:update'] = (participantId: number, payload: Record<string, unknown>) => {
+    const existing = db.prepare(`SELECT * FROM selection_exam_participants WHERE id = ?`).get(participantId) as
+      Record<string, unknown> | undefined;
+    if (!existing) throw new Error('Không tìm thấy phiếu');
+
+    if ('attendance_status' in payload) {
+      db.prepare(`
+        UPDATE selection_exam_participants
+        SET attendance_status = ?, updated_at = CURRENT_TIMESTAMP
+        WHERE id = ?
+      `).run(payload.attendance_status, participantId);
+      recalculateExamRanks(existing.exam_id as number);
+    }
+
+    if ('note' in payload) {
+      db.prepare(`
+        UPDATE selection_exam_participants SET note = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?
+      `).run(payload.note ?? null, participantId);
+    }
+
+    if ('score_payload_json' in payload || 'score_payload' in payload) {
+      const raw = payload.score_payload ?? payload.score_payload_json;
+      let parsed = raw;
+      if (typeof raw === 'string') {
+        try { parsed = JSON.parse(raw); } catch { parsed = {}; }
+      }
+      const passPart =
+        'pass_override' in payload || 'pass_override_reason' in payload
+          ? {
+              pass_override: payload.pass_override as boolean | null | undefined,
+              pass_override_reason: payload.pass_override_reason as string | null | undefined,
+            }
+          : undefined;
+      return saveParticipantScore(participantId, parsed, passPart);
+    }
+
+    if ('pass_override' in payload || 'pass_override_reason' in payload) {
+      const examRow = db.prepare(`
+        SELECT score_payload_json FROM selection_exam_participants WHERE id = ?
+      `).get(participantId) as { score_payload_json: string } | undefined;
+      let parsed: unknown = {};
+      if (examRow?.score_payload_json) {
+        try { parsed = JSON.parse(examRow.score_payload_json); } catch { /* ignore */ }
+      }
+      return saveParticipantScore(participantId, parsed, {
+        pass_override: payload.pass_override as boolean | null | undefined,
+        pass_override_reason: payload.pass_override_reason as string | null | undefined,
+      });
+    }
+
+    return db.prepare(`SELECT * FROM selection_exam_participants WHERE id = ?`).get(participantId);
+  };
+
+  h['selectionExamParticipants:addAthletes'] = (examId: number, athleteIds: number[]) => {
+    const meta = getExamEvent(examId);
+    if (!meta) throw new Error('Không tìm thấy kỳ thi');
+    const tpl = getTemplate(meta.scoring_template);
+    const emptyPayload = tpl ? tpl.emptyPayload(meta.config_json) : {};
+    const ins = db.prepare(`
+      INSERT INTO selection_exam_participants (exam_id, athlete_id, score_payload_json)
+      VALUES (?, ?, ?)
+    `);
+
+    return db.transaction(() => {
+      for (const athleteId of athleteIds) {
+        const athlete = db.prepare(`SELECT id, gender FROM athletes WHERE id = ?`).get(athleteId) as
+          { id: number; gender: string | null } | undefined;
+        if (!athlete) throw new Error(`VĐV #${athleteId} không tồn tại`);
+        if (!isAthleteGenderKnown(athlete.gender)) {
+          throw new Error('VĐV chưa phân loại giới tính');
+        }
+        if (!athleteMatchesEventGender(athlete.gender, meta.event_gender as 'male' | 'female')) {
+          throw new Error('Giới tính VĐV không khớp nội dung thi');
+        }
+        try {
+          ins.run(examId, athleteId, JSON.stringify(emptyPayload));
+        } catch {
+          // UNIQUE constraint — skip duplicate
+        }
+      }
+      return h['selectionExams:getDetail'](examId);
+    })();
+  };
+
+  h['selectionExamParticipants:remove'] = (participantId: number) => {
+    const row = db.prepare(`SELECT exam_id FROM selection_exam_participants WHERE id = ?`).get(participantId) as
+      { exam_id: number } | undefined;
+    if (!row) return { id: participantId };
+    db.prepare(`DELETE FROM selection_exam_participants WHERE id = ?`).run(participantId);
+    recalculateExamRanks(row.exam_id);
+    return { id: participantId };
+  };
 
   // ---- Score form sheet data ----
   h['scoreForms:listDetailed'] = () => {
@@ -315,13 +1014,22 @@ export function createHandlers(db: DbLike): HandlerMap {
 
   // ---- Resource transactions (inventory in/out) ----
   h['resourceTxn:list'] = (resourceId?: number) => {
-    if (resourceId) {
-      return db.prepare(
-        `SELECT * FROM resource_transactions WHERE resource_id = ? ORDER BY id DESC`,
-      ).all(resourceId);
-    }
-    return db.prepare(`SELECT * FROM resource_transactions ORDER BY id DESC`).all();
+    if (resourceId) return listResourceLedger(db, resourceId);
+    return db.prepare(`
+      SELECT rt.*,
+        r.name AS resource_name,
+        s.session_date,
+        s.title AS session_title,
+        t.name AS team_name
+      FROM resource_transactions rt
+      JOIN resources r ON r.id = rt.resource_id
+      LEFT JOIN sessions s ON s.id = rt.session_id
+      LEFT JOIN teams t ON t.id = s.team_id
+      ORDER BY rt.id DESC
+    `).all();
   };
+
+  h['resourceTxn:ledger'] = (resourceId: number) => listResourceLedger(db, resourceId);
 
   h['resourceTxn:create'] = (payload: Record<string, any>) => {
     const tx = db.transaction((p: Record<string, any>) => {
@@ -961,7 +1669,7 @@ export function createHandlers(db: DbLike): HandlerMap {
   // ---- Team members ----
   h['teams:members'] = (teamId: number) => {
     return db.prepare(`
-      SELECT tm.*, a.full_name, a.avatar_path, a.status
+      SELECT tm.*, a.full_name, a.avatar_path, a.status, a.gender
       FROM team_members tm
       JOIN athletes a ON a.id = tm.athlete_id
       WHERE tm.team_id = ?
@@ -1024,7 +1732,9 @@ export function createHandlers(db: DbLike): HandlerMap {
         (SELECT COUNT(*) FROM session_records sr
           WHERE sr.session_id = s.id AND sr.attendance_status = 'absent') AS absent_count,
         (SELECT COUNT(*) FROM session_records sr
-          WHERE sr.session_id = s.id AND sr.performance_score IS NOT NULL) AS scored_count
+          WHERE sr.session_id = s.id AND sr.performance_score IS NOT NULL) AS scored_count,
+        (SELECT COUNT(*) FROM session_equipment se
+          WHERE se.session_id = s.id AND se.line_kind = 'gun') AS equipment_gun_count
       FROM sessions s
       LEFT JOIN disciplines d ON d.id = s.discipline_id
       LEFT JOIN training_plans tp ON tp.id = s.plan_id
@@ -1103,11 +1813,11 @@ export function createHandlers(db: DbLike): HandlerMap {
 
     let startTime = payload.start_time as string | undefined;
     let endTime = payload.end_time as string | undefined;
-    if (!startTime && ev?.start_datetime?.length >= 16) {
-      startTime = ev.start_datetime.slice(11, 16);
+    if (!startTime && (ev?.start_datetime?.length ?? 0) >= 16) {
+      startTime = ev!.start_datetime.slice(11, 16);
     }
-    if (!endTime && ev?.end_datetime?.length >= 16) {
-      endTime = ev.end_datetime.slice(11, 16);
+    if (!endTime && (ev?.end_datetime?.length ?? 0) >= 16) {
+      endTime = ev!.end_datetime!.slice(11, 16);
     }
     startTime = startTime ?? '08:00';
     endTime = endTime ?? '10:00';
@@ -1154,7 +1864,9 @@ export function createHandlers(db: DbLike): HandlerMap {
   h['sessions:listDetailed'] = (filter?: Record<string, any>) => {
     let sql = `
       SELECT s.*, d.name AS discipline_name, t.name AS team_name, tp.title AS plan_title,
-        sev.start_datetime, sev.end_datetime, sev.color
+        sev.start_datetime, sev.end_datetime, sev.color,
+        (SELECT COUNT(*) FROM session_equipment se
+          WHERE se.session_id = s.id AND se.line_kind = 'gun') AS equipment_gun_count
       FROM sessions s
       LEFT JOIN disciplines d ON d.id = s.discipline_id
       LEFT JOIN teams t ON t.id = s.team_id

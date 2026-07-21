@@ -47,6 +47,8 @@ export function rawDb(): Database.Database {
 // CREATE TABLE IF NOT EXISTS cannot fix incompatible existing tables, so we backup and
 // rebuild only when the schema is known to be incompatible with the current app.
 function runMigrations(db: Database.Database) {
+  // Legacy DBs may have tables without team_id — add columns before SCHEMA_DDL indexes run.
+  preMigrateLegacyColumns(db);
   db.exec(SCHEMA_DDL);
 
   // ---- Incremental migrations for schema additions ----
@@ -71,6 +73,7 @@ function runMigrations(db: Database.Database) {
   backfillDisciplineTeams(db);
   backfillSessionScheduleEvents(db);
   backfillScoreForms(db);
+  migrateSelectionExamsPhase2(db);
 
   if (!isCompatibleSchema(db)) {
     backupCurrentDb(db);
@@ -164,6 +167,19 @@ function addMissingColumn(db: Database.Database, table: string, column: string, 
   }
 }
 
+function preMigrateLegacyColumns(db: Database.Database) {
+  const legacy: [string, string, string][] = [
+    ['disciplines', 'team_id', 'INTEGER REFERENCES teams(id) ON DELETE CASCADE'],
+    ['schedule_events', 'team_id', 'INTEGER REFERENCES teams(id) ON DELETE CASCADE'],
+    ['team_score_columns', 'team_id', 'INTEGER NOT NULL DEFAULT 0 REFERENCES teams(id) ON DELETE CASCADE'],
+    ['sessions', 'team_id', 'INTEGER REFERENCES teams(id) ON DELETE CASCADE'],
+  ];
+  for (const [table, column, def] of legacy) {
+    const exists = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`).get(table);
+    if (exists) addMissingColumn(db, table, column, def);
+  }
+}
+
 function ensureSessionEquipmentTable(db: Database.Database) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS session_equipment (
@@ -179,6 +195,47 @@ function ensureSessionEquipmentTable(db: Database.Database) {
     );
     CREATE INDEX IF NOT EXISTS idx_sess_eq_session ON session_equipment(session_id);
   `);
+}
+
+function migrateSelectionExamsPhase2(db: Database.Database) {
+  addMissingColumn(db, 'selection_exams', 'content_id', 'INTEGER REFERENCES selection_contents(id)');
+
+  const cols = db.prepare(`PRAGMA table_info(selection_exams)`).all() as { name: string; notnull: number }[];
+  const teamCol = cols.find((c) => c.name === 'team_id');
+  const eventCol = cols.find((c) => c.name === 'competition_event_id');
+  if (teamCol?.notnull === 1 || eventCol?.notnull === 1) {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS selection_exams_phase2 (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        competition_event_id INTEGER REFERENCES competition_events(id),
+        content_id INTEGER REFERENCES selection_contents(id),
+        exam_date TEXT NOT NULL,
+        team_id INTEGER REFERENCES teams(id) ON DELETE SET NULL,
+        location TEXT,
+        coach_name TEXT,
+        note TEXT,
+        exam_type TEXT NOT NULL DEFAULT 'selection',
+        created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+        updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+      );
+    `);
+    db.exec(`
+      INSERT INTO selection_exams_phase2 (
+        id, name, competition_event_id, content_id, exam_date, team_id,
+        location, coach_name, note, exam_type, created_at, updated_at
+      )
+      SELECT
+        id, name, competition_event_id, content_id, exam_date, team_id,
+        location, coach_name, note, exam_type, created_at, updated_at
+      FROM selection_exams;
+    `);
+    db.exec(`DROP TABLE selection_exams;`);
+    db.exec(`ALTER TABLE selection_exams_phase2 RENAME TO selection_exams;`);
+    db.exec(`CREATE INDEX IF NOT EXISTS idx_sel_exams_team ON selection_exams(team_id);`);
+    db.exec(`CREATE INDEX IF NOT EXISTS idx_sel_exams_content ON selection_exams(content_id);`);
+    db.exec(`CREATE INDEX IF NOT EXISTS idx_sel_exams_date ON selection_exams(exam_date);`);
+  }
 }
 
 function isCompatibleSchema(db: Database.Database): boolean {

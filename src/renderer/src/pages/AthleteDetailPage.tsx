@@ -1,6 +1,6 @@
 // Athlete detail: profile header + overview + 3-dimension tabs (performance / psychology / health).
 import { useState } from 'react';
-import { useParams, useNavigate, useLocation } from 'react-router-dom';
+import { useParams, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   ArrowLeft, Plus, Pencil, Phone, Cake, CalendarDays, Target,
@@ -11,6 +11,7 @@ import {
 } from 'recharts';
 import { useList, useCreate, useUpdate } from '@/lib/hooks';
 import { ipc } from '@/lib/ipc';
+import { genderDisplay } from '@/lib/gender';
 import type {
   AthleteRow, DisciplineRow, PsychologyRow, HealthRow, FitnessRow, ProgressPoint,
   AthleteProfile,
@@ -36,8 +37,12 @@ export function AthleteDetailPage() {
   const athleteId = Number(id);
   const nav = useNavigate();
   const location = useLocation();
+  const [searchParams] = useSearchParams();
   const returnTeamId = (location.state as { from?: string; teamId?: number; teamTab?: string } | null)?.teamId;
   const returnTeamTab = (location.state as { teamTab?: string } | null)?.teamTab;
+  const returnFromSelection =
+    (location.state as { from?: string } | null)?.from === 'selection'
+    || searchParams.get('from') === 'selection';
   const [tab, setTab] = useState<Tab>('overview');
   const [editOpen, setEditOpen] = useState(false);
 
@@ -66,14 +71,16 @@ export function AthleteDetailPage() {
       <button
         className="mb-4 flex items-center gap-1 text-sm text-[var(--text-muted)] hover:text-[var(--text)]"
         onClick={() => {
-          if (returnTeamId) {
+          if (returnFromSelection) {
+            nav('/selection/athletes');
+          } else if (returnTeamId) {
             const resolved = returnTeamTab === 'training-content' ? 'sessions' : returnTeamTab;
             const tab = resolved && resolved !== 'sessions' ? `?tab=${resolved}` : '';
             nav(`/teams/${returnTeamId}${tab}`);
           } else nav('/athletes');
         }}
       >
-        <ArrowLeft size={15} /> {returnTeamId ? 'Quay lại đội' : 'Danh sách VĐV'}
+        <ArrowLeft size={15} /> {returnFromSelection ? 'Pool thi tuyển' : returnTeamId ? 'Quay lại đội' : 'Danh sách VĐV'}
       </button>
 
       {/* Profile header */}
@@ -90,7 +97,7 @@ export function AthleteDetailPage() {
             <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-[var(--text-muted)]">
               <span className="inline-flex items-center gap-1.5">
                 <Target size={14} className="text-[var(--accent)]" />
-                {athlete.gender === 'female' ? 'Nữ' : 'Nam'}
+                {genderDisplay(athlete.gender)}
               </span>
               {age != null && (
                 <span className="inline-flex items-center gap-1.5">

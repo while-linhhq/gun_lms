@@ -3,9 +3,8 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
-// Plain-browser dev config (no Electron). Serves the renderer against the
-// sql.js browser harness so the UI can be tested like a normal web app.
-// Usage: pnpm dev:web
+// Browser dev for Cloudflare tunnel (gun-lms.aivo.io.vn → localhost:5173).
+// No Electron window — uses sql.js browser-mock. Usage: pnpm dev
 export default defineConfig({
   root: 'src/renderer',
   resolve: {
@@ -22,7 +21,8 @@ export default defineConfig({
     include: ['sql.js'],
   },
   server: {
-    port: 5178,
+    host: '127.0.0.1',
+    port: 5173,
     open: false,
     allowedHosts: ['gun-lms.aivo.io.vn'],
   },

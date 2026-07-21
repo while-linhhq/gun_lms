@@ -154,6 +154,53 @@ export interface ResourceRow {
   note: string | null;
 }
 
+export interface ResourceLedgerRow {
+  id: number;
+  resource_id: number;
+  txn_type: string;
+  quantity: number;
+  session_id: number | null;
+  txn_date: string;
+  note: string | null;
+  resource_name?: string;
+  unit?: string | null;
+  resource_type?: string;
+  session_date?: string | null;
+  session_title?: string | null;
+  team_name?: string | null;
+  balance_after?: number;
+}
+
+export type ResourceMilestoneKind =
+  | 'opening'
+  | 'session_use'
+  | 'session_undo'
+  | 'manual_in'
+  | 'manual_out'
+  | 'gun_borrow'
+  | 'gun_return';
+
+export interface ResourceMilestoneRow {
+  id: number;
+  resource_id: number;
+  milestone_kind: ResourceMilestoneKind;
+  event_date: string;
+  label: string;
+  detail: string | null;
+  quantity_change: number | null;
+  /** stock = ảnh hưởng tồn kho; allocation = sổ mượn buổi tập (súng) */
+  quantity_kind?: 'stock' | 'allocation';
+  balance_after?: number;
+  unit?: string | null;
+  resource_type?: string;
+  session_id: number | null;
+  session_date: string | null;
+  session_title: string | null;
+  team_name: string | null;
+  status: string;
+  is_synthetic?: boolean;
+}
+
 export interface SessionEquipmentLine {
   id: number;
   session_id: number;
