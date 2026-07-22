@@ -1,4 +1,4 @@
-// Thi tuyển module shell — tabs: Thiết lập | Kết quả (cùng layout cây).
+// Thi tuyển module shell — tabs: Thiết lập | Kết quả | Bia giả lập.
 
 import { NavLink, Outlet, Navigate, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -8,13 +8,18 @@ import { cn } from '@/components/ui';
 import { genderDisplay } from '@/lib/gender';
 import { SelectionNavProvider, useSelectionNav } from './selection-context';
 
-const PRIMARY_TABS = [
-  { to: '/selection/setup', label: 'Thiết lập', mode: 'setup' as const },
-  { to: '/selection/results', label: 'Kết quả', mode: 'results' as const },
-] as const;
+type TabMode = 'setup' | 'results' | 'targets';
 
-function isResultsPath(pathname: string) {
-  return pathname.startsWith('/selection/results');
+const PRIMARY_TABS: { to: string; label: string; mode: TabMode }[] = [
+  { to: '/selection/setup', label: 'Thiết lập', mode: 'setup' },
+  { to: '/selection/results', label: 'Kết quả', mode: 'results' },
+  { to: '/selection/targets', label: 'Bia giả lập', mode: 'targets' },
+];
+
+function tabMode(pathname: string): TabMode {
+  if (pathname.startsWith('/selection/results')) return 'results';
+  if (pathname.startsWith('/selection/targets')) return 'targets';
+  return 'setup';
 }
 
 function SelectionBreadcrumb() {
@@ -60,7 +65,15 @@ function SelectionModuleInner() {
     return <Navigate to="/selection/setup" replace />;
   }
 
-  const onResults = isResultsPath(location.pathname);
+  const mode = tabMode(location.pathname);
+  const showTreeBreadcrumb = mode === 'setup' || mode === 'results';
+
+  const subtitle =
+    mode === 'results'
+      ? 'Xem kết quả chấm điểm theo nội dung — chọn trên cây bên trái'
+      : mode === 'targets'
+        ? 'Danh mục bia chuẩn ISSF — thử click chấm phát trên mặt bia'
+        : 'Thiết lập thi tuyển — Nam/Nữ (pool VĐV) → Năm → Giải → Nội dung';
 
   return (
     <div className="space-y-4">
@@ -69,21 +82,21 @@ function SelectionModuleInner() {
           <Trophy size={24} className="text-[var(--gold)]" />
           <h1 className="text-2xl font-bold">Thi tuyển</h1>
         </div>
-        <p className="mt-1 text-sm text-[var(--text-muted)]">
-          {onResults
-            ? 'Xem kết quả chấm điểm theo nội dung — chọn trên cây bên trái'
-            : 'Thiết lập thi tuyển — Nam/Nữ (pool VĐV) → Năm → Giải → Nội dung'}
-        </p>
-        <SelectionBreadcrumb />
+        <p className="mt-1 text-sm text-[var(--text-muted)]">{subtitle}</p>
+        {showTreeBreadcrumb && <SelectionBreadcrumb />}
       </div>
 
-      <div className="flex gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] p-1">
+      <div className="flex flex-wrap gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] p-1">
         {PRIMARY_TABS.map((t) => (
           <NavLink
             key={t.to}
-            to={{ pathname: t.to, search: location.search }}
+            to={{
+              pathname: t.to,
+              // Tree context only for setup/results; targets is standalone catalog
+              search: t.mode === 'targets' ? '' : location.search,
+            }}
             className={() => {
-              const active = t.mode === 'results' ? onResults : !onResults;
+              const active = mode === t.mode;
               return cn(
                 'rounded-md px-4 py-2 text-sm font-semibold transition',
                 active
