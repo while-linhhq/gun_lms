@@ -90,7 +90,7 @@ export function PlanFileList({ planId }: { planId: number | null }) {
         <div className="flex justify-center py-4"><Spinner /></div>
       ) : files.length === 0 ? (
         <p className="rounded-lg border border-dashed border-[var(--border)] px-3 py-6 text-center text-xs text-[var(--text-muted)]">
-          Chưa có tài liệu. Thêm file để xem trực tiếp trong phần mềm.
+          Chưa có tài liệu.
         </p>
       ) : (
         <ul className="space-y-1.5">

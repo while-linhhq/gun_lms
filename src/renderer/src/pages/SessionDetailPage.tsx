@@ -245,9 +245,9 @@ export function SessionDetailPage() {
           type="button"
           onClick={() => nav(`/plans/library/${session.plan_id}`, { state: planNavState })}
           className={cn(
-            'group w-full rounded-xl border border-violet-200/80 border-l-4 border-l-violet-500',
-            'bg-gradient-to-r from-violet-50/90 to-[var(--surface)] p-4 text-left',
-            'transition-all duration-200 hover:border-violet-300 hover:shadow-md hover:from-violet-50',
+            'group w-full rounded-lg border border-[var(--border)] border-l-2 border-l-[var(--accent)]',
+            'bg-[var(--surface)] p-4 text-left',
+            'transition-colors hover:bg-[var(--bg-subtle)]',
           )}
         >
           <div className="text-[10px] font-bold uppercase tracking-wider text-violet-600/90">Giáo án áp dụng</div>

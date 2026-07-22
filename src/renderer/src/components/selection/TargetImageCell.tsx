@@ -114,9 +114,6 @@ function DualImagePreview({
         <PreviewPane label="Gốc" src={orig} onClick={onOpenViewer} />
         <PreviewPane label="Cắt" src={crop} onClick={onOpenViewer} />
       </div>
-      {pinned && (
-        <p className="mt-1.5 text-center text-[10px] text-[var(--text-faint)]">Click ngoài để đóng</p>
-      )}
     </div>,
     document.body,
   );
@@ -341,7 +338,7 @@ export function TargetImageCell({
               type="button"
               className="group relative h-10 w-14 overflow-hidden rounded border border-[var(--border)]"
               onClick={onThumbClick}
-              title={hasBoth ? 'Hover hoặc click — xem gốc & cắt' : 'Xem ảnh bia'}
+              title={hasBoth ? 'Xem gốc & cắt' : 'Xem ảnh bia'}
             >
               <img key={thumbSrc.slice(0, 80)} src={thumbSrc} alt="" className="h-full w-full object-cover" />
               {hasBoth && (

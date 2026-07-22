@@ -58,8 +58,8 @@ export function ScoresPage() {
 
 function TrainingPlaceholder() {
   return (
-    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border)] py-16 text-center">
-      <Construction size={40} className="mb-3 text-[var(--text-faint)]" />
+    <div className="flex flex-col items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] py-10 text-center">
+      <Construction size={24} className="mb-2 text-[var(--text-faint)]" />
       <h2 className="text-lg font-semibold">Điểm huấn luyện</h2>
       <p className="mt-1 max-w-md text-sm text-[var(--text-muted)]">
         Đang phát triển. Chấm điểm buổi tập vẫn dùng trong chi tiết buổi tập (SessionEvaluation).

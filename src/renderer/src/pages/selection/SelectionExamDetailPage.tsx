@@ -411,10 +411,7 @@ export function SelectionExamDetailView({
 
         <Card className="min-w-0 overflow-x-auto p-4">
           {!activeParticipant ? (
-            <EmptyState
-              title="Chọn VĐV"
-              hint={readOnly ? 'Chọn vận động viên để xem phiếu điểm.' : 'Chọn vận động viên bên trái để nhập phiếu điểm.'}
-            />
+            <EmptyState title="Chưa chọn VĐV" />
           ) : (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">

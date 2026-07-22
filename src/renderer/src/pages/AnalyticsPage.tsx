@@ -48,7 +48,7 @@ export function AnalyticsPage() {
       {isLoading ? (
         <Spinner />
       ) : !trends || trends.length === 0 ? (
-        <EmptyState title="Chưa có dữ liệu" hint="Nhập kết quả buổi tập để xem phân tích" />
+        <EmptyState title="Chưa có dữ liệu phân tích" />
       ) : (
         <div className="space-y-4">
           <Card className="p-4">

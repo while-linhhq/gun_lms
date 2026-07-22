@@ -110,7 +110,6 @@ export function SelectionExamsTab() {
       {exams?.length === 0 ? (
         <EmptyState
           title="Chưa có kỳ thi tuyển"
-          hint="Tạo kỳ thi mới để chấm điểm theo form chuẩn (APM, SPP, STP, RFP)."
         />
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

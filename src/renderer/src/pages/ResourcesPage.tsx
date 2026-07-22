@@ -245,12 +245,7 @@ export function ResourcesPage() {
             {ledgerLoading ? (
               <Spinner />
             ) : ledger.length === 0 ? (
-              <EmptyState
-                title="Chưa có mốc nào"
-                hint={ledgerFor.resource_type === 'gun'
-                  ? 'Nhập tồn kho ban đầu hoặc chốt buổi tập để ghi sổ mượn.'
-                  : 'Thêm tồn kho hoặc chốt buổi tập để bắt đầu ghi nhận lịch sử.'}
-              />
+              <EmptyState title="Chưa có lịch sử kho" />
             ) : (
               <>
               <div className="overflow-x-auto rounded-lg border border-[var(--border)]">

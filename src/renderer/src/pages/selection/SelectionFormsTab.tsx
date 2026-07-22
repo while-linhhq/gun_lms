@@ -124,10 +124,7 @@ export function SelectionFormsTab({
   if (!nav.contentId) {
     if (embedded) return null;
     return (
-      <EmptyState
-        title="Chọn nội dung trước"
-        hint="Click vào APM / SPP / STP / RFP trên cây bên trái."
-      />
+      <EmptyState title="Chưa chọn nội dung" />
     );
   }
 

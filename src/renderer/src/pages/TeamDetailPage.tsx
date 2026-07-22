@@ -145,7 +145,7 @@ export function TeamDetailPage() {
 
       <PageHeader
         title={team.name}
-        subtitle={team.description || 'Quản lý thành viên và buổi tập của đội'}
+        subtitle={team.description || undefined}
         actions={
           <div className="flex flex-wrap gap-2">
             <Button variant="ghost" onClick={() => setEditOpen(true)} title="Sửa thông tin đội">

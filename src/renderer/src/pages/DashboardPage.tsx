@@ -214,7 +214,6 @@ export function DashboardPage() {
       {/* ── Header ── */}
       <PageHeader
         title="Tổng quan"
-        subtitle="Bức tranh tổng thể đội tuyển · cập nhật thời gian thực"
         actions={
           <div className="flex gap-2">
             {import.meta.env.DEV && (

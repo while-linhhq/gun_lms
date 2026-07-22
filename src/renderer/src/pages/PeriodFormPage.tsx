@@ -130,7 +130,6 @@ export function PeriodFormPage() {
     <div className="space-y-5 pb-8">
       <PageHeader
         title={title}
-        subtitle="Soạn thảo kế hoạch huấn luyện của đội (tuần, tháng, năm) trực tiếp."
         actions={
           <div className="flex gap-2">
             <Button onClick={() => nav('/plans')}>

@@ -53,14 +53,14 @@ export function Avatar({
         alt={name}
         width={width}
         height={height}
-        className="shrink-0 rounded-lg object-cover ring-2 ring-white shadow-[var(--shadow-sm)]"
+        className="shrink-0 rounded-md object-cover ring-1 ring-[var(--border)]"
         style={{ width, height, maxWidth: width, maxHeight: height }}
       />
     );
   }
   return (
     <div
-      className="flex shrink-0 items-center justify-center rounded-lg font-semibold text-white ring-2 ring-white shadow-[var(--shadow-sm)]"
+      className="flex shrink-0 items-center justify-center rounded-md font-semibold text-white ring-1 ring-[var(--border)]"
       style={{ width, height, background: bg, fontSize: width * 0.42 }}
       aria-label={name}
     >
@@ -116,7 +116,7 @@ export function AvatarUpload({
             </Button>
           )}
         </div>
-        <p className="text-xs text-[var(--text-faint)]">Ảnh chân dung 3:4, tối đa 8MB.</p>
+        <p className="text-xs text-[var(--text-faint)]">3:4 · tối đa 8 MB</p>
         {error && <p className="text-xs text-[var(--ring-red)]">{error}</p>}
       </div>
     </div>
@@ -131,7 +131,7 @@ export function Card({
   return (
     <div
       className={cn(
-        'rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-sm)]',
+        'rounded-lg border border-[var(--border)] bg-[var(--surface)]',
         className,
       )}
       {...props}
@@ -152,11 +152,10 @@ export function HeroCard({
   return (
     <div
       className={cn(
-        'relative overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-md)]',
+        'relative overflow-hidden rounded-lg border border-[var(--border)] border-t-2 border-t-[var(--gold)] bg-[var(--surface)]',
         className,
       )}
     >
-      <div className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-[var(--gold)] via-[var(--ring-yellow)] to-[var(--accent)]" />
       {children}
     </div>
   );
@@ -196,16 +195,14 @@ export function Button({
   ...rest
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: BtnVariant; size?: BtnSize }) {
   const base =
-    'inline-flex items-center gap-1.5 rounded-lg font-semibold transition-all shadow-[var(--shadow-sm)] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]';
+    'inline-flex items-center gap-1.5 rounded-md font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]';
   const sizes: Record<BtnSize, string> = {
     sm: 'px-2.5 py-1.5 text-xs',
     md: 'px-3.5 py-2 text-sm',
   };
   const variants: Record<BtnVariant, string> = {
-    primary:
-      'bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] shadow-[var(--shadow-md)] hover:shadow-[0_6px_18px_rgba(0,87,183,0.30)]',
-    gold:
-      'bg-[var(--gold)] text-[var(--navy)] hover:bg-[var(--gold-deep)] shadow-[var(--shadow-md)] hover:shadow-[0_6px_18px_rgba(242,176,30,0.35)]',
+    primary: 'bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)]',
+    gold: 'bg-[var(--gold)] text-[var(--navy)] hover:bg-[var(--gold-deep)]',
     default:
       'border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--bg-hover)]',
     ghost: 'shadow-none text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]',
@@ -223,7 +220,7 @@ export function Input({ className, ...rest }: React.InputHTMLAttributes<HTMLInpu
   return (
     <input
       className={cn(
-        'w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none transition-shadow placeholder:text-[var(--text-faint)] focus:border-[var(--accent)] focus:shadow-[var(--ring-focus)]',
+        'w-full rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none transition-colors placeholder:text-[var(--text-faint)] focus:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/20',
         className,
       )}
       {...rest}
@@ -238,7 +235,7 @@ export function Textarea({
   return (
     <textarea
       className={cn(
-        'w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none transition-shadow placeholder:text-[var(--text-faint)] focus:border-[var(--accent)] focus:shadow-[var(--ring-focus)]',
+        'w-full rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none transition-colors placeholder:text-[var(--text-faint)] focus:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/20',
         className,
       )}
       {...rest}
@@ -254,7 +251,7 @@ export function Select({
   return (
     <select
       className={cn(
-        'w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none transition-shadow focus:border-[var(--accent)] focus:shadow-[var(--ring-focus)]',
+        'w-full rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm outline-none transition-colors focus:border-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]/20',
         className,
       )}
       {...rest}
@@ -304,7 +301,7 @@ export function Badge({
     purple: 'bg-purple-50 text-purple-700 ring-1 ring-purple-200',
   };
   return (
-    <span className={cn('inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold', colors[color], className)}>
+    <span className={cn('inline-flex rounded-md px-2 py-0.5 text-xs font-semibold', colors[color], className)}>
       {children}
     </span>
   );
@@ -328,23 +325,22 @@ export function Modal({
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--navy)]/50 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--navy)]/55 p-4"
       onClick={onClose}
     >
       <div
         className={cn(
-          'max-h-[90vh] w-full overflow-auto rounded-2xl bg-[var(--surface)] shadow-[var(--shadow-lg)]',
+          'max-h-[90vh] w-full overflow-auto rounded-lg border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-lg)]',
           xl ? 'max-w-4xl' : wide ? 'max-w-3xl' : 'max-w-lg',
         )}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* gold accent bar */}
-        <div className="h-1 w-full bg-gradient-to-r from-[var(--gold)] via-[var(--ring-yellow)] to-[var(--accent)]" />
         <div className="flex items-center justify-between px-5 py-4">
           <h2 className="text-base font-bold text-[var(--text)]">{title}</h2>
           <button
             onClick={onClose}
-            className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
+            className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            aria-label="Đóng"
           >
             ✕
           </button>
@@ -357,10 +353,7 @@ export function Modal({
 
 export function EmptyState({ title, hint }: { title: string; hint?: string }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border-strong)] py-16 text-center">
-      <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[var(--bg-hover)]">
-        <span className="text-2xl">🎯</span>
-      </div>
+    <div className="flex flex-col items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-10 text-center">
       <p className="text-sm font-semibold text-[var(--text)]">{title}</p>
       {hint && <p className="mt-1 text-xs text-[var(--text-muted)]">{hint}</p>}
     </div>

@@ -117,10 +117,7 @@ export function SelectionScoringTab({
   if (!nav.contentId) {
     if (embedded) return null;
     return (
-      <EmptyState
-        title="Chọn nội dung trước"
-        hint="Một phiên chấm = Giải × Nội dung × Ngày. Mỗi VĐV có một phiếu điểm riêng."
-      />
+      <EmptyState title="Chưa chọn nội dung" />
     );
   }
 
@@ -145,7 +142,6 @@ export function SelectionScoringTab({
       {!exams?.length ? (
         <EmptyState
           title="Chưa có phiên chấm"
-          hint="Tạo phiên mới — VĐV lấy từ pool thi tuyển cùng giới tính."
         />
       ) : (
         <div className="space-y-2">
