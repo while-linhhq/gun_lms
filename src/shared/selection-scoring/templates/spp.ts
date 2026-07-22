@@ -1,4 +1,5 @@
 import type { SppComputed, SppEventConfig, SppScorePayload, SppSeriesInput, SppStageInput } from '../types';
+import { normalizeSimShots } from '../simulated-targets';
 
 export const SPP_SERIES_PER_STAGE = 6;
 export const SPP_MAX_SERIES_SCORE = 50;
@@ -55,6 +56,7 @@ function normSeries(src: unknown, n: number): SppSeriesInput[] {
       score: r.score != null && !Number.isNaN(Number(r.score)) ? Number(r.score) : null,
       target_image: typeof r.target_image === 'string' ? r.target_image : null,
       target_image_crop: typeof r.target_image_crop === 'string' ? r.target_image_crop : null,
+      sim_shots: normalizeSimShots(r.sim_shots),
       elapsed_seconds: r.elapsed_seconds != null && !Number.isNaN(Number(r.elapsed_seconds))
         ? Number(r.elapsed_seconds)
         : null,

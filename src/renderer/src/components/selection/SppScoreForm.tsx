@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import type { SppScorePayload } from '@shared/selection-scoring/types';
 import { parseSppConfig } from '@shared/selection-scoring/templates/spp';
 import { formatDurationSeconds, parseTimeInputToSeconds } from '@shared/selection-scoring/format-time';
-import { TargetImageCell } from '@/components/selection/TargetImageCell';
+import { SimTargetCell } from '@/components/selection/SimTargetCell';
 import {
   ScoreSheet,
   ScoreSheetTable,
@@ -22,27 +22,32 @@ interface Props {
   computed: Record<string, unknown> | null;
   onChange: (payload: SppScorePayload) => void;
   onImageSaved?: () => void;
+  readOnly?: boolean;
 }
 
 const numInputCls = 'h-8 w-full max-w-[4.5rem] mx-auto tabular-nums text-center text-sm';
 
 function SppStageTable({
   stageLabel,
+  stageIdx,
   series,
   stageTotal,
   maxSeriesScore,
   onUpdate,
   onImageSaved,
+  readOnly,
 }: {
   stageLabel: string;
+  stageIdx: 0 | 1;
   series: SppScorePayload['stages'][0]['series'];
   stageTotal: number;
   maxSeriesScore: number;
   onUpdate: (seriesIdx: number, patch: Partial<SppScorePayload['stages'][0]['series'][0]>) => void;
   onImageSaved?: () => void;
+  readOnly?: boolean;
 }) {
   return (
-    <ScoreSheet title={`SPP — ${stageLabel}`} subtitle="25m Sport Pistol">
+    <ScoreSheet title={`SPP — ${stageLabel}`} subtitle="25m Sport Pistol · chấm trên bia giả lập">
       <ScoreSheetTable>
         <ScoreSheetHead>
           <ScoreSheetHeadCell className="text-left w-24" />
@@ -54,38 +59,47 @@ function SppStageTable({
         <tbody>
           <ScoreSheetBodyRow>
             <ScoreSheetRowLabel>Điểm</ScoreSheetRowLabel>
-            {series.map((s, i) => (
-              <ScoreSheetCell key={i}>
-                <Input
-                  type="number"
-                  min={0}
-                  max={maxSeriesScore}
-                  className={numInputCls}
-                  value={s.score ?? ''}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    onUpdate(i, { score: v === '' ? null : Number(v) });
-                  }}
-                />
-              </ScoreSheetCell>
-            ))}
+            {series.map((s, i) => {
+              const fromSim = !!(s.sim_shots && s.sim_shots.length);
+              return (
+                <ScoreSheetCell key={i}>
+                  <Input
+                    type="number"
+                    min={0}
+                    max={maxSeriesScore}
+                    disabled={readOnly || fromSim}
+                    title={fromSim ? 'Tự sinh từ bia giả lập' : undefined}
+                    className={numInputCls}
+                    value={s.score ?? ''}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      onUpdate(i, { score: v === '' ? null : Number(v) });
+                    }}
+                  />
+                </ScoreSheetCell>
+              );
+            })}
             <ScoreSheetComputed highlight>{stageTotal}</ScoreSheetComputed>
           </ScoreSheetBodyRow>
 
           <ScoreSheetBodyRow>
-            <ScoreSheetRowLabel>Bia</ScoreSheetRowLabel>
+            <ScoreSheetRowLabel>Bia giả lập</ScoreSheetRowLabel>
             {series.map((s, i) => (
               <ScoreSheetCell key={i}>
-                <TargetImageCell
+                <SimTargetCell
                   cell
-                  value={s.target_image}
-                  cropValue={s.target_image_crop}
-                  onChange={(v) => onUpdate(i, {
-                    target_image: v,
-                    target_image_crop: v && v === s.target_image ? s.target_image_crop : null,
+                  templateId="SPP"
+                  maxShots={5}
+                  label={`S${stageIdx + 1} · L${i + 1}`}
+                  shots={s.sim_shots}
+                  readOnly={readOnly}
+                  onChange={(sim_shots, derived) => onUpdate(i, {
+                    sim_shots,
+                    score: derived.score,
+                    target_image: null,
+                    target_image_crop: null,
                   })}
-                  onCropChange={(v) => onUpdate(i, { target_image_crop: v })}
-                  onImageSaved={onImageSaved}
+                  onSaved={onImageSaved}
                 />
               </ScoreSheetCell>
             ))}
@@ -97,6 +111,7 @@ function SppStageTable({
             {series.map((s, i) => (
               <ScoreSheetCell key={i}>
                 <Input
+                  disabled={readOnly}
                   className="h-8 w-full max-w-[4rem] mx-auto text-center text-xs tabular-nums"
                   placeholder="phút"
                   value={scoreTimeInputValue(s.elapsed_seconds)}
@@ -115,7 +130,7 @@ function SppStageTable({
   );
 }
 
-export function SppScoreForm({ payload, configJson, computed, onChange, onImageSaved }: Props) {
+export function SppScoreForm({ payload, configJson, computed, onChange, onImageSaved, readOnly }: Props) {
   const config = useMemo(() => parseSppConfig(configJson), [configJson]);
   const stageTotals = (computed?.stage_totals as number[] | undefined) ?? [0, 0];
 
@@ -143,18 +158,25 @@ export function SppScoreForm({ payload, configJson, computed, onChange, onImageS
       {([0, 1] as const).map((stageIdx) => (
         <SppStageTable
           key={stageIdx}
+          stageIdx={stageIdx}
           stageLabel={`Stage ${stageIdx + 1}`}
           series={payload.stages[stageIdx].series}
           stageTotal={stageTotals[stageIdx]}
           maxSeriesScore={config.max_series_score}
           onUpdate={(i, patch) => updateSeries(stageIdx, i, patch)}
           onImageSaved={onImageSaved}
+          readOnly={readOnly}
         />
       ))}
 
       <div>
         <span className="mb-1 block text-xs font-medium text-[var(--text-muted)]">Ghi chú</span>
-        <Textarea rows={2} value={payload.note ?? ''} onChange={(e) => onChange({ ...payload, note: e.target.value || null })} />
+        <Textarea
+          rows={2}
+          disabled={readOnly}
+          value={payload.note ?? ''}
+          onChange={(e) => onChange({ ...payload, note: e.target.value || null })}
+        />
       </div>
     </div>
   );

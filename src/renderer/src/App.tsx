@@ -33,9 +33,9 @@ import { TeamDetailPage } from '@/pages/TeamDetailPage';
 import { ScoresPage } from '@/pages/ScoresPage';
 import { ScoreColumnDetailPage } from '@/pages/ScoreColumnDetailPage';
 import { SelectionModulePage } from '@/pages/selection/SelectionModulePage';
-import { SelectionAthletesTab } from '@/pages/selection/SelectionAthletesTab';
 import { SelectionExplorerPage } from '@/pages/selection/SelectionExplorerPage';
 import { SelectionExamDetailPage } from '@/pages/selection/SelectionExamDetailPage';
+import { SelectionTargetsTab } from '@/pages/selection/SelectionTargetsTab';
 
 interface NavItem {
   to: string;
@@ -185,9 +185,11 @@ export function App() {
             <Route path="/analytics" element={<AnalyticsPage />} />
             <Route path="/journal" element={<JournalPage />} />
             <Route path="/selection" element={<SelectionModulePage />}>
-              <Route path="athletes" element={<SelectionAthletesTab />} />
+              <Route path="athletes" element={<RedirectToSetup />} />
               <Route path="setup/scoring/:id" element={<RedirectScoringDetail />} />
-              <Route path="setup" element={<SelectionExplorerPage />} />
+              <Route path="setup" element={<SelectionExplorerPage mode="setup" />} />
+              <Route path="results" element={<SelectionExplorerPage mode="results" />} />
+              <Route path="targets" element={<SelectionTargetsTab />} />
               <Route path="specialty" element={<RedirectToSetup />} />
               <Route path="competitions" element={<RedirectToSetup />} />
               <Route path="contents" element={<RedirectToSetup />} />

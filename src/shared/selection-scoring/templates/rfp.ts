@@ -1,4 +1,5 @@
 import type { RfpComputed, RfpEventConfig, RfpPhasePair, RfpRoundInput, RfpScorePayload } from '../types';
+import { normalizeSimShots } from '../simulated-targets';
 
 export const RFP_MAX_GRAND_TOTAL = 600;
 
@@ -63,6 +64,7 @@ function normRound(src: unknown): RfpRoundInput {
     s4: normPair(r.s4),
     target_image: typeof r.target_image === 'string' ? r.target_image : null,
     target_image_crop: typeof r.target_image_crop === 'string' ? r.target_image_crop : null,
+    sim_shots: normalizeSimShots(r.sim_shots),
   };
 }
 

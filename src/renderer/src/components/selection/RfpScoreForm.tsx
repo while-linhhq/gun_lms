@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import type { RfpScorePayload, RfpPhasePair } from '@shared/selection-scoring/types';
 import { parseRfpConfig } from '@shared/selection-scoring/templates/rfp';
-import { TargetImageCell } from '@/components/selection/TargetImageCell';
+import { SimTargetCell } from '@/components/selection/SimTargetCell';
 import {
   ScoreSheet,
   ScoreSheetTable,
@@ -20,6 +20,7 @@ interface Props {
   computed: Record<string, unknown> | null;
   onChange: (payload: RfpScorePayload) => void;
   onImageSaved?: () => void;
+  readOnly?: boolean;
 }
 
 const numInputCls = 'h-8 w-full max-w-[3.25rem] tabular-nums text-center text-sm';
@@ -27,14 +28,17 @@ const numInputCls = 'h-8 w-full max-w-[3.25rem] tabular-nums text-center text-sm
 function PhasePairCell({
   pair,
   onChange,
+  disabled,
 }: {
   pair: RfpPhasePair;
   onChange: (side: 'l1' | 'l2', val: string) => void;
+  disabled?: boolean;
 }) {
   return (
     <div className="flex items-center justify-center gap-1">
       <Input
         type="number"
+        disabled={disabled}
         className={numInputCls}
         value={pair.l1 ?? ''}
         onChange={(e) => onChange('l1', e.target.value)}
@@ -42,6 +46,7 @@ function PhasePairCell({
       <span className="text-[var(--text-faint)]">/</span>
       <Input
         type="number"
+        disabled={disabled}
         className={numInputCls}
         value={pair.l2 ?? ''}
         onChange={(e) => onChange('l2', e.target.value)}
@@ -50,7 +55,7 @@ function PhasePairCell({
   );
 }
 
-export function RfpScoreForm({ payload, configJson, computed, onChange, onImageSaved }: Props) {
+export function RfpScoreForm({ payload, configJson, computed, onChange, onImageSaved, readOnly }: Props) {
   const config = useMemo(() => parseRfpConfig(configJson), [configJson]);
   const roundTotals = (computed?.round_totals as number[] | undefined) ?? [0, 0];
 
@@ -69,7 +74,7 @@ export function RfpScoreForm({ payload, configJson, computed, onChange, onImageS
     <div className="space-y-3">
       <ScoreSheet
         title="RFP — 25m Rapid Fire Pistol Men"
-        subtitle="Điểm số (Ghi theo từng loạt 5 viên)"
+        subtitle="Điểm số (Ghi theo từng loạt 5 viên) · bia giả lập ghi phát chạm"
         footer={`Ngưỡng đạt: ${config.pass_threshold} · Tối đa chung: ${config.max_grand_total}`}
       >
         <ScoreSheetTable className="min-w-[720px]">
@@ -88,7 +93,7 @@ export function RfpScoreForm({ payload, configJson, computed, onChange, onImageS
               4s
               <div className="text-[10px] font-normal normal-case">L1 / L2</div>
             </ScoreSheetHeadCell>
-            <ScoreSheetHeadCell>Điểm chạm</ScoreSheetHeadCell>
+            <ScoreSheetHeadCell>Bia giả lập</ScoreSheetHeadCell>
             <ScoreSheetHeadCell>Tổng đợt</ScoreSheetHeadCell>
             <ScoreSheetHeadCell>Tổng chung</ScoreSheetHeadCell>
           </ScoreSheetHead>
@@ -99,6 +104,7 @@ export function RfpScoreForm({ payload, configJson, computed, onChange, onImageS
                 <ScoreSheetCell>
                   <Input
                     type="number"
+                    disabled={readOnly}
                     className="h-8 w-full max-w-[4rem] mx-auto tabular-nums text-center text-sm"
                     value={payload.rounds[roundIdx].trial.score ?? ''}
                     onChange={(e) => {
@@ -110,42 +116,46 @@ export function RfpScoreForm({ payload, configJson, computed, onChange, onImageS
                 <ScoreSheetCell>
                   <PhasePairCell
                     pair={payload.rounds[roundIdx].s8}
+                    disabled={readOnly}
                     onChange={(side, val) => updatePair(roundIdx, 's8', side, val)}
                   />
                 </ScoreSheetCell>
                 <ScoreSheetCell>
                   <PhasePairCell
                     pair={payload.rounds[roundIdx].s6}
+                    disabled={readOnly}
                     onChange={(side, val) => updatePair(roundIdx, 's6', side, val)}
                   />
                 </ScoreSheetCell>
                 <ScoreSheetCell>
                   <PhasePairCell
                     pair={payload.rounds[roundIdx].s4}
+                    disabled={readOnly}
                     onChange={(side, val) => updatePair(roundIdx, 's4', side, val)}
                   />
                 </ScoreSheetCell>
                 <ScoreSheetCell>
-                  <TargetImageCell
+                  <SimTargetCell
                     cell
-                    value={payload.rounds[roundIdx].target_image}
-                    cropValue={payload.rounds[roundIdx].target_image_crop}
-                    onChange={(v) => updateRound(roundIdx, {
-                      target_image: v,
-                      target_image_crop: v && v === payload.rounds[roundIdx].target_image
-                        ? payload.rounds[roundIdx].target_image_crop
-                        : null,
+                    templateId="RFP"
+                    trial
+                    label={`Đợt ${roundIdx + 1}`}
+                    shots={payload.rounds[roundIdx].sim_shots}
+                    readOnly={readOnly}
+                    onChange={(sim_shots) => updateRound(roundIdx, {
+                      sim_shots,
+                      target_image: null,
+                      target_image_crop: null,
                     })}
-                    onCropChange={(v) => updateRound(roundIdx, { target_image_crop: v })}
-                    onImageSaved={onImageSaved}
+                    onSaved={onImageSaved}
                   />
                 </ScoreSheetCell>
                 <ScoreSheetComputed>{roundTotals[roundIdx]}</ScoreSheetComputed>
                 {roundIdx === 0 ? (
                   <ScoreSheetComputed highlight rowSpan={2}>
-                  <div>{String(computed?.grand_total ?? '—')}</div>
-                  <div className="mt-1 text-[10px] font-normal text-[var(--text-muted)]">Tổng chung</div>
-                </ScoreSheetComputed>
+                    <div>{String(computed?.grand_total ?? '—')}</div>
+                    <div className="mt-1 text-[10px] font-normal text-[var(--text-muted)]">Tổng chung</div>
+                  </ScoreSheetComputed>
                 ) : null}
               </ScoreSheetBodyRow>
             ))}
@@ -155,7 +165,12 @@ export function RfpScoreForm({ payload, configJson, computed, onChange, onImageS
 
       <div>
         <span className="mb-1 block text-xs font-medium text-[var(--text-muted)]">Ghi chú</span>
-        <Textarea rows={2} value={payload.note ?? ''} onChange={(e) => onChange({ ...payload, note: e.target.value || null })} />
+        <Textarea
+          rows={2}
+          disabled={readOnly}
+          value={payload.note ?? ''}
+          onChange={(e) => onChange({ ...payload, note: e.target.value || null })}
+        />
       </div>
     </div>
   );

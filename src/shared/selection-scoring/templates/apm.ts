@@ -1,4 +1,5 @@
 import type { ApmComputed, ApmEventConfig, ApmScorePayload, ApmSeriesInput } from '../types';
+import { normalizeSimShots } from '../simulated-targets';
 
 export const APM_SERIES_COUNT = 6;
 export const APM_MAX_SERIES_SCORE = 100;
@@ -49,6 +50,7 @@ export function normalizeApmPayload(
     ? {
         target_image: typeof obj.trial.target_image === 'string' ? obj.trial.target_image : null,
         target_image_crop: typeof obj.trial.target_image_crop === 'string' ? obj.trial.target_image_crop : null,
+        sim_shots: normalizeSimShots((obj.trial as { sim_shots?: unknown }).sim_shots),
         note: typeof obj.trial.note === 'string' ? obj.trial.note : null,
       }
     : base.trial;
@@ -64,6 +66,7 @@ export function normalizeApmPayload(
         : null,
       target_image: typeof row.target_image === 'string' ? row.target_image : null,
       target_image_crop: typeof row.target_image_crop === 'string' ? row.target_image_crop : null,
+      sim_shots: normalizeSimShots(row.sim_shots),
       elapsed_seconds: row.elapsed_seconds != null && !Number.isNaN(Number(row.elapsed_seconds))
         ? Number(row.elapsed_seconds)
         : null,

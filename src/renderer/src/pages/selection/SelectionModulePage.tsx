@@ -1,230 +1,124 @@
-// Thi tuyển module shell — VĐV | Thiết lập (Explorer).
+// Thi tuyển module shell — tabs: Thiết lập | Kết quả | Bia giả lập.
 
 import { NavLink, Outlet, Navigate, useLocation } from 'react-router-dom';
-
 import { useQuery } from '@tanstack/react-query';
-
 import { Trophy } from 'lucide-react';
-
 import { ipc } from '@/lib/ipc';
-
 import { cn } from '@/components/ui';
-
 import { genderDisplay } from '@/lib/gender';
-
 import { SelectionNavProvider, useSelectionNav } from './selection-context';
 
+type TabMode = 'setup' | 'results' | 'targets';
 
+const PRIMARY_TABS: { to: string; label: string; mode: TabMode }[] = [
+  { to: '/selection/setup', label: 'Thiết lập', mode: 'setup' },
+  { to: '/selection/results', label: 'Kết quả', mode: 'results' },
+  { to: '/selection/targets', label: 'Bia giả lập', mode: 'targets' },
+];
 
-const PRIMARY_TABS = [
-
-  { to: '/selection/athletes', label: 'VĐV', isSetup: false },
-
-  { to: '/selection/setup', label: 'Thiết lập', isSetup: true },
-
-] as const;
-
-
-
-function isSetupPath(pathname: string) {
-
-  return pathname.startsWith('/selection/setup')
-
-    || pathname.startsWith('/selection/specialty')
-
-    || pathname.startsWith('/selection/competitions')
-
-    || pathname.startsWith('/selection/contents')
-
-    || pathname.startsWith('/selection/forms')
-
-    || pathname.startsWith('/selection/scoring');
-
+function tabMode(pathname: string): TabMode {
+  if (pathname.startsWith('/selection/results')) return 'results';
+  if (pathname.startsWith('/selection/targets')) return 'targets';
+  return 'setup';
 }
 
-
-
 function SelectionBreadcrumb() {
-
   const nav = useSelectionNav();
-
   const { data: labels } = useQuery({
-
     queryKey: ['selectionNav', 'getContextLabels', nav.seasonId, nav.competitionId, nav.contentId],
-
     queryFn: () => ipc<{
-
       season?: { gender: string; year: number } | null;
-
       competition?: { name: string } | null;
-
       content?: { name: string; scoring_template: string } | null;
-
     }>('selectionNav:getContextLabels', {
-
       seasonId: nav.seasonId,
-
       competitionId: nav.competitionId,
-
       contentId: nav.contentId,
-
     }),
-
     enabled: !!(nav.seasonId || nav.competitionId || nav.contentId),
-
   });
 
-
-
   const parts: string[] = [];
-
   const season = labels?.season;
-
   if (season) parts.push(`${genderDisplay(season.gender)} · ${season.year}`);
-
   else if (nav.gender) parts.push(genderDisplay(nav.gender));
-
   else if (nav.year) parts.push(String(nav.year));
 
-
-
   if (labels?.competition?.name) parts.push(labels.competition.name);
-
   else if (nav.competitionId) parts.push(`Giải #${nav.competitionId}`);
 
-
-
   if (labels?.content?.name) parts.push(`${labels.content.name} (${labels.content.scoring_template})`);
-
   else if (nav.contentId) parts.push(`Nội dung #${nav.contentId}`);
-
-
 
   if (parts.length === 0) return null;
 
   return (
-
     <p className="text-xs text-[var(--text-muted)]">
-
       Đang chọn: {parts.join(' → ')}
-
     </p>
-
   );
-
 }
-
-
 
 function SelectionModuleInner() {
-
   const location = useLocation();
-
   if (location.pathname === '/selection' || location.pathname === '/selection/') {
-
-    return <Navigate to="/selection/athletes" replace />;
-
+    return <Navigate to="/selection/setup" replace />;
   }
 
+  const mode = tabMode(location.pathname);
+  const showTreeBreadcrumb = mode === 'setup' || mode === 'results';
 
-
-  const onSetup = isSetupPath(location.pathname);
-
-
+  const subtitle =
+    mode === 'results'
+      ? 'Xem kết quả chấm điểm theo nội dung — chọn trên cây bên trái'
+      : mode === 'targets'
+        ? 'Danh mục bia chuẩn ISSF — thử click chấm phát trên mặt bia'
+        : 'Thiết lập thi tuyển — Nam/Nữ (pool VĐV) → Năm → Giải → Nội dung';
 
   return (
-
     <div className="space-y-4">
-
       <div>
-
         <div className="flex items-center gap-2">
-
           <Trophy size={24} className="text-[var(--gold)]" />
-
           <h1 className="text-2xl font-bold">Thi tuyển</h1>
-
         </div>
-
-        <p className="mt-1 text-sm text-[var(--text-muted)]">
-
-          {onSetup
-
-            ? 'Thiết lập thi tuyển — chọn trên cây bên trái, nội dung hiện bên phải'
-
-            : 'Quản lý pool VĐV tham gia thi tuyển'}
-
-        </p>
-
-        {onSetup && <SelectionBreadcrumb />}
-
+        <p className="mt-1 text-sm text-[var(--text-muted)]">{subtitle}</p>
+        {showTreeBreadcrumb && <SelectionBreadcrumb />}
       </div>
 
-
-
-      <div className="flex gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] p-1">
-
+      <div className="flex flex-wrap gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] p-1">
         {PRIMARY_TABS.map((t) => (
-
           <NavLink
-
             key={t.to}
-
-            to={{ pathname: t.to, search: t.isSetup ? location.search : '' }}
-
-            end={!t.isSetup}
-
-            className={({ isActive }) => {
-
-              const active = t.isSetup ? onSetup : !onSetup;
-
-              return cn(
-
-                'rounded-md px-4 py-2 text-sm font-semibold transition',
-
-                active
-
-                  ? 'bg-[var(--bg)] text-[var(--text)] shadow-sm'
-
-                  : 'text-[var(--text-muted)] hover:text-[var(--text)]',
-
-              );
-
+            to={{
+              pathname: t.to,
+              // Tree context only for setup/results; targets is standalone catalog
+              search: t.mode === 'targets' ? '' : location.search,
             }}
-
+            className={() => {
+              const active = mode === t.mode;
+              return cn(
+                'rounded-md px-4 py-2 text-sm font-semibold transition',
+                active
+                  ? 'bg-[var(--bg)] text-[var(--text)] shadow-sm'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text)]',
+              );
+            }}
           >
-
             {t.label}
-
           </NavLink>
-
         ))}
-
       </div>
-
-
 
       <Outlet />
-
     </div>
-
   );
-
 }
-
-
 
 export function SelectionModulePage() {
-
   return (
-
     <SelectionNavProvider>
-
       <SelectionModuleInner />
-
     </SelectionNavProvider>
-
   );
-
 }
-

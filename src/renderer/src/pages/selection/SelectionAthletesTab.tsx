@@ -1,6 +1,6 @@
-// Pool VĐV thi tuyển — import from master athletes list.
+// Pool VĐV thi tuyển — import from master athletes list (filter by gender when locked).
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2, UserPlus, Search, ChevronRight } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
@@ -23,22 +23,39 @@ interface PoolRow {
   note: string | null;
 }
 
-function openAthleteDetail(nav: ReturnType<typeof useNavigate>, athleteId: number) {
-  nav(`/athletes/${athleteId}?from=selection`, { state: { from: 'selection' } });
+function openAthleteDetail(
+  nav: ReturnType<typeof useNavigate>,
+  athleteId: number,
+  genderLock?: 'male' | 'female',
+) {
+  const sp = new URLSearchParams({ from: 'selection' });
+  if (genderLock) sp.set('gender', genderLock);
+  nav(`/athletes/${athleteId}?${sp.toString()}`, { state: { from: 'selection', gender: genderLock } });
 }
 
-export function SelectionAthletesTab() {
+export function SelectionAthletesTab({
+  genderLock,
+}: {
+  /** When set (Nam/Nữ node), hide gender filter and only show that pool. */
+  genderLock?: 'male' | 'female';
+} = {}) {
   const nav = useNavigate();
+  const [searchParams] = useSearchParams();
   const qc = useQueryClient();
   const { confirm } = useAppDialog();
-  const [genderFilter, setGenderFilter] = useState<GenderFilter>('all');
+  const locked = genderLock
+    ?? (searchParams.get('gender') === 'female' ? 'female' as const
+      : searchParams.get('gender') === 'male' ? 'male' as const
+        : undefined);
+  const [genderFilter, setGenderFilter] = useState<GenderFilter>(locked ?? 'all');
   const [q, setQ] = useState('');
   const [importOpen, setImportOpen] = useState(false);
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  const filterArg = genderFilter === 'all' ? undefined : { gender: genderFilter };
+  const effectiveGender: GenderFilter = locked ?? genderFilter;
+  const filterArg = effectiveGender === 'all' ? undefined : { gender: effectiveGender };
   const { data: pool, isLoading } = useQuery({
     queryKey: ['selectionPool', 'listDetailed', filterArg],
     queryFn: () => ipc<PoolRow[]>('selectionPool:listDetailed', filterArg),
@@ -51,13 +68,13 @@ export function SelectionAthletesTab() {
   const available = useMemo(() => {
     return (allAthletes ?? []).filter((a) => {
       if (poolIds.has(a.id)) return false;
-      if (!matchesGenderFilter(a.gender, genderFilter)) return false;
-      if (genderFilter === 'all' && !matchesGenderFilter(a.gender, 'male') && !matchesGenderFilter(a.gender, 'female')) {
+      if (!matchesGenderFilter(a.gender, effectiveGender)) return false;
+      if (effectiveGender === 'all' && !matchesGenderFilter(a.gender, 'male') && !matchesGenderFilter(a.gender, 'female')) {
         return false;
       }
       return true;
     });
-  }, [allAthletes, poolIds, genderFilter]);
+  }, [allAthletes, poolIds, effectiveGender]);
 
   const filteredPool = useMemo(() => {
     if (!pool) return [];
@@ -96,8 +113,11 @@ export function SelectionAthletesTab() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+        <div className="flex flex-wrap items-center gap-2">
           <Badge color="blue">Pool thi tuyển</Badge>
+          {locked && (
+            <Badge color="purple">{genderDisplay(locked)}</Badge>
+          )}
         </div>
         <Button onClick={() => { setImportOpen(true); setPicked(new Set()); setErr(null); }}>
           <UserPlus size={16} /> Thêm từ danh sách VĐV
@@ -109,17 +129,19 @@ export function SelectionAthletesTab() {
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
           <Input className="pl-9" placeholder="Tìm tên, mã VĐV…" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
-        <Select value={genderFilter} onChange={(e) => setGenderFilter(e.target.value as GenderFilter)} className="w-40">
-          <option value="all">{genderFilterLabel('all')}</option>
-          <option value="male">{genderFilterLabel('male')}</option>
-          <option value="female">{genderFilterLabel('female')}</option>
-        </Select>
+        {!locked && (
+          <Select value={genderFilter} onChange={(e) => setGenderFilter(e.target.value as GenderFilter)} className="w-40">
+            <option value="all">{genderFilterLabel('all')}</option>
+            <option value="male">{genderFilterLabel('male')}</option>
+            <option value="female">{genderFilterLabel('female')}</option>
+          </Select>
+        )}
       </div>
 
       {filteredPool.length === 0 ? (
         <>
           <EmptyState
-            title="Chưa có VĐV trong pool"
+            title={locked ? `Chưa có VĐV ${genderDisplay(locked).toLowerCase()} trong pool` : 'Chưa có VĐV trong pool'}
             hint="Thêm VĐV từ danh sách chính để bắt đầu thi tuyển."
           />
           <div className="flex justify-center">
@@ -142,7 +164,7 @@ export function SelectionAthletesTab() {
                 <tr
                   key={p.id}
                   className="cursor-pointer border-t border-[var(--border)] transition-colors hover:bg-[var(--bg-subtle)]"
-                  onClick={() => openAthleteDetail(nav, p.athlete_id)}
+                  onClick={() => openAthleteDetail(nav, p.athlete_id, locked)}
                 >
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-3">
@@ -186,7 +208,11 @@ export function SelectionAthletesTab() {
 
       <Modal open={importOpen} onClose={() => setImportOpen(false)} title="Thêm VĐV vào pool thi tuyển">
         <div className="space-y-3">
-          <p className="text-sm text-[var(--text-muted)]">Chọn VĐV đã phân loại Nam/Nữ (chưa có trong pool).</p>
+          <p className="text-sm text-[var(--text-muted)]">
+            {locked
+              ? `Chọn VĐV ${genderDisplay(locked).toLowerCase()} (chưa có trong pool).`
+              : 'Chọn VĐV đã phân loại Nam/Nữ (chưa có trong pool).'}
+          </p>
           {err && <p className="text-sm text-red-500">{err}</p>}
           <div className="max-h-64 overflow-y-auto rounded-lg border border-[var(--border)]">
             {available.length === 0 ? (

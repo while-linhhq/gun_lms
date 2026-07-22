@@ -12,18 +12,31 @@ export type SelectionAttendanceStatus =
   | 'incomplete'
   | 'disqualified';
 
+/** Interactive simulated-target hit (normalized coords on face). */
+export interface SimShotMark {
+  id: string;
+  /** -1..1, 0 = center, +x right, +y down */
+  nx: number;
+  ny: number;
+  score: number;
+  innerTen: boolean;
+}
+
 // ---- APM ----
 export interface ApmSeriesInput {
   score: number | null;
   inner_tens: number | null;
   target_image: string | null;
   target_image_crop?: string | null;
+  /** Shots on simulated target; drives score/inner_tens when present. */
+  sim_shots?: SimShotMark[] | null;
   elapsed_seconds: number | null;
 }
 
 export interface ApmTrialInput {
   target_image: string | null;
   target_image_crop?: string | null;
+  sim_shots?: SimShotMark[] | null;
   note?: string | null;
 }
 
@@ -54,6 +67,7 @@ export interface SppSeriesInput {
   score: number | null;
   target_image: string | null;
   target_image_crop?: string | null;
+  sim_shots?: SimShotMark[] | null;
   elapsed_seconds: number | null;
 }
 
@@ -120,6 +134,7 @@ export interface RfpRoundInput {
   s4: RfpPhasePair;
   target_image: string | null;
   target_image_crop?: string | null;
+  sim_shots?: SimShotMark[] | null;
 }
 
 export interface RfpScorePayload {

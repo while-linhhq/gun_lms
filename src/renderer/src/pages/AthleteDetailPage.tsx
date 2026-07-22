@@ -5,6 +5,8 @@ import { useQuery } from '@tanstack/react-query';
 import {
   ArrowLeft, Plus, Pencil, Phone, Cake, CalendarDays, Target,
   TrendingUp, TrendingDown, Crosshair, Activity, Award, Medal,
+  Mail, CreditCard, MapPin, Home, Ruler, Weight, Hash, Users2,
+  ChevronDown, Trophy,
 } from 'lucide-react';
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
@@ -39,17 +41,66 @@ function SkillGroupSelect({
   onChange: (next: SkillGroup) => void;
   disabled?: boolean;
 }) {
+  const [open, setOpen] = useState(false);
+  const current = normalizeSkillGroup(value);
+  const options: { value: SkillGroup; label: string; color: 'gold' | 'blue' | 'green' | 'gray' }[] = [
+    { value: 'group_1', label: 'Nhóm 1', color: 'gold' },
+    { value: 'group_2', label: 'Nhóm 2', color: 'blue' },
+    { value: 'group_3', label: 'Nhóm 3', color: 'green' },
+    { value: 'unclassified', label: 'Chưa phân cấp', color: 'gray' },
+  ];
+  const active = options.find((o) => o.value === current) ?? options[3];
+
   return (
-    <Select
-      value={normalizeSkillGroup(value)}
-      disabled={disabled}
-      onChange={(e) => onChange(e.target.value as SkillGroup)}
-    >
-      <option value="group_1">Nhóm 1</option>
-      <option value="group_2">Nhóm 2</option>
-      <option value="group_3">Nhóm 3</option>
-      <option value="unclassified">Chưa phân cấp</option>
-    </Select>
+    <div className="relative inline-block">
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => setOpen(!open)}
+        className={cn(
+          'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition-all',
+          'ring-1 ring-inset hover:brightness-110',
+          disabled && 'opacity-60 pointer-events-none',
+        )}
+        style={{
+          background: `color-mix(in srgb, var(--${active.color === 'gold' ? 'gold' : active.color === 'blue' ? 'ring-blue' : active.color === 'green' ? 'ring-green' : 'text-muted'}) 12%, transparent)`,
+          color: `var(--${active.color === 'gold' ? 'gold-deep' : active.color === 'blue' ? 'ring-blue' : active.color === 'green' ? 'ring-green' : 'text-muted'})`,
+          boxShadow: 'none',
+          borderColor: 'transparent',
+        }}
+      >
+        <Medal size={12} />
+        {active.label}
+        <ChevronDown size={12} className={cn('transition-transform', open && 'rotate-180')} />
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+          <div className="absolute left-0 top-full z-50 mt-1 min-w-[140px] rounded-lg border border-[var(--border)] bg-[var(--bg)] py-1 shadow-lg">
+            {options.map((o) => (
+              <button
+                key={o.value}
+                type="button"
+                className={cn(
+                  'flex w-full items-center gap-2 px-3 py-1.5 text-xs font-medium transition-colors',
+                  o.value === current
+                    ? 'bg-[var(--bg-subtle)] text-[var(--text)]'
+                    : 'text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]',
+                )}
+                onClick={() => { onChange(o.value); setOpen(false); }}
+              >
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ background: `var(--${o.color === 'gold' ? 'gold' : o.color === 'blue' ? 'ring-blue' : o.color === 'green' ? 'ring-green' : 'text-muted'})` }}
+                />
+                {o.label}
+                {o.value === current && <span className="ml-auto text-[var(--accent)]">✓</span>}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -74,6 +125,11 @@ export function AthleteDetailPage() {
   const returnFromSelection =
     (location.state as { from?: string } | null)?.from === 'selection'
     || searchParams.get('from') === 'selection';
+  const returnSelectionGender = (() => {
+    const fromState = (location.state as { gender?: string } | null)?.gender;
+    const g = fromState ?? searchParams.get('gender');
+    return g === 'male' || g === 'female' ? g : null;
+  })();
   const [tab, setTab] = useState<Tab>('overview');
   const [editOpen, setEditOpen] = useState(false);
   const updateAthlete = useUpdate<AthleteRow>('athletes');
@@ -113,7 +169,8 @@ export function AthleteDetailPage() {
         className="mb-4 flex items-center gap-1 text-sm text-[var(--text-muted)] hover:text-[var(--text)]"
         onClick={() => {
           if (returnFromSelection) {
-            nav('/selection/athletes');
+            const qs = returnSelectionGender ? `?gender=${returnSelectionGender}` : '';
+            nav(`/selection/setup${qs}`);
           } else if (returnTeamId) {
             const resolved = returnTeamTab === 'training-content' ? 'sessions' : returnTeamTab;
             const tab = resolved && resolved !== 'sessions' ? `?tab=${resolved}` : '';
@@ -133,9 +190,6 @@ export function AthleteDetailPage() {
               <h1 className="text-2xl font-bold text-[var(--text)]">{athlete.full_name}</h1>
               <Badge color={athlete.status === 'active' ? 'green' : 'gray'}>
                 {athlete.status === 'active' ? 'Đang tập' : 'Nghỉ'}
-              </Badge>
-              <Badge color={skillGroupBadgeColor(skillGroup)}>
-                Đẳng cấp: {skillGroupLabel(skillGroup)}
               </Badge>
             </div>
             <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-[var(--text-muted)]">
@@ -166,11 +220,7 @@ export function AthleteDetailPage() {
                 </span>
               )}
             </div>
-            <div className="mt-3 flex max-w-sm flex-col gap-1.5">
-              <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
-                <Medal size={13} className="text-[var(--accent)]" />
-                Đẳng cấp
-              </div>
+            <div className="mt-3 flex items-center gap-2">
               <SkillGroupSelect
                 value={skillGroup}
                 disabled={updateAthlete.isPending}
@@ -187,6 +237,33 @@ export function AthleteDetailPage() {
             {athlete.notes}
           </p>
         )}
+
+        {/* Personal details grid */}
+        {(() => {
+          const details: { icon: typeof Phone; label: string; value: string | null | undefined }[] = [
+            { icon: Hash, label: 'Mã VĐV', value: athlete.athlete_code },
+            { icon: CreditCard, label: 'CMND/CCCD', value: athlete.id_card },
+            { icon: Mail, label: 'Email', value: athlete.email },
+            { icon: Users2, label: 'Dân tộc', value: athlete.ethnic_group },
+            { icon: Ruler, label: 'Chiều cao', value: athlete.height_cm != null ? `${athlete.height_cm} cm` : null },
+            { icon: Weight, label: 'Cân nặng', value: athlete.weight_kg != null ? `${athlete.weight_kg} kg` : null },
+            { icon: MapPin, label: 'Địa chỉ', value: athlete.address },
+            { icon: Home, label: 'Ký túc xá', value: athlete.dormitory },
+          ];
+          const filled = details.filter((d) => d.value);
+          if (filled.length === 0) return null;
+          return (
+            <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-2 border-t border-[var(--border)] pt-4 sm:grid-cols-4">
+              {filled.map((d) => (
+                <div key={d.label} className="flex items-center gap-1.5 text-sm">
+                  <d.icon size={14} className="shrink-0 text-[var(--accent)]" />
+                  <span className="text-[var(--text-muted)]">{d.label}:</span>
+                  <span className="font-medium text-[var(--text)]">{d.value}</span>
+                </div>
+              ))}
+            </div>
+          );
+        })()}
       </HeroCard>
 
       {/* Tabs */}
@@ -220,7 +297,7 @@ export function AthleteDetailPage() {
 
 // ---- Overview: stat cards + per-discipline breakdown + latest psych/health ----
 function OverviewTab({ profile }: { profile: AthleteProfile }) {
-  const { stats, byDiscipline, latestPsych, latestHealth, latestFitness } = profile;
+  const { stats, byDiscipline, latestPsych, latestHealth, latestFitness, selectionExams } = profile;
 
   const cards = [
     { label: 'Buổi tập', value: stats.session_count, icon: CalendarDays, ring: 'var(--ring-blue)' },
@@ -272,6 +349,61 @@ function OverviewTab({ profile }: { profile: AthleteProfile }) {
                     <td className="tabular px-4 py-2.5 text-[var(--text-muted)]">{d.session_count}</td>
                     <td className="tabular px-4 py-2.5 font-semibold text-[var(--accent)]">{d.avg_score ?? '—'}</td>
                     <td className="tabular px-4 py-2.5 text-[var(--text-muted)]">{d.best_score ?? '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
+        )}
+      </div>
+
+      {/* Selection / exam history */}
+      <div>
+        <SectionLabel>Lịch sử thi tuyển</SectionLabel>
+        {selectionExams.length === 0 ? (
+          <Card className="p-6 text-center text-sm text-[var(--text-muted)]">Chưa tham gia kỳ thi tuyển nào.</Card>
+        ) : (
+          <Card className="overflow-hidden">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-[var(--border)] text-left text-xs uppercase tracking-wide text-[var(--text-muted)]">
+                  <th className="px-4 py-2.5 font-medium">Kỳ thi</th>
+                  <th className="px-4 py-2.5 font-medium">Nội dung</th>
+                  <th className="px-4 py-2.5 font-medium">Giải</th>
+                  <th className="px-4 py-2.5 font-medium">Ngày</th>
+                  <th className="px-4 py-2.5 text-center font-medium">Xếp hạng</th>
+                  <th className="px-4 py-2.5 text-center font-medium">Trạng thái</th>
+                </tr>
+              </thead>
+              <tbody>
+                {selectionExams.map((ex) => (
+                  <tr key={ex.exam_id} className="border-b border-[var(--border)] last:border-0">
+                    <td className="px-4 py-2.5 font-medium text-[var(--text)]">{ex.exam_name}</td>
+                    <td className="px-4 py-2.5 text-[var(--text-muted)]">{ex.content_name ?? '—'}</td>
+                    <td className="px-4 py-2.5 text-[var(--text-muted)]">
+                      {ex.competition_name ?? '—'}
+                      {ex.season_year ? ` (${ex.season_year})` : ''}
+                    </td>
+                    <td className="px-4 py-2.5 tabular-nums text-[var(--text-muted)]">{ex.exam_date}</td>
+                    <td className="px-4 py-2.5 text-center">
+                      {ex.rank != null ? (
+                        <Badge color={ex.rank <= 3 ? 'gold' : 'gray'}>#{ex.rank}</Badge>
+                      ) : (
+                        <span className="text-[var(--text-faint)]">—</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-2.5 text-center">
+                      <Badge color={
+                        ex.attendance_status === 'present' ? 'green'
+                          : ex.attendance_status === 'absent' ? 'red'
+                          : 'gray'
+                      }>
+                        {ex.attendance_status === 'present' ? 'Có mặt'
+                          : ex.attendance_status === 'absent' ? 'Vắng'
+                          : ex.attendance_status === 'late' ? 'Muộn'
+                          : 'Chờ'}
+                      </Badge>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -352,6 +484,14 @@ function EditModal({
     skill_group: normalizeSkillGroup(a.skill_group),
     notes: a.notes ?? '',
     avatar_path: a.avatar_path ?? '',
+    athlete_code: a.athlete_code ?? '',
+    ethnic_group: a.ethnic_group ?? '',
+    id_card: a.id_card ?? '',
+    email: a.email ?? '',
+    address: a.address ?? '',
+    dormitory: a.dormitory ?? '',
+    height_cm: a.height_cm != null ? String(a.height_cm) : '',
+    weight_kg: a.weight_kg != null ? String(a.weight_kg) : '',
   });
   const [f, setF] = useState(() => emptyFrom(athlete));
   const [avatarErr, setAvatarErr] = useState<string | null>(null);
@@ -386,73 +526,117 @@ function EditModal({
         skill_group: f.skill_group,
         notes: f.notes || null,
         avatar_path: f.avatar_path || null,
+        athlete_code: f.athlete_code || null,
+        ethnic_group: f.ethnic_group || null,
+        id_card: f.id_card || null,
+        email: f.email || null,
+        address: f.address || null,
+        dormitory: f.dormitory || null,
+        height_cm: f.height_cm ? Number(f.height_cm) : null,
+        weight_kg: f.weight_kg ? Number(f.weight_kg) : null,
       },
     });
     onClose();
   };
 
   return (
-    <Modal open={open} onClose={onClose} title="Sửa hồ sơ vận động viên">
-      <div className="space-y-3">
-        <div className="flex justify-center pb-1">
-          <AvatarUpload
-            name={f.full_name || 'VĐV'}
-            value={f.avatar_path || null}
-            onFile={pickAvatar}
-            onClear={() => setF({ ...f, avatar_path: '' })}
-            error={avatarErr}
-          />
-        </div>
-        <div>
-          <Label>Họ và tên</Label>
-          <Input value={f.full_name} onChange={(e) => setF({ ...f, full_name: e.target.value })} />
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <Label>Giới tính</Label>
-            <Select value={f.gender} onChange={(e) => setF({ ...f, gender: e.target.value })}>
-              <option value="male">Nam</option>
-              <option value="female">Nữ</option>
-            </Select>
-          </div>
-          <div>
-            <Label>Ngày sinh</Label>
-            <Input type="date" value={f.dob} onChange={(e) => setF({ ...f, dob: e.target.value })} />
-          </div>
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <Label>Số điện thoại</Label>
-            <Input value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
-          </div>
-          <div>
-            <Label>Ngày vào đội</Label>
-            <Input type="date" value={f.join_date} onChange={(e) => setF({ ...f, join_date: e.target.value })} />
-          </div>
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <Label>Đẳng cấp</Label>
-            <SkillGroupSelect
-              value={f.skill_group}
-              onChange={(next) => setF({ ...f, skill_group: next })}
+    <Modal open={open} onClose={onClose} title="Sửa hồ sơ vận động viên" wide>
+      <div className="-mx-4 -mt-2 max-h-[calc(100vh-18rem)] overflow-y-auto px-4">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          {/* Left column: avatar */}
+          <div className="sticky top-0 flex flex-col items-center gap-2 self-start bg-[var(--bg)] py-2">
+            <AvatarUpload
+              name={f.full_name || 'VĐV'}
+              value={f.avatar_path || null}
+              onFile={pickAvatar}
+              onClear={() => setF({ ...f, avatar_path: '' })}
+              error={avatarErr}
             />
+            <span className="text-xs text-[var(--text-muted)]">Ảnh đại diện</span>
+            <div className="mt-auto flex w-full flex-col gap-2 pt-4">
+              <Button variant="primary" className="w-full" onClick={submit} disabled={update.isPending}>Lưu</Button>
+              <Button className="w-full" onClick={onClose}>Hủy</Button>
+            </div>
           </div>
-          <div>
-            <Label>Trạng thái</Label>
-            <Select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>
-              <option value="active">Đang tập</option>
-              <option value="inactive">Nghỉ</option>
-            </Select>
+
+          {/* Middle + right columns: fields */}
+          <div className="space-y-3 md:col-span-2">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <Label>Mã số VĐV</Label>
+                <Input value={f.athlete_code} onChange={(e) => setF({ ...f, athlete_code: e.target.value })} placeholder="VDV-001" />
+              </div>
+              <div>
+                <Label>Họ và tên</Label>
+                <Input value={f.full_name} onChange={(e) => setF({ ...f, full_name: e.target.value })} />
+              </div>
+              <div>
+                <Label>Giới tính</Label>
+                <Select value={f.gender} onChange={(e) => setF({ ...f, gender: e.target.value })}>
+                  <option value="male">Nam</option>
+                  <option value="female">Nữ</option>
+                </Select>
+              </div>
+              <div>
+                <Label>Ngày sinh</Label>
+                <Input type="date" value={f.dob} onChange={(e) => setF({ ...f, dob: e.target.value })} />
+              </div>
+              <div>
+                <Label>Số điện thoại</Label>
+                <Input value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
+              </div>
+              <div>
+                <Label>Ngày vào đội</Label>
+                <Input type="date" value={f.join_date} onChange={(e) => setF({ ...f, join_date: e.target.value })} />
+              </div>
+              <div>
+                <Label>CMND/CCCD</Label>
+                <Input value={f.id_card} onChange={(e) => setF({ ...f, id_card: e.target.value })} />
+              </div>
+              <div>
+                <Label>Email</Label>
+                <Input value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
+              </div>
+              <div>
+                <Label>Dân tộc</Label>
+                <Input value={f.ethnic_group} onChange={(e) => setF({ ...f, ethnic_group: e.target.value })} />
+              </div>
+              <div>
+                <Label>Đẳng cấp</Label>
+                <SkillGroupSelect
+                  value={f.skill_group}
+                  onChange={(next) => setF({ ...f, skill_group: next })}
+                />
+              </div>
+              <div>
+                <Label>Chiều cao (cm)</Label>
+                <Input type="number" value={f.height_cm} onChange={(e) => setF({ ...f, height_cm: e.target.value })} placeholder="170" />
+              </div>
+              <div>
+                <Label>Cân nặng (kg)</Label>
+                <Input type="number" value={f.weight_kg} onChange={(e) => setF({ ...f, weight_kg: e.target.value })} placeholder="65" />
+              </div>
+              <div>
+                <Label>Trạng thái</Label>
+                <Select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>
+                  <option value="active">Đang tập</option>
+                  <option value="inactive">Nghỉ</option>
+                </Select>
+              </div>
+            </div>
+            <div>
+              <Label>Địa chỉ</Label>
+              <Input value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} placeholder="Số nhà, đường, quận/huyện..." />
+            </div>
+            <div>
+              <Label>Ký túc xá</Label>
+              <Input value={f.dormitory} onChange={(e) => setF({ ...f, dormitory: e.target.value })} placeholder="Phòng, tầng, khu..." />
+            </div>
+            <div>
+              <Label>Ghi chú</Label>
+              <Textarea rows={3} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} />
+            </div>
           </div>
-        </div>
-        <div>
-          <Label>Ghi chú</Label>
-          <Textarea rows={3} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} />
-        </div>
-        <div className="flex justify-end gap-2 pt-2">
-          <Button onClick={onClose}>Hủy</Button>
-          <Button variant="primary" onClick={submit} disabled={update.isPending}>Lưu</Button>
         </div>
       </div>
     </Modal>
