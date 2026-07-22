@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   ArrowLeft, Plus, Pencil, Phone, Cake, CalendarDays, Target,
   TrendingUp, TrendingDown, Crosshair, Activity, Award, Medal,
+  Mail, CreditCard, MapPin, Home, Ruler, Weight, Hash, Users2,
 } from 'lucide-react';
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
@@ -193,6 +194,33 @@ export function AthleteDetailPage() {
             {athlete.notes}
           </p>
         )}
+
+        {/* Personal details grid */}
+        {(() => {
+          const details: { icon: typeof Phone; label: string; value: string | null | undefined }[] = [
+            { icon: Hash, label: 'Mã VĐV', value: athlete.athlete_code },
+            { icon: CreditCard, label: 'CMND/CCCD', value: athlete.id_card },
+            { icon: Mail, label: 'Email', value: athlete.email },
+            { icon: Users2, label: 'Dân tộc', value: athlete.ethnic_group },
+            { icon: Ruler, label: 'Chiều cao', value: athlete.height_cm != null ? `${athlete.height_cm} cm` : null },
+            { icon: Weight, label: 'Cân nặng', value: athlete.weight_kg != null ? `${athlete.weight_kg} kg` : null },
+            { icon: MapPin, label: 'Địa chỉ', value: athlete.address },
+            { icon: Home, label: 'Ký túc xá', value: athlete.dormitory },
+          ];
+          const filled = details.filter((d) => d.value);
+          if (filled.length === 0) return null;
+          return (
+            <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-2 border-t border-[var(--border)] pt-4 sm:grid-cols-4">
+              {filled.map((d) => (
+                <div key={d.label} className="flex items-center gap-1.5 text-sm">
+                  <d.icon size={14} className="shrink-0 text-[var(--accent)]" />
+                  <span className="text-[var(--text-muted)]">{d.label}:</span>
+                  <span className="font-medium text-[var(--text)]">{d.value}</span>
+                </div>
+              ))}
+            </div>
+          );
+        })()}
       </HeroCard>
 
       {/* Tabs */}
