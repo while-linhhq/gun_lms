@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { computeScoreSheet } from '@shared/selection-scoring/compute';
 import { getTemplate } from '@shared/selection-scoring/registry';
 import type { ScoringTemplateId } from '@shared/selection-scoring/types';
@@ -17,6 +18,8 @@ interface Props {
   /** Saved computed from server; live preview overrides when payload changes. */
   savedComputed?: Record<string, unknown> | null;
   livePreview?: boolean;
+  /** View-only: block interaction (APM uses native disabled; others pointer-events). */
+  readOnly?: boolean;
 }
 
 export function SelectionScoreForm({
@@ -27,6 +30,7 @@ export function SelectionScoreForm({
   onImageSaved,
   savedComputed,
   livePreview = true,
+  readOnly = false,
 }: Props) {
   const tpl = getTemplate(templateId);
   if (!tpl?.implemented) return null;
@@ -35,19 +39,22 @@ export function SelectionScoreForm({
     ? computeScoreSheet(templateId, payload, configJson)
     : (savedComputed ?? computeScoreSheet(templateId, payload, configJson));
 
+  let form: ReactNode = null;
   switch (templateId as ScoringTemplateId) {
     case 'APM':
-      return (
+      form = (
         <ApmScoreForm
           payload={payload as ApmScorePayload}
           configJson={configJson}
           computed={computed}
           onChange={onChange as (p: ApmScorePayload) => void}
           onImageSaved={onImageSaved}
+          readOnly={readOnly}
         />
       );
+      break;
     case 'SPP':
-      return (
+      form = (
         <SppScoreForm
           payload={payload as SppScorePayload}
           configJson={configJson}
@@ -56,8 +63,9 @@ export function SelectionScoreForm({
           onImageSaved={onImageSaved}
         />
       );
+      break;
     case 'STP':
-      return (
+      form = (
         <StpScoreForm
           payload={payload as StpScorePayload}
           configJson={configJson}
@@ -65,8 +73,9 @@ export function SelectionScoreForm({
           onChange={onChange as (p: StpScorePayload) => void}
         />
       );
+      break;
     case 'RFP':
-      return (
+      form = (
         <RfpScoreForm
           payload={payload as RfpScorePayload}
           configJson={configJson}
@@ -75,9 +84,16 @@ export function SelectionScoreForm({
           onImageSaved={onImageSaved}
         />
       );
+      break;
     default:
       return null;
   }
+
+  // ponytail: SPP/STP/RFP lack readOnly props — CSS gate until forms need field-level a11y
+  if (readOnly && templateId !== 'APM') {
+    return <div className="pointer-events-none select-none">{form}</div>;
+  }
+  return form;
 }
 
 export function normalizePayloadForTemplate(

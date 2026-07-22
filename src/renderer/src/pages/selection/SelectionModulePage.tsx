@@ -1,11 +1,21 @@
-// Thi tuyển module shell — thiết lập (Explorer: Nam/Nữ → năm → giải → nội dung).
+// Thi tuyển module shell — tabs: Thiết lập | Kết quả (cùng layout cây).
 
-import { Outlet, Navigate, useLocation } from 'react-router-dom';
+import { NavLink, Outlet, Navigate, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Trophy } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
+import { cn } from '@/components/ui';
 import { genderDisplay } from '@/lib/gender';
 import { SelectionNavProvider, useSelectionNav } from './selection-context';
+
+const PRIMARY_TABS = [
+  { to: '/selection/setup', label: 'Thiết lập', mode: 'setup' as const },
+  { to: '/selection/results', label: 'Kết quả', mode: 'results' as const },
+] as const;
+
+function isResultsPath(pathname: string) {
+  return pathname.startsWith('/selection/results');
+}
 
 function SelectionBreadcrumb() {
   const nav = useSelectionNav();
@@ -50,6 +60,8 @@ function SelectionModuleInner() {
     return <Navigate to="/selection/setup" replace />;
   }
 
+  const onResults = isResultsPath(location.pathname);
+
   return (
     <div className="space-y-4">
       <div>
@@ -58,9 +70,31 @@ function SelectionModuleInner() {
           <h1 className="text-2xl font-bold">Thi tuyển</h1>
         </div>
         <p className="mt-1 text-sm text-[var(--text-muted)]">
-          Thiết lập thi tuyển — chọn Nam/Nữ để thêm VĐV, rồi Năm → Giải → Nội dung
+          {onResults
+            ? 'Xem kết quả chấm điểm theo nội dung — chọn trên cây bên trái'
+            : 'Thiết lập thi tuyển — Nam/Nữ (pool VĐV) → Năm → Giải → Nội dung'}
         </p>
         <SelectionBreadcrumb />
+      </div>
+
+      <div className="flex gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] p-1">
+        {PRIMARY_TABS.map((t) => (
+          <NavLink
+            key={t.to}
+            to={{ pathname: t.to, search: location.search }}
+            className={() => {
+              const active = t.mode === 'results' ? onResults : !onResults;
+              return cn(
+                'rounded-md px-4 py-2 text-sm font-semibold transition',
+                active
+                  ? 'bg-[var(--bg)] text-[var(--text)] shadow-sm'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text)]',
+              );
+            }}
+          >
+            {t.label}
+          </NavLink>
+        ))}
       </div>
 
       <Outlet />

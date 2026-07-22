@@ -67,11 +67,14 @@ function scoreSummary(templateId: string, comp: Record<string, unknown>): string
 export function SelectionExamDetailView({
   examId,
   embedded = false,
+  readOnly = false,
   onBack,
   onDeleted,
 }: {
   examId: number;
   embedded?: boolean;
+  /** View-only: hide mutate actions, forms non-editable. */
+  readOnly?: boolean;
   onBack?: () => void;
   onDeleted?: () => void;
 }) {
@@ -79,18 +82,23 @@ export function SelectionExamDetailView({
   const location = useLocation();
   const fromSelectionModule = location.pathname.startsWith('/selection/');
   const isSetupExplorer = location.pathname.startsWith('/selection/setup');
+  const isResultsExplorer = location.pathname.startsWith('/selection/results');
   const scoringSearch = (() => {
     const sp = new URLSearchParams(location.search);
     if (isSetupExplorer && !sp.get('view')) sp.set('view', 'scoring');
     const qs = sp.toString();
     return qs ? `?${qs}` : '';
   })();
-  const scoringListPath = isSetupExplorer
-    ? `/selection/setup${scoringSearch}`
-    : fromSelectionModule
-      ? `/selection/setup${location.search}`
-      : '/scores';
-  const listBackLabel = embedded ? 'Danh sách phiếu' : (fromSelectionModule ? 'Danh sách phiên chấm' : 'Điểm (legacy)');
+  const scoringListPath = isResultsExplorer
+    ? `/selection/results${location.search}`
+    : isSetupExplorer
+      ? `/selection/setup${scoringSearch}`
+      : fromSelectionModule
+        ? `/selection/setup${location.search}`
+        : '/scores';
+  const listBackLabel = embedded
+    ? (readOnly ? 'Danh sách phiên' : 'Danh sách phiếu')
+    : (fromSelectionModule ? 'Danh sách phiên chấm' : 'Điểm (legacy)');
   const qc = useQueryClient();
   const { confirm } = useAppDialog();
   const [activeParticipantId, setActiveParticipantId] = useState<number | null>(null);
@@ -150,7 +158,11 @@ export function SelectionExamDetailView({
     return computeScoreSheet(exam.scoring_template, draftPayload, exam.config_json);
   }, [exam, draftPayload]);
 
-  const livePassed = liveComputed?.passed === true;
+  const livePassed = (() => {
+    if (liveComputed) return liveComputed.passed === true;
+    if (!activeParticipant) return false;
+    return parseComputed(activeParticipant.score_computed_json).passed === true;
+  })();
 
   const openParticipant = (p: ParticipantRow) => {
     setActiveParticipantId(p.id);
@@ -328,8 +340,13 @@ export function SelectionExamDetailView({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Badge color="green">Form {exam.scoring_template}</Badge>
-          <Button onClick={openEditExam}><Pencil size={14} /> Sửa</Button>
-          <Button variant="danger" onClick={() => void deleteExam()}><Trash2 size={14} /> Xóa kỳ thi</Button>
+          {readOnly && <Badge color="blue">Chỉ xem</Badge>}
+          {!readOnly && (
+            <>
+              <Button onClick={openEditExam}><Pencil size={14} /> Sửa</Button>
+              <Button variant="danger" onClick={() => void deleteExam()}><Trash2 size={14} /> Xóa kỳ thi</Button>
+            </>
+          )}
         </div>
       </div>
 
@@ -340,9 +357,11 @@ export function SelectionExamDetailView({
         <Card className={cn('overflow-hidden p-0', !embedded && 'xl:max-h-[calc(100vh-12rem)]')}>
           <div className="flex items-center justify-between border-b border-[var(--border)] px-4 py-3">
             <span className="text-sm font-semibold">Danh sách VĐV ({participants.length})</span>
-            <Button className="px-2 py-1.5 text-xs" onClick={() => setAddOpen(true)}>
-              <UserPlus size={14} />
-            </Button>
+            {!readOnly && (
+              <Button className="px-2 py-1.5 text-xs" onClick={() => setAddOpen(true)}>
+                <UserPlus size={14} />
+              </Button>
+            )}
           </div>
           <ul className="max-h-[520px] overflow-y-auto">
             {participants.length === 0 ? (
@@ -371,16 +390,18 @@ export function SelectionExamDetailView({
                         <PassBadge passed={comp.passed === true} />
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      className="shrink-0 text-[var(--text-faint)] hover:text-[var(--ring-red)]"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void removeParticipant(p.id, p.full_name);
-                      }}
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                    {!readOnly && (
+                      <button
+                        type="button"
+                        className="shrink-0 text-[var(--text-faint)] hover:text-[var(--ring-red)]"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void removeParticipant(p.id, p.full_name);
+                        }}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
                   </li>
                 );
               })
@@ -390,7 +411,10 @@ export function SelectionExamDetailView({
 
         <Card className="min-w-0 overflow-x-auto p-4">
           {!activeParticipant ? (
-            <EmptyState title="Chọn VĐV" hint="Chọn vận động viên bên trái để nhập phiếu điểm." />
+            <EmptyState
+              title="Chọn VĐV"
+              hint={readOnly ? 'Chọn vận động viên để xem phiếu điểm.' : 'Chọn vận động viên bên trái để nhập phiếu điểm.'}
+            />
           ) : (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -406,14 +430,21 @@ export function SelectionExamDetailView({
                 </div>
                 <div className="w-48">
                   <span className="mb-1 block text-xs font-medium text-[var(--text-muted)]">Điểm danh thi</span>
-                  <Select
-                    value={activeParticipant.attendance_status}
-                    onChange={(e) => void updateAttendance(activeParticipant.id, e.target.value)}
-                  >
-                    {SELECTION_ATTENDANCE_OPTIONS.map((s) => (
-                      <option key={s} value={s}>{SELECTION_ATTENDANCE_LABELS[s]}</option>
-                    ))}
-                  </Select>
+                  {readOnly ? (
+                    <p className="rounded-md border border-[var(--border)] bg-[var(--bg-subtle)] px-3 py-2 text-sm">
+                      {SELECTION_ATTENDANCE_LABELS[activeParticipant.attendance_status as keyof typeof SELECTION_ATTENDANCE_LABELS]
+                        ?? activeParticipant.attendance_status}
+                    </p>
+                  ) : (
+                    <Select
+                      value={activeParticipant.attendance_status}
+                      onChange={(e) => void updateAttendance(activeParticipant.id, e.target.value)}
+                    >
+                      {SELECTION_ATTENDANCE_OPTIONS.map((s) => (
+                        <option key={s} value={s}>{SELECTION_ATTENDANCE_LABELS[s]}</option>
+                      ))}
+                    </Select>
+                  )}
                 </div>
               </div>
 
@@ -425,9 +456,11 @@ export function SelectionExamDetailView({
                     templateId={exam.scoring_template}
                     configJson={exam.config_json}
                     payload={draftPayload}
-                    onChange={handlePayloadChange}
-                    onImageSaved={autoSaveAfterImage}
-                    livePreview
+                    onChange={readOnly ? () => {} : handlePayloadChange}
+                    onImageSaved={readOnly ? undefined : autoSaveAfterImage}
+                    livePreview={!readOnly}
+                    savedComputed={parseComputed(activeParticipant.score_computed_json)}
+                    readOnly={readOnly}
                   />
 
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)] px-4 py-3">
@@ -442,15 +475,17 @@ export function SelectionExamDetailView({
                     </div>
                   </div>
 
-                  <div className="flex justify-end">
-                    <Button
-                      variant={dirty ? 'primary' : 'ghost'}
-                      onClick={() => void saveScore()}
-                      disabled={saving || !dirty}
-                    >
-                      <Save size={16} /> {saving ? 'Đang lưu...' : dirty ? 'Lưu phiếu điểm' : 'Đã lưu'}
-                    </Button>
-                  </div>
+                  {!readOnly && (
+                    <div className="flex justify-end">
+                      <Button
+                        variant={dirty ? 'primary' : 'ghost'}
+                        onClick={() => void saveScore()}
+                        disabled={saving || !dirty}
+                      >
+                        <Save size={16} /> {saving ? 'Đang lưu...' : dirty ? 'Lưu phiếu điểm' : 'Đã lưu'}
+                      </Button>
+                    </div>
+                  )}
                 </>
               ) : null}
             </div>
@@ -458,72 +493,76 @@ export function SelectionExamDetailView({
         </Card>
       </div>
 
-      <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Thêm VĐV vào kỳ thi">
-        <div className="space-y-3">
-          <p className="text-sm text-[var(--text-muted)]">
-            {data.exam.team_id
-              ? `Chỉ hiển thị VĐV trong đội có giới tính khớp (${genderDisplay(exam.event_gender)}).`
-              : `Chỉ hiển thị VĐV trong pool thi tuyển (${genderDisplay(exam.event_gender)}).`}
-          </p>
-          {availableToAdd.length === 0 ? (
-            <p className="text-sm text-[var(--text-faint)]">Không còn VĐV phù hợp để thêm.</p>
-          ) : (
-            <ul className="max-h-64 space-y-1 overflow-y-auto">
-              {availableToAdd.map((m) => (
-                <li key={m.athlete_id}>
-                  <label className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-[var(--bg-subtle)]">
-                    <input
-                      type="checkbox"
-                      checked={addIds.includes(m.athlete_id)}
-                      onChange={(e) => {
-                        setAddIds((prev) =>
-                          e.target.checked
-                            ? [...prev, m.athlete_id]
-                            : prev.filter((id) => id !== m.athlete_id),
-                        );
-                      }}
-                    />
-                    <span>{m.full_name}</span>
-                  </label>
-                </li>
-              ))}
-            </ul>
-          )}
-          <div className="flex justify-end gap-2">
-            <Button onClick={() => setAddOpen(false)}>Hủy</Button>
-            <Button variant="primary" onClick={() => void addAthletes()} disabled={!addIds.length}>
-              Thêm ({addIds.length})
-            </Button>
-          </div>
-        </div>
-      </Modal>
+      {!readOnly && (
+        <>
+          <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Thêm VĐV vào kỳ thi">
+            <div className="space-y-3">
+              <p className="text-sm text-[var(--text-muted)]">
+                {data.exam.team_id
+                  ? `Chỉ hiển thị VĐV trong đội có giới tính khớp (${genderDisplay(exam.event_gender)}).`
+                  : `Chỉ hiển thị VĐV trong pool thi tuyển (${genderDisplay(exam.event_gender)}).`}
+              </p>
+              {availableToAdd.length === 0 ? (
+                <p className="text-sm text-[var(--text-faint)]">Không còn VĐV phù hợp để thêm.</p>
+              ) : (
+                <ul className="max-h-64 space-y-1 overflow-y-auto">
+                  {availableToAdd.map((m) => (
+                    <li key={m.athlete_id}>
+                      <label className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-[var(--bg-subtle)]">
+                        <input
+                          type="checkbox"
+                          checked={addIds.includes(m.athlete_id)}
+                          onChange={(e) => {
+                            setAddIds((prev) =>
+                              e.target.checked
+                                ? [...prev, m.athlete_id]
+                                : prev.filter((id) => id !== m.athlete_id),
+                            );
+                          }}
+                        />
+                        <span>{m.full_name}</span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="flex justify-end gap-2">
+                <Button onClick={() => setAddOpen(false)}>Hủy</Button>
+                <Button variant="primary" onClick={() => void addAthletes()} disabled={!addIds.length}>
+                  Thêm ({addIds.length})
+                </Button>
+              </div>
+            </div>
+          </Modal>
 
-      <Modal open={editOpen} onClose={() => setEditOpen(false)} title="Sửa kỳ thi">
-        <div className="space-y-3">
-          <div>
-            <span className="mb-1 block text-xs font-medium text-[var(--text-muted)]">Tên kỳ thi</span>
-            <Input value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} />
-          </div>
-          <div>
-            <span className="mb-1 block text-xs font-medium text-[var(--text-muted)]">Ngày thi</span>
-            <Input type="date" value={editForm.exam_date} onChange={(e) => setEditForm({ ...editForm, exam_date: e.target.value })} />
-          </div>
-          <div>
-            <span className="mb-1 block text-xs font-medium text-[var(--text-muted)]">Địa điểm</span>
-            <Input value={editForm.location} onChange={(e) => setEditForm({ ...editForm, location: e.target.value })} />
-          </div>
-          <div>
-            <span className="mb-1 block text-xs font-medium text-[var(--text-muted)]">Ghi chú</span>
-            <Textarea rows={2} value={editForm.note} onChange={(e) => setEditForm({ ...editForm, note: e.target.value })} />
-          </div>
-          <div className="flex justify-end gap-2">
-            <Button onClick={() => setEditOpen(false)}>Hủy</Button>
-            <Button variant="primary" onClick={() => void saveExamMeta()} disabled={!editForm.name.trim()}>
-              Lưu
-            </Button>
-          </div>
-        </div>
-      </Modal>
+          <Modal open={editOpen} onClose={() => setEditOpen(false)} title="Sửa kỳ thi">
+            <div className="space-y-3">
+              <div>
+                <span className="mb-1 block text-xs font-medium text-[var(--text-muted)]">Tên kỳ thi</span>
+                <Input value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} />
+              </div>
+              <div>
+                <span className="mb-1 block text-xs font-medium text-[var(--text-muted)]">Ngày thi</span>
+                <Input type="date" value={editForm.exam_date} onChange={(e) => setEditForm({ ...editForm, exam_date: e.target.value })} />
+              </div>
+              <div>
+                <span className="mb-1 block text-xs font-medium text-[var(--text-muted)]">Địa điểm</span>
+                <Input value={editForm.location} onChange={(e) => setEditForm({ ...editForm, location: e.target.value })} />
+              </div>
+              <div>
+                <span className="mb-1 block text-xs font-medium text-[var(--text-muted)]">Ghi chú</span>
+                <Textarea rows={2} value={editForm.note} onChange={(e) => setEditForm({ ...editForm, note: e.target.value })} />
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button onClick={() => setEditOpen(false)}>Hủy</Button>
+                <Button variant="primary" onClick={() => void saveExamMeta()} disabled={!editForm.name.trim()}>
+                  Lưu
+                </Button>
+              </div>
+            </div>
+          </Modal>
+        </>
+      )}
 
       <Toast message={toast} visible={toastVisible} />
     </div>

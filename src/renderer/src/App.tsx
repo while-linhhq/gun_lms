@@ -186,7 +186,8 @@ export function App() {
             <Route path="/selection" element={<SelectionModulePage />}>
               <Route path="athletes" element={<RedirectToSetup />} />
               <Route path="setup/scoring/:id" element={<RedirectScoringDetail />} />
-              <Route path="setup" element={<SelectionExplorerPage />} />
+              <Route path="setup" element={<SelectionExplorerPage mode="setup" />} />
+              <Route path="results" element={<SelectionExplorerPage mode="results" />} />
               <Route path="specialty" element={<RedirectToSetup />} />
               <Route path="competitions" element={<RedirectToSetup />} />
               <Route path="contents" element={<RedirectToSetup />} />
