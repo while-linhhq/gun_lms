@@ -10,6 +10,7 @@ import wasmUrl from 'sql.js/dist/sql-wasm.wasm?url';
 import { SCHEMA_DDL } from '@shared/ddl';
 import { createHandlers, type DbLike, type StmtLike } from '@shared/handlers';
 import { seedDemo } from '@shared/seed';
+import { isPersistedMutation } from './lib/persistence-channels';
 
 const STORAGE_KEY = 'gun_lms_db_v1';
 const IDB_NAME = 'gun_lms';
@@ -451,30 +452,13 @@ export async function installBrowserMock(): Promise<void> {
 
   const allHandlers: Record<string, (...args: any[]) => any> = { ...handlers, ...stubs };
 
-  // Channels that mutate state → persist after running.
-  const TEAM_MUTATING = new Set([
-    'teams:setCaptain', 'teams:addMember', 'teams:removeMember',
-    'teams:duplicate', 'teams:createSession', 'teams:updateSession', 'teams:createWithContent',
-  ]);
-  const isMutating = (channel: string) =>
-    /:(create|update|delete|save|link|unlink)$/.test(channel) ||
-    channel === 'resourceTxn:create' ||
-    channel === 'sessions:equipmentSave' ||
-    channel === 'sessions:saveShootingConfig' ||
-    channel === 'sessions:syncAthleteShooting' ||
-    channel === 'sessions:finalizeInventory' ||
-    channel === 'sessions:reopenInventory' ||
-    channel === 'planFiles:add' ||
-    channel === 'planFiles:delete' ||
-    TEAM_MUTATING.has(channel);
-
   window.api = {
     invoke: async (channel: string, ...args: unknown[]) => {
       const fn = allHandlers[channel];
       if (!fn) return { ok: false, error: `No mock handler for channel: ${channel}` };
       try {
         const data = await fn(...args);
-        if (isMutating(channel)) await persist();
+        if (isPersistedMutation(channel)) await persist();
         return { ok: true, data };
       } catch (err: any) {
         console.error(`[browser-mock:${channel}]`, err);
