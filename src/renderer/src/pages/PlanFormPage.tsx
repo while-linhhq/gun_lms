@@ -153,7 +153,6 @@ export function PlanFormPage() {
     <div className="space-y-5 pb-8">
       <PageHeader
         title={title}
-        subtitle="Đính kèm PDF/DOCX/XLSX và xem trực tiếp trong phần mềm. Ghi chú soạn thảo là tùy chọn."
         actions={
           <div className="flex gap-2">
             <Button onClick={goBack}>

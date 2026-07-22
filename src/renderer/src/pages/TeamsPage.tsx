@@ -55,7 +55,7 @@ export function TeamsPage() {
     <div>
       <PageHeader
         title="Quản lý đội"
-        subtitle="Nhóm VĐV theo đội, quản lý buổi tập và thành viên"
+        subtitle="Thành viên và buổi tập"
         actions={
           <Button variant="primary" onClick={() => setOpen(true)}>
             <Plus size={16} /> Tạo đội mới

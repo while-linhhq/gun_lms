@@ -18,10 +18,7 @@ function SelectionExplorerPanel({ mode }: { mode: SelectionExplorerMode }) {
       return <SelectionResultsPanel />;
     }
     return (
-      <EmptyState
-        title="Chọn nội dung trên cây"
-        hint="Nam/Nữ → Năm → Giải → Nội dung để xem kết quả chấm điểm (phiên và phiếu)."
-      />
+      <EmptyState title="Chưa chọn nội dung" />
     );
   }
 
@@ -41,12 +38,7 @@ function SelectionExplorerPanel({ mode }: { mode: SelectionExplorerMode }) {
     return <SelectionAthletesTab genderLock={nav.gender} />;
   }
 
-  return (
-    <EmptyState
-      title="Chọn mục trên cây bên trái"
-      hint="Nam/Nữ (thêm VĐV) → Năm → Giải → Nội dung. Tại nội dung: Form điểm và Chấm điểm."
-    />
-  );
+  return <EmptyState title="Chưa chọn mục" />;
 }
 
 export function SelectionExplorerPage({ mode = 'setup' }: { mode?: SelectionExplorerMode }) {

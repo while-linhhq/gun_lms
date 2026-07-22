@@ -103,10 +103,7 @@ export function SelectionCompetitionsTab({ embedded }: { embedded?: boolean } = 
   if (!nav.gender || !nav.seasonId) {
     if (embedded) return null;
     return (
-      <EmptyState
-        title="Chọn năm trước"
-        hint="Click vào một năm trên cây bên trái (Nam hoặc Nữ)."
-      />
+      <EmptyState title="Chưa chọn năm" />
     );
   }
 

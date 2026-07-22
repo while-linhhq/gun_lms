@@ -69,7 +69,7 @@ export function DisciplinesPage() {
     <div>
       <PageHeader
         title="Nội dung bắn"
-        subtitle="Tự tạo các nội dung như quản lý khóa học — mỗi nội dung có cấu hình riêng"
+        subtitle="Cấu hình nội dung bắn"
         actions={<Button variant="primary" onClick={openCreate}><Plus size={16} /> Thêm nội dung</Button>}
       />
       {isLoading ? (

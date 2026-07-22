@@ -110,7 +110,7 @@ export function CalendarPage() {
     <div>
       <PageHeader
         title="Lịch trình"
-        subtitle="Thời khóa biểu tập luyện, thi đấu và giáo án — di chuột vào ô ngày để thêm sự kiện"
+        subtitle="Tập luyện, thi đấu và giáo án"
       />
 
       <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">

@@ -97,7 +97,6 @@ export function TeamScoresTab({ teamId, teamName }: { teamId: number; teamName: 
     return (
       <EmptyState
         title="Chưa có form điểm"
-        hint="Tạo form đánh giá để nhập điểm VĐV theo kỳ."
       />
     );
   }

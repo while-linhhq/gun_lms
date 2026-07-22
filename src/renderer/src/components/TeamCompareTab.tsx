@@ -111,7 +111,7 @@ export function TeamCompareTab({
       </div>
 
       {selected.length < 2 ? (
-        <EmptyState title="Chọn ít nhất 2 VĐV" hint="Bấm tên VĐV để bắt đầu so sánh." />
+        <EmptyState title="Chọn ít nhất 2 VĐV" />
       ) : isLoading ? (
         <Spinner />
       ) : (

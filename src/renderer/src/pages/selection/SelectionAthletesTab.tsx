@@ -142,7 +142,6 @@ export function SelectionAthletesTab({
         <>
           <EmptyState
             title={locked ? `Chưa có VĐV ${genderDisplay(locked).toLowerCase()} trong pool` : 'Chưa có VĐV trong pool'}
-            hint="Thêm VĐV từ danh sách chính để bắt đầu thi tuyển."
           />
           <div className="flex justify-center">
             <Button onClick={() => setImportOpen(true)}><Plus size={16} /> Thêm VĐV</Button>

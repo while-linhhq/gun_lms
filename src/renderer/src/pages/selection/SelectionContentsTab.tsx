@@ -123,10 +123,7 @@ export function SelectionContentsTab({ embedded }: { embedded?: boolean } = {}) 
   if (!nav.competitionId) {
     if (embedded) return null;
     return (
-      <EmptyState
-        title="Chọn giải trước"
-        hint="Click vào một giải trên cây bên trái."
-      />
+      <EmptyState title="Chưa chọn giải" />
     );
   }
 

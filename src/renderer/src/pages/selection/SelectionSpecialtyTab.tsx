@@ -35,7 +35,7 @@ function YearGrid({
     <div className="space-y-2">
       <h3 className="text-sm font-semibold">{genderDisplay(gender)}</h3>
       {list.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-[var(--border)] px-3 py-6 text-center text-xs text-[var(--text-muted)]">
+        <p className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 py-6 text-center text-xs text-[var(--text-muted)]">
           Chưa có năm
         </p>
       ) : (
