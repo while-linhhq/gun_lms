@@ -81,7 +81,7 @@ export function PlansPage() {
         title="Giáo án & Kế hoạch"
         subtitle="Giáo án, kế hoạch theo đẳng cấp và tiêu hao đạn"
       />
-      <div className="mb-4 flex gap-1 border-b border-[var(--border)]">
+      <div role="tablist" aria-label="Giáo án và kế hoạch" className="mb-4 flex gap-1 overflow-x-auto border-b border-[var(--border)]">
         <TabBtn active={tab === 'board'} onClick={() => setTab('board')}>Kế hoạch</TabBtn>
         <TabBtn active={tab === 'library'} onClick={() => setTab('library')}>Thư viện giáo án</TabBtn>
         <TabBtn active={tab === 'ammo'} onClick={() => setTab('ammo')}>Kế hoạch đạn</TabBtn>
@@ -95,7 +95,9 @@ function TabBtn({ active, onClick, children }: { active: boolean; onClick: () =>
   return (
     <button
       onClick={onClick}
-      className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium ${active ? 'border-[var(--accent)] text-[var(--text)]' : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text)]'}`}
+      aria-selected={active}
+      role="tab"
+      className={`-mb-px rounded-t-md border border-b-2 px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${active ? 'border-[var(--accent)] bg-[var(--accent)] font-semibold text-white' : 'border-transparent text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]'}`}
     >
       {children}
     </button>

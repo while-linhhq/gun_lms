@@ -105,10 +105,10 @@ function Sidebar() {
             to={item.to}
             className={({ isActive }) =>
               cn(
-                'group relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-all',
+                'group relative flex items-center gap-3 rounded-lg border px-3 py-2 text-sm transition-colors',
                 isActive
-                  ? 'bg-white/10 font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
-                  : 'font-medium text-white/60 hover:bg-white/5 hover:text-white',
+                  ? 'border-white/20 bg-white/15 font-bold text-white shadow-[inset_3px_0_0_var(--gold)]'
+                  : 'border-transparent font-medium text-white/60 hover:bg-white/5 hover:text-white',
               )
             }
           >

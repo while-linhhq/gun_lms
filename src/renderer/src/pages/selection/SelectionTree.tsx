@@ -69,8 +69,10 @@ function TreeNode({
   return (
     <div
       className={cn(
-        'group flex min-w-0 items-center gap-1 rounded-md py-1 pr-2 text-sm transition',
-        active ? 'bg-[var(--primary)]/10 text-[var(--text)] font-medium' : 'text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]',
+        'group flex min-w-0 items-center gap-1 rounded-md border py-1.5 pr-2 text-sm transition-colors',
+        active
+          ? 'border-[var(--accent)]/35 bg-[var(--accent)]/12 font-bold text-[var(--accent)] shadow-[inset_3px_0_0_var(--accent)]'
+          : 'border-transparent text-[var(--text-muted)] hover:border-[var(--border)] hover:bg-[var(--surface)] hover:text-[var(--text)]',
       )}
       style={{ paddingLeft: `${8 + depth * 14}px` }}
     >
@@ -93,6 +95,7 @@ function TreeNode({
         type="button"
         className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
         onClick={onSelect}
+        aria-current={active ? 'true' : undefined}
       >
         <span className="shrink-0 opacity-70">{icon}</span>
         <span className="truncate">{label}</span>

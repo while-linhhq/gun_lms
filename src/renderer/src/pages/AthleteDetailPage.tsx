@@ -267,16 +267,18 @@ export function AthleteDetailPage() {
       </HeroCard>
 
       {/* Tabs */}
-      <div className="mb-5 flex gap-1 border-b border-[var(--border)]">
+      <div role="tablist" aria-label="Hồ sơ vận động viên" className="mb-5 flex gap-1 overflow-x-auto border-b border-[var(--border)]">
         {tabs.map((t) => (
           <button
             key={t.key}
             onClick={() => setTab(t.key)}
+            role="tab"
+            aria-selected={tab === t.key}
             className={cn(
-              '-mb-px border-b-2 px-4 py-2 text-sm font-medium transition-colors',
+              '-mb-px whitespace-nowrap rounded-t-md border border-b-2 px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]',
               tab === t.key
-                ? 'border-[var(--accent)] text-[var(--text)]'
-                : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text)]',
+                ? 'border-[var(--accent)] bg-[var(--accent)] font-semibold text-white'
+                : 'border-transparent text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]',
             )}
           >
             {t.label}
