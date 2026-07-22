@@ -1,5 +1,6 @@
 // Explorer layout: cây trái + nội dung phải.
 import { SelectionTree } from './SelectionTree';
+import { SelectionAthletesTab } from './SelectionAthletesTab';
 import { SelectionCompetitionsTab } from './SelectionCompetitionsTab';
 import { SelectionContentsTab } from './SelectionContentsTab';
 import { SelectionContentPanel } from './SelectionContentPanel';
@@ -21,10 +22,15 @@ function SelectionExplorerPanel() {
     return <SelectionCompetitionsTab embedded />;
   }
 
+  // Gender node (Nam/Nữ) — manage selection pool for that specialty
+  if (nav.gender && !nav.seasonId) {
+    return <SelectionAthletesTab genderLock={nav.gender} />;
+  }
+
   return (
     <EmptyState
       title="Chọn mục trên cây bên trái"
-      hint="Nam/Nữ → Năm → Giải → Nội dung. Tại nội dung bạn có thể xem Form điểm và Chấm điểm."
+      hint="Nam/Nữ (thêm VĐV) → Năm → Giải → Nội dung. Tại nội dung bạn có thể xem Form điểm và Chấm điểm."
     />
   );
 }

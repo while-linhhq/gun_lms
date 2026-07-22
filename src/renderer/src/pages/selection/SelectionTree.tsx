@@ -205,15 +205,10 @@ export function SelectionTree() {
       </div>
 
       <div className="flex-1 overflow-y-auto py-2">
-        {seasons.length === 0 ? (
-          <p className="px-3 py-6 text-center text-xs text-[var(--text-muted)]">
-            Chưa có năm — thêm năm bên dưới
-          </p>
-        ) : (
-          GENDERS.map((gender) => {
+        {GENDERS.map((gender) => {
             const genderSeasons = seasons.filter((s) => s.gender === gender);
-            if (genderSeasons.length === 0) return null;
             const genderOpen = expanded.has(gender);
+            const genderActive = nav.gender === gender && !nav.seasonId;
 
             return (
               <div key={gender}>
@@ -221,86 +216,95 @@ export function SelectionTree() {
                   depth={0}
                   label={genderDisplay(gender)}
                   icon={<span className="text-[10px] font-bold">{gender === 'male' ? '♂' : '♀'}</span>}
+                  active={genderActive}
                   expanded={genderOpen}
                   hasChildren
                   onToggle={() => toggle(gender)}
-                  onSelect={() => toggle(gender)}
+                  onSelect={() => {
+                    nav.setGender(gender);
+                    setExpanded((p) => new Set([...p, gender]));
+                  }}
                 />
-                {genderOpen && genderSeasons.map((season) => {
-                  const seasonKey = `s-${season.id}`;
-                  const seasonOpen = expanded.has(seasonKey);
-                  const seasonComps = compsBySeason.get(season.id) ?? [];
-                  const seasonActive = nav.seasonId === season.id && !nav.competitionId;
+                {genderOpen && (
+                  genderSeasons.length === 0 ? (
+                    <p className="px-3 py-2 text-[11px] text-[var(--text-muted)]" style={{ paddingLeft: 36 }}>
+                      Chưa có năm — thêm năm bên dưới
+                    </p>
+                  ) : genderSeasons.map((season) => {
+                    const seasonKey = `s-${season.id}`;
+                    const seasonOpen = expanded.has(seasonKey);
+                    const seasonComps = compsBySeason.get(season.id) ?? [];
+                    const seasonActive = nav.seasonId === season.id && !nav.competitionId;
 
-                  return (
-                    <div key={season.id}>
-                      <TreeNode
-                        depth={1}
-                        label={String(season.year)}
-                        icon={<Calendar size={13} />}
-                        active={seasonActive}
-                        expanded={seasonOpen}
-                        hasChildren={seasonComps.length > 0}
-                        onToggle={() => toggle(seasonKey)}
-                        onSelect={() => {
-                          nav.selectSeason(season);
-                          if (seasonComps.length > 0) setExpanded((p) => new Set([...p, gender, seasonKey]));
-                        }}
-                        suffix={
-                          season.note ? (
-                            <span className="truncate text-[10px] opacity-60">· {season.note}</span>
-                          ) : undefined
-                        }
-                      />
-                      {seasonOpen && seasonComps.map((comp) => {
-                        const compKey = `c-${comp.id}`;
-                        const compOpen = expanded.has(compKey);
-                        const compContents = contentsByComp.get(comp.id) ?? [];
-                        const compActive = nav.competitionId === comp.id && !nav.contentId;
+                    return (
+                      <div key={season.id}>
+                        <TreeNode
+                          depth={1}
+                          label={String(season.year)}
+                          icon={<Calendar size={13} />}
+                          active={seasonActive}
+                          expanded={seasonOpen}
+                          hasChildren={seasonComps.length > 0}
+                          onToggle={() => toggle(seasonKey)}
+                          onSelect={() => {
+                            nav.selectSeason(season);
+                            if (seasonComps.length > 0) setExpanded((p) => new Set([...p, gender, seasonKey]));
+                          }}
+                          suffix={
+                            season.note ? (
+                              <span className="truncate text-[10px] opacity-60">· {season.note}</span>
+                            ) : undefined
+                          }
+                        />
+                        {seasonOpen && seasonComps.map((comp) => {
+                          const compKey = `c-${comp.id}`;
+                          const compOpen = expanded.has(compKey);
+                          const compContents = contentsByComp.get(comp.id) ?? [];
+                          const compActive = nav.competitionId === comp.id && !nav.contentId;
 
-                        return (
-                          <div key={comp.id}>
-                            <TreeNode
-                              depth={2}
-                              label={comp.name}
-                              icon={<Trophy size={13} className="text-[var(--gold)]" />}
-                              active={compActive}
-                              expanded={compOpen}
-                              hasChildren={compContents.length > 0}
-                              onToggle={() => toggle(compKey)}
-                              onSelect={() => {
-                                nav.selectCompetition(comp, season);
-                                if (compContents.length > 0) {
-                                  setExpanded((p) => new Set([...p, gender, seasonKey, compKey]));
-                                }
-                              }}
-                            />
-                            {compOpen && compContents.map((content) => (
+                          return (
+                            <div key={comp.id}>
                               <TreeNode
-                                key={content.id}
-                                depth={3}
-                                label={content.name}
-                                icon={<Crosshair size={13} className="text-[var(--primary)]" />}
-                                active={nav.contentId === content.id}
-                                hasChildren={false}
-                                onSelect={() => nav.selectContent(content, comp, season)}
-                                suffix={
-                                  <span className="shrink-0 rounded bg-[var(--bg)] px-1 text-[10px] font-medium">
-                                    {content.scoring_template}
-                                  </span>
-                                }
+                                depth={2}
+                                label={comp.name}
+                                icon={<Trophy size={13} className="text-[var(--gold)]" />}
+                                active={compActive}
+                                expanded={compOpen}
+                                hasChildren={compContents.length > 0}
+                                onToggle={() => toggle(compKey)}
+                                onSelect={() => {
+                                  nav.selectCompetition(comp, season);
+                                  if (compContents.length > 0) {
+                                    setExpanded((p) => new Set([...p, gender, seasonKey, compKey]));
+                                  }
+                                }}
                               />
-                            ))}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  );
-                })}
+                              {compOpen && compContents.map((content) => (
+                                <TreeNode
+                                  key={content.id}
+                                  depth={3}
+                                  label={content.name}
+                                  icon={<Crosshair size={13} className="text-[var(--primary)]" />}
+                                  active={nav.contentId === content.id}
+                                  hasChildren={false}
+                                  onSelect={() => nav.selectContent(content, comp, season)}
+                                  suffix={
+                                    <span className="shrink-0 rounded bg-[var(--bg)] px-1 text-[10px] font-medium">
+                                      {content.scoring_template}
+                                    </span>
+                                  }
+                                />
+                              ))}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })
+                )}
               </div>
             );
-          })
-        )}
+          })}
       </div>
 
       <div className="border-t border-[var(--border)] p-2">

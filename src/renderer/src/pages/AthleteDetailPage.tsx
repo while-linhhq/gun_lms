@@ -74,6 +74,11 @@ export function AthleteDetailPage() {
   const returnFromSelection =
     (location.state as { from?: string } | null)?.from === 'selection'
     || searchParams.get('from') === 'selection';
+  const returnSelectionGender = (() => {
+    const fromState = (location.state as { gender?: string } | null)?.gender;
+    const g = fromState ?? searchParams.get('gender');
+    return g === 'male' || g === 'female' ? g : null;
+  })();
   const [tab, setTab] = useState<Tab>('overview');
   const [editOpen, setEditOpen] = useState(false);
   const updateAthlete = useUpdate<AthleteRow>('athletes');
@@ -113,7 +118,8 @@ export function AthleteDetailPage() {
         className="mb-4 flex items-center gap-1 text-sm text-[var(--text-muted)] hover:text-[var(--text)]"
         onClick={() => {
           if (returnFromSelection) {
-            nav('/selection/athletes');
+            const qs = returnSelectionGender ? `?gender=${returnSelectionGender}` : '';
+            nav(`/selection/setup${qs}`);
           } else if (returnTeamId) {
             const resolved = returnTeamTab === 'training-content' ? 'sessions' : returnTeamTab;
             const tab = resolved && resolved !== 'sessions' ? `?tab=${resolved}` : '';
