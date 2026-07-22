@@ -358,6 +358,14 @@ function EditModal({
     skill_group: normalizeSkillGroup(a.skill_group),
     notes: a.notes ?? '',
     avatar_path: a.avatar_path ?? '',
+    athlete_code: a.athlete_code ?? '',
+    ethnic_group: a.ethnic_group ?? '',
+    id_card: a.id_card ?? '',
+    email: a.email ?? '',
+    address: a.address ?? '',
+    dormitory: a.dormitory ?? '',
+    height_cm: a.height_cm != null ? String(a.height_cm) : '',
+    weight_kg: a.weight_kg != null ? String(a.weight_kg) : '',
   });
   const [f, setF] = useState(() => emptyFrom(athlete));
   const [avatarErr, setAvatarErr] = useState<string | null>(null);
@@ -392,73 +400,117 @@ function EditModal({
         skill_group: f.skill_group,
         notes: f.notes || null,
         avatar_path: f.avatar_path || null,
+        athlete_code: f.athlete_code || null,
+        ethnic_group: f.ethnic_group || null,
+        id_card: f.id_card || null,
+        email: f.email || null,
+        address: f.address || null,
+        dormitory: f.dormitory || null,
+        height_cm: f.height_cm ? Number(f.height_cm) : null,
+        weight_kg: f.weight_kg ? Number(f.weight_kg) : null,
       },
     });
     onClose();
   };
 
   return (
-    <Modal open={open} onClose={onClose} title="Sửa hồ sơ vận động viên">
-      <div className="space-y-3">
-        <div className="flex justify-center pb-1">
-          <AvatarUpload
-            name={f.full_name || 'VĐV'}
-            value={f.avatar_path || null}
-            onFile={pickAvatar}
-            onClear={() => setF({ ...f, avatar_path: '' })}
-            error={avatarErr}
-          />
-        </div>
-        <div>
-          <Label>Họ và tên</Label>
-          <Input value={f.full_name} onChange={(e) => setF({ ...f, full_name: e.target.value })} />
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <Label>Giới tính</Label>
-            <Select value={f.gender} onChange={(e) => setF({ ...f, gender: e.target.value })}>
-              <option value="male">Nam</option>
-              <option value="female">Nữ</option>
-            </Select>
-          </div>
-          <div>
-            <Label>Ngày sinh</Label>
-            <Input type="date" value={f.dob} onChange={(e) => setF({ ...f, dob: e.target.value })} />
-          </div>
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <Label>Số điện thoại</Label>
-            <Input value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
-          </div>
-          <div>
-            <Label>Ngày vào đội</Label>
-            <Input type="date" value={f.join_date} onChange={(e) => setF({ ...f, join_date: e.target.value })} />
-          </div>
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <Label>Đẳng cấp</Label>
-            <SkillGroupSelect
-              value={f.skill_group}
-              onChange={(next) => setF({ ...f, skill_group: next })}
+    <Modal open={open} onClose={onClose} title="Sửa hồ sơ vận động viên" wide>
+      <div className="-mx-4 -mt-2 max-h-[calc(100vh-18rem)] overflow-y-auto px-4">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          {/* Left column: avatar */}
+          <div className="sticky top-0 flex flex-col items-center gap-2 self-start bg-[var(--bg)] py-2">
+            <AvatarUpload
+              name={f.full_name || 'VĐV'}
+              value={f.avatar_path || null}
+              onFile={pickAvatar}
+              onClear={() => setF({ ...f, avatar_path: '' })}
+              error={avatarErr}
             />
+            <span className="text-xs text-[var(--text-muted)]">Ảnh đại diện</span>
+            <div className="mt-auto flex w-full flex-col gap-2 pt-4">
+              <Button variant="primary" className="w-full" onClick={submit} disabled={update.isPending}>Lưu</Button>
+              <Button className="w-full" onClick={onClose}>Hủy</Button>
+            </div>
           </div>
-          <div>
-            <Label>Trạng thái</Label>
-            <Select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>
-              <option value="active">Đang tập</option>
-              <option value="inactive">Nghỉ</option>
-            </Select>
+
+          {/* Middle + right columns: fields */}
+          <div className="space-y-3 md:col-span-2">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <Label>Mã số VĐV</Label>
+                <Input value={f.athlete_code} onChange={(e) => setF({ ...f, athlete_code: e.target.value })} placeholder="VDV-001" />
+              </div>
+              <div>
+                <Label>Họ và tên</Label>
+                <Input value={f.full_name} onChange={(e) => setF({ ...f, full_name: e.target.value })} />
+              </div>
+              <div>
+                <Label>Giới tính</Label>
+                <Select value={f.gender} onChange={(e) => setF({ ...f, gender: e.target.value })}>
+                  <option value="male">Nam</option>
+                  <option value="female">Nữ</option>
+                </Select>
+              </div>
+              <div>
+                <Label>Ngày sinh</Label>
+                <Input type="date" value={f.dob} onChange={(e) => setF({ ...f, dob: e.target.value })} />
+              </div>
+              <div>
+                <Label>Số điện thoại</Label>
+                <Input value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
+              </div>
+              <div>
+                <Label>Ngày vào đội</Label>
+                <Input type="date" value={f.join_date} onChange={(e) => setF({ ...f, join_date: e.target.value })} />
+              </div>
+              <div>
+                <Label>CMND/CCCD</Label>
+                <Input value={f.id_card} onChange={(e) => setF({ ...f, id_card: e.target.value })} />
+              </div>
+              <div>
+                <Label>Email</Label>
+                <Input value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
+              </div>
+              <div>
+                <Label>Dân tộc</Label>
+                <Input value={f.ethnic_group} onChange={(e) => setF({ ...f, ethnic_group: e.target.value })} />
+              </div>
+              <div>
+                <Label>Đẳng cấp</Label>
+                <SkillGroupSelect
+                  value={f.skill_group}
+                  onChange={(next) => setF({ ...f, skill_group: next })}
+                />
+              </div>
+              <div>
+                <Label>Chiều cao (cm)</Label>
+                <Input type="number" value={f.height_cm} onChange={(e) => setF({ ...f, height_cm: e.target.value })} placeholder="170" />
+              </div>
+              <div>
+                <Label>Cân nặng (kg)</Label>
+                <Input type="number" value={f.weight_kg} onChange={(e) => setF({ ...f, weight_kg: e.target.value })} placeholder="65" />
+              </div>
+              <div>
+                <Label>Trạng thái</Label>
+                <Select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>
+                  <option value="active">Đang tập</option>
+                  <option value="inactive">Nghỉ</option>
+                </Select>
+              </div>
+            </div>
+            <div>
+              <Label>Địa chỉ</Label>
+              <Input value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} placeholder="Số nhà, đường, quận/huyện..." />
+            </div>
+            <div>
+              <Label>Ký túc xá</Label>
+              <Input value={f.dormitory} onChange={(e) => setF({ ...f, dormitory: e.target.value })} placeholder="Phòng, tầng, khu..." />
+            </div>
+            <div>
+              <Label>Ghi chú</Label>
+              <Textarea rows={3} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} />
+            </div>
           </div>
-        </div>
-        <div>
-          <Label>Ghi chú</Label>
-          <Textarea rows={3} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} />
-        </div>
-        <div className="flex justify-end gap-2 pt-2">
-          <Button onClick={onClose}>Hủy</Button>
-          <Button variant="primary" onClick={submit} disabled={update.isPending}>Lưu</Button>
         </div>
       </div>
     </Modal>
