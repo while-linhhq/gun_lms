@@ -86,7 +86,10 @@ function SelectionModuleInner() {
         {showTreeBreadcrumb && <SelectionBreadcrumb />}
       </div>
 
-      <div className="flex flex-wrap gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] p-1">
+      <nav
+        aria-label="Màn hình thi tuyển"
+        className="flex flex-wrap gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] p-1"
+      >
         {PRIMARY_TABS.map((t) => (
           <NavLink
             key={t.to}
@@ -98,17 +101,18 @@ function SelectionModuleInner() {
             className={() => {
               const active = mode === t.mode;
               return cn(
-                'rounded-md px-4 py-2 text-sm font-semibold transition',
+                'rounded-md border px-4 py-2 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]',
                 active
-                  ? 'bg-[var(--bg)] text-[var(--text)] shadow-sm'
-                  : 'text-[var(--text-muted)] hover:text-[var(--text)]',
+                  ? 'border-[var(--accent)] bg-[var(--accent)] text-white shadow-sm'
+                  : 'border-transparent text-[var(--text-muted)] hover:border-[var(--border)] hover:bg-[var(--surface)] hover:text-[var(--text)]',
               );
             }}
+            aria-current={mode === t.mode ? 'page' : undefined}
           >
             {t.label}
           </NavLink>
         ))}
-      </div>
+      </nav>
 
       <Outlet />
     </div>

@@ -22,17 +22,23 @@ function ContentViewTabs({
   onSwitch: (view: 'form' | 'scoring') => void;
 }) {
   return (
-    <div className="mb-4 flex gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)]/60 p-1">
+    <div
+      role="tablist"
+      aria-label="Nội dung thi tuyển"
+      className="mb-4 flex gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] p-1"
+    >
       {(['form', 'scoring'] as const).map((v) => (
         <button
           key={v}
           type="button"
+          role="tab"
+          aria-selected={activeView === v}
           onClick={() => onSwitch(v)}
           className={cn(
-            'flex-1 rounded-md px-3 py-1.5 text-sm font-medium transition',
+            'flex-1 rounded-md border px-3 py-2 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]',
             activeView === v
-              ? 'bg-[var(--bg)] text-[var(--text)] shadow-sm'
-              : 'text-[var(--text-muted)] hover:text-[var(--text)]',
+              ? 'border-[var(--accent)] bg-[var(--accent)] text-white shadow-sm'
+              : 'border-transparent text-[var(--text-muted)] hover:bg-[var(--surface)] hover:text-[var(--text)]',
           )}
         >
           {v === 'form' ? 'Form điểm' : 'Chấm điểm'}
