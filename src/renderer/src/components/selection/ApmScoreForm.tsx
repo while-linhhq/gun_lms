@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import type { ApmEventConfig, ApmScorePayload } from '@shared/selection-scoring/types';
 import { parseApmConfig } from '@shared/selection-scoring/templates/apm';
 import { formatDurationSeconds, formatRemainingSeconds, parseTimeInputToSeconds } from '@shared/selection-scoring/format-time';
-import { TargetImageCell } from '@/components/selection/TargetImageCell';
+import { SimTargetCell } from '@/components/selection/SimTargetCell';
 import {
   ScoreSheet,
   ScoreSheetTable,
@@ -48,7 +48,7 @@ export function ApmScoreForm({
     <div className="space-y-3">
       <ScoreSheet
         title="APM — 10m Air Pistol"
-        subtitle="Điểm số (Ghi theo từng loạt 10 viên)"
+        subtitle="Điểm số (Ghi theo từng loạt 10 viên) · chấm trên bia giả lập"
         footer={`Ngưỡng đạt: ${config.pass_threshold} đ · Thời gian: ${formatDurationSeconds(config.time_limit_seconds)}`}
       >
         <ScoreSheetTable>
@@ -69,23 +69,27 @@ export function ApmScoreForm({
               <ScoreSheetCell>
                 <span className="text-xs text-[var(--text-faint)]">—</span>
               </ScoreSheetCell>
-              {payload.series.map((s, i) => (
-                <ScoreSheetCell key={i}>
-                  <Input
-                    type="number"
-                    min={0}
-                    max={config.max_series_score}
-                    step="0.1"
-                    disabled={readOnly}
-                    className={numInputCls}
-                    value={s.score ?? ''}
-                    onChange={(e) => {
-                      const v = e.target.value;
-                      updateSeries(i, { score: v === '' ? null : Number(v) });
-                    }}
-                  />
-                </ScoreSheetCell>
-              ))}
+              {payload.series.map((s, i) => {
+                const fromSim = !!(s.sim_shots && s.sim_shots.length);
+                return (
+                  <ScoreSheetCell key={i}>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={config.max_series_score}
+                      step="0.1"
+                      disabled={readOnly || fromSim}
+                      title={fromSim ? 'Tự sinh từ bia giả lập' : undefined}
+                      className={numInputCls}
+                      value={s.score ?? ''}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        updateSeries(i, { score: v === '' ? null : Number(v) });
+                      }}
+                    />
+                  </ScoreSheetCell>
+                );
+              })}
               <ScoreSheetComputed highlight>
                 {computed?.total_score ?? '—'}
               </ScoreSheetComputed>
@@ -94,58 +98,72 @@ export function ApmScoreForm({
             <ScoreSheetBodyRow>
               <ScoreSheetRowLabel>10x (viên)</ScoreSheetRowLabel>
               <ScoreSheetCell><span className="text-xs text-[var(--text-faint)]">—</span></ScoreSheetCell>
-              {payload.series.map((s, i) => (
-                <ScoreSheetCell key={i}>
-                  <Input
-                    type="number"
-                    min={0}
-                    max={10}
-                    disabled={readOnly}
-                    className={numInputCls}
-                    value={s.inner_tens ?? ''}
-                    onChange={(e) => {
-                      const v = e.target.value;
-                      updateSeries(i, { inner_tens: v === '' ? null : Number(v) });
-                    }}
-                  />
-                </ScoreSheetCell>
-              ))}
+              {payload.series.map((s, i) => {
+                const fromSim = !!(s.sim_shots && s.sim_shots.length);
+                return (
+                  <ScoreSheetCell key={i}>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={10}
+                      disabled={readOnly || fromSim}
+                      title={fromSim ? 'Tự sinh từ bia giả lập' : undefined}
+                      className={numInputCls}
+                      value={s.inner_tens ?? ''}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        updateSeries(i, { inner_tens: v === '' ? null : Number(v) });
+                      }}
+                    />
+                  </ScoreSheetCell>
+                );
+              })}
               <ScoreSheetComputed sub="viên 10x">
                 {computed?.total_inner_tens ?? '—'}
               </ScoreSheetComputed>
             </ScoreSheetBodyRow>
 
             <ScoreSheetBodyRow>
-              <ScoreSheetRowLabel>Ảnh bia</ScoreSheetRowLabel>
+              <ScoreSheetRowLabel>Bia giả lập</ScoreSheetRowLabel>
               <ScoreSheetCell>
-                <TargetImageCell
+                <SimTargetCell
                   cell
-                  value={payload.trial.target_image}
-                  cropValue={payload.trial.target_image_crop}
-                  onChange={(v) => onChange({
+                  templateId="APM"
+                  trial
+                  label="Bắn thử"
+                  shots={payload.trial.sim_shots}
+                  readOnly={readOnly}
+                  onChange={(sim_shots) => onChange({
                     ...payload,
                     trial: {
                       ...payload.trial,
-                      target_image: v,
-                      target_image_crop: v && v === payload.trial.target_image ? payload.trial.target_image_crop : null,
+                      sim_shots,
+                      // clear legacy photo when switching to sim
+                      target_image: null,
+                      target_image_crop: null,
                     },
                   })}
-                  onCropChange={(v) => onChange({ ...payload, trial: { ...payload.trial, target_image_crop: v } })}
-                  onImageSaved={onImageSaved}
+                  onSaved={onImageSaved}
                 />
               </ScoreSheetCell>
               {payload.series.map((s, i) => (
                 <ScoreSheetCell key={i}>
-                  <TargetImageCell
+                  <SimTargetCell
                     cell
-                    value={s.target_image}
-                    cropValue={s.target_image_crop}
-                    onChange={(v) => updateSeries(i, {
-                      target_image: v,
-                      target_image_crop: v && v === s.target_image ? s.target_image_crop : null,
+                    templateId="APM"
+                    withInnerTens
+                    maxShots={10}
+                    label={`Loạt ${i + 1}`}
+                    shots={s.sim_shots}
+                    readOnly={readOnly}
+                    onChange={(sim_shots, derived) => updateSeries(i, {
+                      sim_shots,
+                      score: derived.score,
+                      inner_tens: derived.innerTens,
+                      target_image: null,
+                      target_image_crop: null,
                     })}
-                    onCropChange={(v) => updateSeries(i, { target_image_crop: v })}
-                    onImageSaved={onImageSaved}
+                    onSaved={onImageSaved}
                   />
                 </ScoreSheetCell>
               ))}

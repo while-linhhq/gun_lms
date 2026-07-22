@@ -3,7 +3,7 @@
  * Map: APM→AP10, SPP+STP→PP25, RFP→RFP25.
  */
 
-import type { ScoringTemplateId } from './types';
+import type { ScoringTemplateId, SimShotMark } from './types';
 
 export type SimulatedTargetKind = 'ap10' | 'pp25' | 'rfp25';
 
@@ -136,4 +136,65 @@ export function distMmFromSvg(
   const cy = viewSize / 2;
   const px = Math.hypot(svgX - cx, svgY - cy);
   return (px / (viewSize / 2)) * (face / 2);
+}
+
+/** Distance from face center (mm) for a normalized shot (-1..1 over face radius). */
+export function distMmFromNorm(t: SimulatedTargetDef, nx: number, ny: number): number {
+  const faceR = targetFaceMm(t) / 2;
+  return Math.hypot(nx, ny) * faceR;
+}
+
+export function scoreFromNorm(
+  t: SimulatedTargetDef,
+  nx: number,
+  ny: number,
+): { score: number; innerTen: boolean } {
+  return scoreHitMm(t, distMmFromNorm(t, nx, ny));
+}
+
+export function normalizeSimShots(raw: unknown): SimShotMark[] | null {
+  if (!Array.isArray(raw) || raw.length === 0) return null;
+  const out: SimShotMark[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const r = item as Partial<SimShotMark>;
+    const nx = Number(r.nx);
+    const ny = Number(r.ny);
+    if (!Number.isFinite(nx) || !Number.isFinite(ny)) continue;
+    const score = Number(r.score);
+    out.push({
+      id: typeof r.id === 'string' && r.id ? r.id : `s${out.length}`,
+      nx: Math.max(-1.5, Math.min(1.5, nx)),
+      ny: Math.max(-1.5, Math.min(1.5, ny)),
+      score: Number.isFinite(score) ? score : 0,
+      innerTen: r.innerTen === true,
+    });
+  }
+  return out.length ? out : null;
+}
+
+/** Sum of ring scores from simulated shots (null if no shots). */
+export function sumSimShotScores(shots: SimShotMark[] | null | undefined): number | null {
+  if (!shots?.length) return null;
+  return shots.reduce((s, sh) => s + (sh.score ?? 0), 0);
+}
+
+export function countSimInnerTens(shots: SimShotMark[] | null | undefined): number | null {
+  if (!shots?.length) return null;
+  return shots.filter((sh) => sh.innerTen).length;
+}
+
+/** Apply auto score fields from sim_shots when present. */
+export function withScoresFromShots<T extends { score?: number | null; sim_shots?: SimShotMark[] | null; inner_tens?: number | null }>(
+  row: T,
+  opts?: { withInnerTens?: boolean },
+): T {
+  const shots = row.sim_shots;
+  if (!shots?.length) return row;
+  const score = sumSimShotScores(shots);
+  const next = { ...row, score };
+  if (opts?.withInnerTens) {
+    next.inner_tens = countSimInnerTens(shots);
+  }
+  return next;
 }

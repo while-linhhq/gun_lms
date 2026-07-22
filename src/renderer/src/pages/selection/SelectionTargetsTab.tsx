@@ -1,9 +1,10 @@
-// Tab: catalog bia giả lập chuẩn ISSF + preview tương tác.
+// Catalog tab: list standard targets + practice face.
 import { useMemo, useState } from 'react';
 import {
   SIMULATED_TARGETS,
   type SimulatedTargetDef,
 } from '@shared/selection-scoring/simulated-targets';
+import type { SimShotMark } from '@shared/selection-scoring/types';
 import { SimulatedTargetFace } from '@/components/selection/SimulatedTargetFace';
 import { Badge, Card, cn } from '@/components/ui';
 
@@ -16,6 +17,7 @@ const TEMPLATE_LABEL: Record<string, string> = {
 
 export function SelectionTargetsTab() {
   const [activeId, setActiveId] = useState(SIMULATED_TARGETS[0]?.id ?? '');
+  const [practice, setPractice] = useState<SimShotMark[]>([]);
   const active: SimulatedTargetDef | undefined = useMemo(
     () => SIMULATED_TARGETS.find((t) => t.id === activeId) ?? SIMULATED_TARGETS[0],
     [activeId],
@@ -23,12 +25,9 @@ export function SelectionTargetsTab() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <p className="text-sm text-[var(--text-muted)]">
-          Bia chuẩn dùng khi chấm điểm (thay upload ảnh). Click trên mặt bia để thử chấm phát tượng trưng.
-          Gắn vào form phiếu sẽ làm ở bước sau.
-        </p>
-      </div>
+      <p className="text-sm text-[var(--text-muted)]">
+        Bia chuẩn dùng khi chấm điểm (thay upload ảnh). Trong form phiếu: mở ô Bia → click phát → điểm tự điền.
+      </p>
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-3">
@@ -45,7 +44,10 @@ export function SelectionTargetsTab() {
                     'cursor-pointer p-4 transition hover:border-[var(--primary)]',
                     selected && 'border-[var(--primary)] ring-1 ring-[var(--primary)]/30',
                   )}
-                  onClick={() => setActiveId(t.id)}
+                  onClick={() => {
+                    setActiveId(t.id);
+                    setPractice([]);
+                  }}
                 >
                   <div className="mb-2 flex items-start justify-between gap-2">
                     <div>
@@ -61,51 +63,20 @@ export function SelectionTargetsTab() {
                       </Badge>
                     ))}
                   </div>
-                  {t.note && (
-                    <p className="mt-2 text-xs text-[var(--text-muted)] line-clamp-2">{t.note}</p>
-                  )}
                 </Card>
               );
             })}
           </div>
 
           <Card className="p-4">
-            <h3 className="mb-2 text-sm font-semibold">Ánh xạ form thi tuyển → bia</h3>
+            <h3 className="mb-2 text-sm font-semibold">Form → bia</h3>
             <table className="w-full text-sm">
-              <thead className="text-left text-xs uppercase text-[var(--text-muted)]">
-                <tr>
-                  <th className="pb-2 pr-3">Form</th>
-                  <th className="pb-2 pr-3">Nội dung</th>
-                  <th className="pb-2">Bia chuẩn</th>
-                </tr>
-              </thead>
               <tbody className="divide-y divide-[var(--border)]">
-                <tr>
-                  <td className="py-2 pr-3 font-medium">APM</td>
-                  <td className="py-2 pr-3 text-[var(--text-muted)]">10m Air Pistol</td>
-                  <td className="py-2">AP10 — súng hơi 10m</td>
-                </tr>
-                <tr>
-                  <td className="py-2 pr-3 font-medium">SPP</td>
-                  <td className="py-2 pr-3 text-[var(--text-muted)]">25m Sport Pistol</td>
-                  <td className="py-2">PP25 — chính xác 25m</td>
-                </tr>
-                <tr>
-                  <td className="py-2 pr-3 font-medium">STP</td>
-                  <td className="py-2 pr-3 text-[var(--text-muted)]">25m Standard Pistol</td>
-                  <td className="py-2">PP25 — chính xác 25m (cùng mặt)</td>
-                </tr>
-                <tr>
-                  <td className="py-2 pr-3 font-medium">RFP</td>
-                  <td className="py-2 pr-3 text-[var(--text-muted)]">25m Rapid Fire</td>
-                  <td className="py-2">RFP25 — bắn nhanh 25m</td>
-                </tr>
+                <tr><td className="py-2 font-medium">APM</td><td className="py-2 text-[var(--text-muted)]">AP10</td></tr>
+                <tr><td className="py-2 font-medium">SPP / STP</td><td className="py-2 text-[var(--text-muted)]">PP25</td></tr>
+                <tr><td className="py-2 font-medium">RFP</td><td className="py-2 text-[var(--text-muted)]">RFP25</td></tr>
               </tbody>
             </table>
-            <p className="mt-3 text-xs text-[var(--text-muted)]">
-              Trong module hiện có <strong>4 form chấm</strong> nhưng chỉ <strong>3 mặt bia ISSF</strong>
-              {' '}(SPP và STP dùng chung bia chính xác 25m).
-            </p>
           </Card>
         </div>
 
@@ -115,18 +86,19 @@ export function SelectionTargetsTab() {
               <div className="mb-3">
                 <h2 className="font-semibold">{active.nameVi}</h2>
                 <p className="text-xs text-[var(--text-muted)]">
-                  {active.name} · vòng đen {active.blackOuterMm} mm
-                  {active.innerTenMm != null ? ` · X ${active.innerTenMm} mm` : ''}
+                  {active.name} · đen {active.blackOuterMm} mm
                 </p>
               </div>
-              <SimulatedTargetFace key={active.id} target={active} interactive size={300} />
-              <p className="mt-2 text-center text-[11px] text-[var(--text-muted)]">
-                Click để đặt phát · điểm theo khoảng cách tâm (mm)
-              </p>
+              <SimulatedTargetFace
+                key={active.id}
+                target={active}
+                shots={practice}
+                onShotsChange={setPractice}
+                interactive
+                size={300}
+              />
             </>
-          ) : (
-            <p className="text-sm text-[var(--text-muted)]">Chọn một bia trong danh mục.</p>
-          )}
+          ) : null}
         </Card>
       </div>
     </div>

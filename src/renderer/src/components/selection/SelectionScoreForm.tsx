@@ -61,17 +61,20 @@ export function SelectionScoreForm({
           computed={computed}
           onChange={onChange as (p: SppScorePayload) => void}
           onImageSaved={onImageSaved}
+          readOnly={readOnly}
         />
       );
       break;
     case 'STP':
       form = (
-        <StpScoreForm
-          payload={payload as StpScorePayload}
-          configJson={configJson}
-          computed={computed}
-          onChange={onChange as (p: StpScorePayload) => void}
-        />
+        <div className={readOnly ? 'pointer-events-none select-none' : undefined}>
+          <StpScoreForm
+            payload={payload as StpScorePayload}
+            configJson={configJson}
+            computed={computed}
+            onChange={onChange as (p: StpScorePayload) => void}
+          />
+        </div>
       );
       break;
     case 'RFP':
@@ -82,6 +85,7 @@ export function SelectionScoreForm({
           computed={computed}
           onChange={onChange as (p: RfpScorePayload) => void}
           onImageSaved={onImageSaved}
+          readOnly={readOnly}
         />
       );
       break;
@@ -89,10 +93,6 @@ export function SelectionScoreForm({
       return null;
   }
 
-  // ponytail: SPP/STP/RFP lack readOnly props — CSS gate until forms need field-level a11y
-  if (readOnly && templateId !== 'APM') {
-    return <div className="pointer-events-none select-none">{form}</div>;
-  }
   return form;
 }
 
