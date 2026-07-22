@@ -1675,6 +1675,24 @@ export function createHandlers(db: DbLike): HandlerMap {
       SELECT * FROM athlete_fitness WHERE athlete_id = ? ORDER BY assessed_at DESC LIMIT 1
     `).get(athleteId) as any;
 
+    // Selection exam history for this athlete
+    const selectionExams = db.prepare(`
+      SELECT
+        se.id AS exam_id, se.name AS exam_name, se.exam_date,
+        sc.name AS content_name, sc.scoring_template,
+        scomp.name AS competition_name,
+        ss.year AS season_year, ss.gender AS season_gender,
+        sep.attendance_status, sep.rank, sep.score_payload_json,
+        sep.pass_override, sep.note AS participant_note
+      FROM selection_exam_participants sep
+      JOIN selection_exams se ON se.id = sep.exam_id
+      LEFT JOIN selection_contents sc ON sc.id = se.content_id
+      LEFT JOIN selection_competitions scomp ON scomp.id = sc.competition_id
+      LEFT JOIN selection_seasons ss ON ss.id = scomp.season_id
+      WHERE sep.athlete_id = ?
+      ORDER BY se.exam_date DESC
+    `).all(athleteId) as any[];
+
     const total = stat.total_records || 0;
     const attendanceRate = total ? +(((stat.present ?? 0) / total) * 100).toFixed(0) : 0;
 
@@ -1694,6 +1712,7 @@ export function createHandlers(db: DbLike): HandlerMap {
       latestPsych: latestPsych ?? null,
       latestHealth: latestHealth ?? null,
       latestFitness: latestFitness ?? null,
+      selectionExams: selectionExams ?? [],
     };
   };
 

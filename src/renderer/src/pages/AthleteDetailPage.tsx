@@ -6,6 +6,7 @@ import {
   ArrowLeft, Plus, Pencil, Phone, Cake, CalendarDays, Target,
   TrendingUp, TrendingDown, Crosshair, Activity, Award, Medal,
   Mail, CreditCard, MapPin, Home, Ruler, Weight, Hash, Users2,
+  ChevronDown, Trophy,
 } from 'lucide-react';
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
@@ -40,17 +41,66 @@ function SkillGroupSelect({
   onChange: (next: SkillGroup) => void;
   disabled?: boolean;
 }) {
+  const [open, setOpen] = useState(false);
+  const current = normalizeSkillGroup(value);
+  const options: { value: SkillGroup; label: string; color: 'gold' | 'blue' | 'green' | 'gray' }[] = [
+    { value: 'group_1', label: 'Nhóm 1', color: 'gold' },
+    { value: 'group_2', label: 'Nhóm 2', color: 'blue' },
+    { value: 'group_3', label: 'Nhóm 3', color: 'green' },
+    { value: 'unclassified', label: 'Chưa phân cấp', color: 'gray' },
+  ];
+  const active = options.find((o) => o.value === current) ?? options[3];
+
   return (
-    <Select
-      value={normalizeSkillGroup(value)}
-      disabled={disabled}
-      onChange={(e) => onChange(e.target.value as SkillGroup)}
-    >
-      <option value="group_1">Nhóm 1</option>
-      <option value="group_2">Nhóm 2</option>
-      <option value="group_3">Nhóm 3</option>
-      <option value="unclassified">Chưa phân cấp</option>
-    </Select>
+    <div className="relative inline-block">
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => setOpen(!open)}
+        className={cn(
+          'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition-all',
+          'ring-1 ring-inset hover:brightness-110',
+          disabled && 'opacity-60 pointer-events-none',
+        )}
+        style={{
+          background: `color-mix(in srgb, var(--${active.color === 'gold' ? 'gold' : active.color === 'blue' ? 'ring-blue' : active.color === 'green' ? 'ring-green' : 'text-muted'}) 12%, transparent)`,
+          color: `var(--${active.color === 'gold' ? 'gold-deep' : active.color === 'blue' ? 'ring-blue' : active.color === 'green' ? 'ring-green' : 'text-muted'})`,
+          boxShadow: 'none',
+          borderColor: 'transparent',
+        }}
+      >
+        <Medal size={12} />
+        {active.label}
+        <ChevronDown size={12} className={cn('transition-transform', open && 'rotate-180')} />
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+          <div className="absolute left-0 top-full z-50 mt-1 min-w-[140px] rounded-lg border border-[var(--border)] bg-[var(--bg)] py-1 shadow-lg">
+            {options.map((o) => (
+              <button
+                key={o.value}
+                type="button"
+                className={cn(
+                  'flex w-full items-center gap-2 px-3 py-1.5 text-xs font-medium transition-colors',
+                  o.value === current
+                    ? 'bg-[var(--bg-subtle)] text-[var(--text)]'
+                    : 'text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]',
+                )}
+                onClick={() => { onChange(o.value); setOpen(false); }}
+              >
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ background: `var(--${o.color === 'gold' ? 'gold' : o.color === 'blue' ? 'ring-blue' : o.color === 'green' ? 'ring-green' : 'text-muted'})` }}
+                />
+                {o.label}
+                {o.value === current && <span className="ml-auto text-[var(--accent)]">✓</span>}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -141,9 +191,6 @@ export function AthleteDetailPage() {
               <Badge color={athlete.status === 'active' ? 'green' : 'gray'}>
                 {athlete.status === 'active' ? 'Đang tập' : 'Nghỉ'}
               </Badge>
-              <Badge color={skillGroupBadgeColor(skillGroup)}>
-                Đẳng cấp: {skillGroupLabel(skillGroup)}
-              </Badge>
             </div>
             <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-[var(--text-muted)]">
               <span className="inline-flex items-center gap-1.5">
@@ -173,11 +220,7 @@ export function AthleteDetailPage() {
                 </span>
               )}
             </div>
-            <div className="mt-3 flex max-w-sm flex-col gap-1.5">
-              <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
-                <Medal size={13} className="text-[var(--accent)]" />
-                Đẳng cấp
-              </div>
+            <div className="mt-3 flex items-center gap-2">
               <SkillGroupSelect
                 value={skillGroup}
                 disabled={updateAthlete.isPending}
@@ -254,7 +297,7 @@ export function AthleteDetailPage() {
 
 // ---- Overview: stat cards + per-discipline breakdown + latest psych/health ----
 function OverviewTab({ profile }: { profile: AthleteProfile }) {
-  const { stats, byDiscipline, latestPsych, latestHealth, latestFitness } = profile;
+  const { stats, byDiscipline, latestPsych, latestHealth, latestFitness, selectionExams } = profile;
 
   const cards = [
     { label: 'Buổi tập', value: stats.session_count, icon: CalendarDays, ring: 'var(--ring-blue)' },
@@ -306,6 +349,61 @@ function OverviewTab({ profile }: { profile: AthleteProfile }) {
                     <td className="tabular px-4 py-2.5 text-[var(--text-muted)]">{d.session_count}</td>
                     <td className="tabular px-4 py-2.5 font-semibold text-[var(--accent)]">{d.avg_score ?? '—'}</td>
                     <td className="tabular px-4 py-2.5 text-[var(--text-muted)]">{d.best_score ?? '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
+        )}
+      </div>
+
+      {/* Selection / exam history */}
+      <div>
+        <SectionLabel>Lịch sử thi tuyển</SectionLabel>
+        {selectionExams.length === 0 ? (
+          <Card className="p-6 text-center text-sm text-[var(--text-muted)]">Chưa tham gia kỳ thi tuyển nào.</Card>
+        ) : (
+          <Card className="overflow-hidden">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-[var(--border)] text-left text-xs uppercase tracking-wide text-[var(--text-muted)]">
+                  <th className="px-4 py-2.5 font-medium">Kỳ thi</th>
+                  <th className="px-4 py-2.5 font-medium">Nội dung</th>
+                  <th className="px-4 py-2.5 font-medium">Giải</th>
+                  <th className="px-4 py-2.5 font-medium">Ngày</th>
+                  <th className="px-4 py-2.5 text-center font-medium">Xếp hạng</th>
+                  <th className="px-4 py-2.5 text-center font-medium">Trạng thái</th>
+                </tr>
+              </thead>
+              <tbody>
+                {selectionExams.map((ex) => (
+                  <tr key={ex.exam_id} className="border-b border-[var(--border)] last:border-0">
+                    <td className="px-4 py-2.5 font-medium text-[var(--text)]">{ex.exam_name}</td>
+                    <td className="px-4 py-2.5 text-[var(--text-muted)]">{ex.content_name ?? '—'}</td>
+                    <td className="px-4 py-2.5 text-[var(--text-muted)]">
+                      {ex.competition_name ?? '—'}
+                      {ex.season_year ? ` (${ex.season_year})` : ''}
+                    </td>
+                    <td className="px-4 py-2.5 tabular-nums text-[var(--text-muted)]">{ex.exam_date}</td>
+                    <td className="px-4 py-2.5 text-center">
+                      {ex.rank != null ? (
+                        <Badge color={ex.rank <= 3 ? 'gold' : 'gray'}>#{ex.rank}</Badge>
+                      ) : (
+                        <span className="text-[var(--text-faint)]">—</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-2.5 text-center">
+                      <Badge color={
+                        ex.attendance_status === 'present' ? 'green'
+                          : ex.attendance_status === 'absent' ? 'red'
+                          : 'gray'
+                      }>
+                        {ex.attendance_status === 'present' ? 'Có mặt'
+                          : ex.attendance_status === 'absent' ? 'Vắng'
+                          : ex.attendance_status === 'late' ? 'Muộn'
+                          : 'Chờ'}
+                      </Badge>
+                    </td>
                   </tr>
                 ))}
               </tbody>

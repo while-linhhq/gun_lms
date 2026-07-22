@@ -494,6 +494,22 @@ export interface AthleteDisciplineStat {
   best_score: number | null;
 }
 
+export interface SelectionExamSummary {
+  exam_id: number;
+  exam_name: string;
+  exam_date: string;
+  content_name: string | null;
+  scoring_template: string | null;
+  competition_name: string | null;
+  season_year: number | null;
+  season_gender: string | null;
+  attendance_status: string;
+  rank: number | null;
+  score_payload_json: string;
+  pass_override: number | null;
+  participant_note: string | null;
+}
+
 export interface AthleteProfile {
   athlete: AthleteRow & { team_names: string | null };
   stats: {
@@ -510,6 +526,7 @@ export interface AthleteProfile {
   latestPsych: PsychologyRow | null;
   latestHealth: HealthRow | null;
   latestFitness: FitnessRow | null;
+  selectionExams: SelectionExamSummary[];
 }
 
 export interface TeamAlert {
