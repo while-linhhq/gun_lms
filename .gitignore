@@ -16,3 +16,7 @@ awscliv2.zip
 *.db-wal
 media/
 .playwright-mcp/
+
+# Superpowers workspace artifacts
+.claude/
+.superpowers/

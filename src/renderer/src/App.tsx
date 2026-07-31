@@ -22,6 +22,7 @@ import { SessionsPage } from '@/pages/SessionsPage';
 import { SessionDetailPage } from '@/pages/SessionDetailPage';
 import { CalendarPage } from '@/pages/CalendarPage';
 import { PlansPage } from '@/pages/PlansPage';
+import { TrainingYearsPage } from '@/pages/TrainingYearsPage';
 import { ResourcesPage } from '@/pages/ResourcesPage';
 import { AnalyticsPage } from '@/pages/AnalyticsPage';
 import { PlanFormPage } from '@/pages/PlanFormPage';
@@ -175,7 +176,8 @@ export function App() {
             <Route path="/sessions" element={<SessionsPage />} />
             <Route path="/sessions/:id" element={<SessionDetailPage />} />
             <Route path="/calendar" element={<CalendarPage />} />
-            <Route path="/plans" element={<PlansPage />} />
+            <Route path="/plans" element={<TrainingYearsPage />} />
+            <Route path="/plans/year/:yearId" element={<PlansPage />} />
             <Route path="/plans/library/create" element={<PlanFormPage />} />
             <Route path="/plans/library/:id" element={<PlanFormPage />} />
             <Route path="/plans/period/create" element={<PeriodFormPage />} />

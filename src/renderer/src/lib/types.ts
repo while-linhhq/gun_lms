@@ -94,8 +94,19 @@ export interface SessionRecordRow {
   coach_comment: string | null;
 }
 
+export interface TrainingYearRow {
+  id: number;
+  year: number;
+  created_at: string;
+  updated_at: string;
+  plan_count: number;
+  competition_count: number;
+  period_count: number;
+}
+
 export interface TrainingPlanRow {
   id: number;
+  year_id: number | null;
   team_id: number | null;
   title: string;
   content: string | null;
@@ -125,8 +136,12 @@ export interface PlanFilePayload {
   dataBase64: string;
 }
 
+export interface AthleteLessonSchedule { id: number; plan_id: number; title: string; start_date: string; end_date: string }
+export interface AthleteAmmoSchedule { id: number; resource_id: number; resource_name: string; quantity: number; start_date: string; end_date: string; note: string | null }
+
 export interface PlanPeriodRow {
   id: number;
+  year_id: number | null;
   team_id: number | null;
   period_type: string;
   period_start: string | null;
@@ -137,6 +152,7 @@ export interface PlanPeriodRow {
 
 export interface PlanCompetitionRow {
   id: number;
+  year_id: number;
   skill_group: string;
   name: string;
   note: string | null;
@@ -150,6 +166,9 @@ export interface PlanStageRow {
   name: string;
   note: string | null;
   sort_order: number;
+  start_date: string | null;
+  end_date: string | null;
+  week_count: number | null;
   created_at?: string;
 }
 
@@ -159,8 +178,16 @@ export interface PlanBoardPlanRef {
   sort_order: number;
 }
 
-export interface PlanBoardStage extends PlanStageRow {
+export interface PlanBoardAthlete {
+  id: number;
+  full_name: string;
+  athlete_code: string | null;
+  avatar_path: string | null;
   plans: PlanBoardPlanRef[];
+}
+
+export interface PlanBoardStage extends PlanStageRow {
+  athletes: PlanBoardAthlete[];
 }
 
 export interface PlanBoardCompetition extends PlanCompetitionRow {

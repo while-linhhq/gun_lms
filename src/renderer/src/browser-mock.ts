@@ -164,6 +164,7 @@ export async function installBrowserMock(): Promise<void> {
 
   const hadPersistedData = !!ls || savedSource === 'indexedDB';
   let wasWiped = false;
+  let schemaMigrationChanged = false;
 
   // ---- Schema Check & Auto-Wipe for Stale Data ----
   // Old schema (e.g. sessions.class_id) cannot be migrated in-place; must rebuild.
@@ -202,6 +203,19 @@ export async function installBrowserMock(): Promise<void> {
     savedSource = 'new';
   }
 
+  // Columns referenced by DDL indexes must exist before schema bootstrap on persisted DBs.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS training_years (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      year INTEGER NOT NULL UNIQUE CHECK (year BETWEEN 1900 AND 9999),
+      created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+      updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+    );
+  `);
+  addMissingColumn('training_plans', 'year_id', 'INTEGER REFERENCES training_years(id) ON DELETE RESTRICT');
+  addMissingColumn('plans_period', 'year_id', 'INTEGER REFERENCES training_years(id) ON DELETE RESTRICT');
+  addMissingColumn('plan_competitions', 'year_id', 'INTEGER REFERENCES training_years(id) ON DELETE RESTRICT');
+
   // Create tables using current schema
   db.exec(SCHEMA_DDL);
   addMissingColumn('disciplines', 'team_id', 'INTEGER REFERENCES teams(id) ON DELETE CASCADE');
@@ -222,6 +236,10 @@ export async function installBrowserMock(): Promise<void> {
   addMissingColumn('sessions', 'default_live_ammo_per_athlete', 'INTEGER DEFAULT 0');
   addMissingColumn('sessions', 'default_dry_fire_per_athlete', 'INTEGER DEFAULT 0');
   addMissingColumn('resources', 'compatible_ammo_ids', 'TEXT');
+  addMissingColumn('plan_stages', 'start_date', 'TEXT');
+  addMissingColumn('plan_stages', 'end_date', 'TEXT');
+  addMissingColumn('plan_stage_athlete_plans', 'start_date', 'TEXT');
+  addMissingColumn('plan_stage_athlete_plans', 'end_date', 'TEXT');
   db.exec(`
     CREATE TABLE IF NOT EXISTS session_equipment (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -240,6 +258,8 @@ export async function installBrowserMock(): Promise<void> {
   // Backfills may touch legacy rows with broken FK refs — run with FK checks off.
   db.exec('PRAGMA foreign_keys = OFF;');
   try {
+    backfillTrainingYears();
+    migrateStageAthletePlans();
     backfillDisciplineTeams();
     backfillSessionScheduleEvents();
     backfillScoreForms();
@@ -256,7 +276,59 @@ export async function installBrowserMock(): Promise<void> {
     const info = db.exec(`PRAGMA table_info(${table})`);
     if (!info.length) return;
     const cols = new Set(info[0].values.map((r: any) => r[1] as string));
-    if (!cols.has(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${def}`);
+    if (!cols.has(column)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${def}`);
+      schemaMigrationChanged = true;
+    }
+  }
+
+  function backfillTrainingYears() {
+    db.exec(`INSERT OR IGNORE INTO training_years (year) VALUES (2026)`);
+    const result = db.exec(`SELECT id FROM training_years WHERE year = 2026`);
+    const yearId = Number(result[0]?.values[0]?.[0]);
+    if (!Number.isFinite(yearId)) throw new Error('Không tạo được năm 2026');
+    db.exec(`UPDATE training_plans SET year_id = ${yearId} WHERE year_id IS NULL OR NOT EXISTS (SELECT 1 FROM training_years ty WHERE ty.id = training_plans.year_id)`);
+    db.exec(`UPDATE plans_period SET year_id = ${yearId} WHERE year_id IS NULL OR NOT EXISTS (SELECT 1 FROM training_years ty WHERE ty.id = plans_period.year_id)`);
+    db.exec(`UPDATE plan_competitions SET year_id = ${yearId} WHERE year_id IS NULL OR NOT EXISTS (SELECT 1 FROM training_years ty WHERE ty.id = plan_competitions.year_id)`);
+    schemaMigrationChanged = true;
+  }
+
+  function migrateStageAthletePlans() {
+    const old = db.exec(`
+      SELECT psp.id, psp.stage_id, psp.plan_id, psp.sort_order, pc.skill_group
+      FROM plan_stage_plans psp
+      JOIN plan_stages ps ON ps.id = psp.stage_id
+      JOIN plan_competitions pc ON pc.id = ps.competition_id
+      JOIN training_plans tp ON tp.id = psp.plan_id AND tp.year_id = pc.year_id
+    `);
+    if (!old.length || !old[0].values.length) return;
+    db.exec('BEGIN TRANSACTION');
+    try {
+      for (const row of old[0].values) {
+        const stageId = Number(row[1]);
+        const planId = Number(row[2]);
+        const sortOrder = Number(row[3]);
+        const skillGroup = String(row[4]);
+        const athletes = db.exec(`SELECT id FROM athletes WHERE status = 'active' AND skill_group = '${skillGroup.replaceAll("'", "''")}'`);
+        for (const athlete of athletes[0]?.values ?? []) {
+          db.run(`INSERT OR IGNORE INTO plan_stage_athlete_plans (stage_id, athlete_id, plan_id, sort_order) VALUES (?, ?, ?, ?)`, [stageId, athlete[0], planId, sortOrder]);
+        }
+      }
+      db.exec(`
+        DELETE FROM plan_stage_plans
+        WHERE id IN (
+          SELECT psp.id FROM plan_stage_plans psp
+          JOIN plan_stages ps ON ps.id = psp.stage_id
+          JOIN plan_competitions pc ON pc.id = ps.competition_id
+          JOIN training_plans tp ON tp.id = psp.plan_id AND tp.year_id = pc.year_id
+        )
+      `);
+      db.exec('COMMIT');
+      schemaMigrationChanged = true;
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
   }
 
   function backfillDisciplineTeams() {
@@ -401,6 +473,7 @@ export async function installBrowserMock(): Promise<void> {
       'Demo data was NOT auto-loaded. Check IndexedDB backup or use backup:export if available.',
     );
   }
+  if (schemaMigrationChanged) await persist();
 
   const handlers = createHandlers(dbLike);
 

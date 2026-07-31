@@ -8,6 +8,9 @@ import type { DbLike } from './handlers';
 
 export function seedDemo(db: DbLike): void {
   const tx = db.transaction(() => {
+    db.prepare(`INSERT OR IGNORE INTO training_years (year) VALUES (?)`).run(2026);
+    const trainingYearId = (db.prepare(`SELECT id FROM training_years WHERE year = ?`).get(2026) as { id: number }).id;
+
     // ---- Teams (primary grouping unit, replaces old "classes") ----
     const insTeam = db.prepare(`INSERT INTO teams (name, description) VALUES (?, ?)`);
     const team1Id = insTeam.run('Đội A — Súng ngắn hơi', 'Đội chính thi đấu nội dung 10m hơi').lastInsertRowid as number;
@@ -94,9 +97,9 @@ export function seedDemo(db: DbLike): void {
 
     // ---- Training plan + link an error to it ----
     const planId = db.prepare(`
-      INSERT INTO training_plans (team_id, title, content, discipline_id, tags)
-      VALUES (?, ?, ?, ?, ?)
-    `).run(team1Id, 'Giáo án khắc phục giật cò', 'Bài tập bắn khô 50 phát/ngày, tập trung kiểm soát cò.', discIds[0], 'cơ bản,cò').lastInsertRowid as number;
+      INSERT INTO training_plans (year_id, team_id, title, content, discipline_id, tags)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).run(trainingYearId, team1Id, 'Giáo án khắc phục giật cò', 'Bài tập bắn khô 50 phát/ngày, tập trung kiểm soát cò.', discIds[0], 'cơ bản,cò').lastInsertRowid as number;
     db.prepare(`INSERT INTO error_plan_links (error_id, plan_id, note) VALUES (?, ?, ?)`)
       .run(errIds[0], planId, 'Áp dụng khi VĐV giật cò nhiều');
 
@@ -231,14 +234,14 @@ export function seedDemo(db: DbLike): void {
       .run(today.toISOString().slice(0, 10), 'Cả đội tiến bộ tốt ở nội dung 10m hơi. Cần chú ý VĐV cuối đang sa sút.', 'positive');
 
     db.prepare(`
-      INSERT INTO plans_period (team_id, period_type, period_start, period_end, title, content)
-      VALUES (?, 'month', ?, ?, ?, ?)
-    `).run(team1Id, today.toISOString().slice(0, 7) + '-01', today.toISOString().slice(0, 7) + '-28',
+      INSERT INTO plans_period (year_id, team_id, period_type, period_start, period_end, title, content)
+      VALUES (?, ?, 'month', ?, ?, ?, ?)
+    `).run(trainingYearId, team1Id, today.toISOString().slice(0, 7) + '-01', today.toISOString().slice(0, 7) + '-28',
       'Kế hoạch tháng ' + (today.getMonth() + 1), 'Tăng khối lượng tập 10m hơi, chuẩn bị giải khu vực.');
 
     // ---- Plan board demo (1 giải + 1 giai đoạn gắn giáo án, mỗi nhóm) ----
     const insComp = db.prepare(`
-      INSERT INTO plan_competitions (skill_group, name, note, sort_order) VALUES (?, ?, ?, 1)
+      INSERT INTO plan_competitions (year_id, skill_group, name, note, sort_order) VALUES (?, ?, ?, ?, 1)
     `);
     const insStage = db.prepare(`
       INSERT INTO plan_stages (competition_id, name, note, sort_order) VALUES (?, ?, ?, 1)
@@ -249,6 +252,7 @@ export function seedDemo(db: DbLike): void {
     (['group_1', 'group_2', 'group_3', 'unclassified'] as const).forEach((sg, i) => {
       const labels = ['Nhóm 1', 'Nhóm 2', 'Nhóm 3', 'Chưa phân cấp'] as const;
       const compId = insComp.run(
+        trainingYearId,
         sg,
         `Giải khu vực — ${labels[i]}`,
         'Demo board kế hoạch theo đẳng cấp',

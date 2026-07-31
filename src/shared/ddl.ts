@@ -82,8 +82,15 @@ CREATE TABLE IF NOT EXISTS disciplines (
   is_active INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
 );
+CREATE TABLE IF NOT EXISTS training_years (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  year INTEGER NOT NULL UNIQUE CHECK (year BETWEEN 1900 AND 9999),
+  created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+  updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+);
 CREATE TABLE IF NOT EXISTS training_plans (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  year_id INTEGER REFERENCES training_years(id) ON DELETE RESTRICT,
   team_id INTEGER REFERENCES teams(id) ON DELETE CASCADE,
   title TEXT NOT NULL, content TEXT,
   discipline_id INTEGER REFERENCES disciplines(id) ON DELETE SET NULL,
@@ -138,6 +145,7 @@ CREATE TABLE IF NOT EXISTS error_plan_links (
 );
 CREATE TABLE IF NOT EXISTS plans_period (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  year_id INTEGER REFERENCES training_years(id) ON DELETE RESTRICT,
   team_id INTEGER REFERENCES teams(id) ON DELETE CASCADE,
   period_type TEXT NOT NULL,
   period_start TEXT NOT NULL, period_end TEXT,
@@ -335,6 +343,7 @@ CREATE INDEX IF NOT EXISTS idx_sel_part_athlete ON selection_exam_participants(a
 -- Plan board: skill group → competition (giải) → stage (giai đoạn) → training plans
 CREATE TABLE IF NOT EXISTS plan_competitions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  year_id INTEGER REFERENCES training_years(id) ON DELETE RESTRICT,
   skill_group TEXT NOT NULL,
   name TEXT NOT NULL,
   note TEXT,
@@ -347,6 +356,8 @@ CREATE TABLE IF NOT EXISTS plan_stages (
   name TEXT NOT NULL,
   note TEXT,
   sort_order INTEGER NOT NULL DEFAULT 0,
+  start_date TEXT,
+  end_date TEXT,
   created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
 );
 CREATE TABLE IF NOT EXISTS plan_stage_plans (
@@ -356,9 +367,39 @@ CREATE TABLE IF NOT EXISTS plan_stage_plans (
   sort_order INTEGER NOT NULL DEFAULT 0,
   UNIQUE(stage_id, plan_id)
 );
+CREATE TABLE IF NOT EXISTS plan_stage_athlete_plans (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  stage_id INTEGER NOT NULL REFERENCES plan_stages(id) ON DELETE CASCADE,
+  athlete_id INTEGER NOT NULL REFERENCES athletes(id) ON DELETE CASCADE,
+  plan_id INTEGER NOT NULL REFERENCES training_plans(id) ON DELETE CASCADE,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  start_date TEXT,
+  end_date TEXT,
+  created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+  UNIQUE(stage_id, athlete_id, plan_id)
+);
+CREATE TABLE IF NOT EXISTS plan_stage_athlete_ammo_plans (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  stage_id INTEGER NOT NULL REFERENCES plan_stages(id) ON DELETE CASCADE,
+  athlete_id INTEGER NOT NULL REFERENCES athletes(id) ON DELETE CASCADE,
+  resource_id INTEGER NOT NULL REFERENCES resources(id) ON DELETE RESTRICT,
+  quantity INTEGER NOT NULL CHECK (quantity > 0),
+  start_date TEXT NOT NULL,
+  end_date TEXT NOT NULL,
+  note TEXT,
+  created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+  updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+);
+CREATE INDEX IF NOT EXISTS idx_stage_athlete_ammo_stage_athlete
+  ON plan_stage_athlete_ammo_plans(stage_id, athlete_id, start_date, end_date);
+CREATE INDEX IF NOT EXISTS idx_training_plans_year ON training_plans(year_id, id);
+CREATE INDEX IF NOT EXISTS idx_plans_period_year ON plans_period(year_id, id);
 CREATE INDEX IF NOT EXISTS idx_plan_comp_skill ON plan_competitions(skill_group, sort_order, id);
+CREATE INDEX IF NOT EXISTS idx_plan_comp_year_skill ON plan_competitions(year_id, skill_group, sort_order, id);
 CREATE INDEX IF NOT EXISTS idx_plan_stages_comp ON plan_stages(competition_id, sort_order, id);
 CREATE INDEX IF NOT EXISTS idx_plan_stage_plans_stage ON plan_stage_plans(stage_id, sort_order, id);
+CREATE INDEX IF NOT EXISTS idx_stage_athlete_plans_stage_athlete ON plan_stage_athlete_plans(stage_id, athlete_id, sort_order, id);
+CREATE INDEX IF NOT EXISTS idx_stage_athlete_plans_plan ON plan_stage_athlete_plans(plan_id);
 
 -- Training plan attachments (PDF / DOCX / XLSX) — metadata + base64 blob for shared Electron/web
 CREATE TABLE IF NOT EXISTS training_plan_files (
