@@ -10,13 +10,14 @@ SizeStyle.whitelist = [
   '16pt', '18pt', '20pt', '22pt', '24pt', '28pt', '32pt', '36pt', '42pt', '48pt', '60pt', '72pt',
 ];
 (ReactQuill.Quill as any).register('attributors/style/size', SizeStyle, true);
-import { ArrowLeft, Copy, Save } from 'lucide-react';
+import { ArrowLeft, Save, Printer } from 'lucide-react';
 import { useCreate, useGet, useList, useUpdate } from '@/lib/hooks';
 import type { DisciplineRow, TeamRow, TrainingPlanRow } from '@/lib/types';
 import { Button, Card, Input, Label, PageHeader, Select, Spinner } from '@/components/ui';
 import { resolvePlanBack, type TeamNavState } from '@/lib/team-nav';
+import { isPlanCalendarNavState, type PlanFormNavState } from '@/lib/plan-nav';
 import { PlanFileList } from '@/components/plan-files/PlanFileList';
-import { CopyPlanModal } from '@/components/plan-files/CopyPlanModal';
+import { PlanPrintDialog } from '@/components/plan-files/PlanPrintDialog';
 
 const quillModules = {
   toolbar: {
@@ -74,7 +75,7 @@ const quillFormats = [
 export function PlanFormPage() {
   const nav = useNavigate();
   const location = useLocation();
-  const returnState = (location.state as TeamNavState | null) ?? null;
+  const returnState = (location.state as PlanFormNavState | null) ?? null;
   const queryYearId = Number(new URLSearchParams(location.search).get('yearId'));
   const { id } = useParams();
   const planId = id ? Number(id) : null;
@@ -85,7 +86,8 @@ export function PlanFormPage() {
   const { data: teams = [] } = useList<TeamRow>('teams');
   const create = useCreate<TrainingPlanRow>('trainingPlans');
   const update = useUpdate<TrainingPlanRow>('trainingPlans');
-  const [copyOpen, setCopyOpen] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const [printOpen, setPrintOpen] = useState(false);
 
   const [form, setForm] = useState({
     title: '',
@@ -107,6 +109,7 @@ export function PlanFormPage() {
   }, [plan]);
 
   const title = useMemo(() => (isEdit ? 'Chỉnh sửa giáo án' : 'Tạo giáo án mới'), [isEdit]);
+  const backLabel = isPlanCalendarNavState(returnState) ? 'Quay lại xem giáo án' : 'Quay lại';
 
   const teamMap = useMemo(() => new Map(teams.map((t) => [t.id, t.name])), [teams]);
 
@@ -123,39 +126,76 @@ export function PlanFormPage() {
     return teamName ? `${d.name} — ${teamName}` : d.name;
   };
 
+  const printTeamName = form.team_id ? teamMap.get(form.team_id) ?? null : null;
+  const printDiscName = form.discipline_id
+    ? teamDiscs.find((d) => d.id === form.discipline_id)?.name ?? null
+    : null;
+  const printTags = form.tags.split(',').map((t) => t.trim()).filter(Boolean);
+  const printPlan: TrainingPlanRow | null = isEdit && plan
+    ? {
+      ...plan,
+      title: form.title.trim() || plan.title,
+      team_id: form.team_id || null,
+      discipline_id: form.discipline_id || null,
+      tags: form.tags.trim() || null,
+      content: form.content,
+    }
+    : null;
+
   const effectiveYearId = plan?.year_id ?? (Number.isInteger(queryYearId) ? queryYearId : null);
   const goBack = () => {
+    if (isPlanCalendarNavState(returnState)) {
+      nav(`/plans/year/${returnState.yearId}`, {
+        state: {
+          reopenCalendar: {
+            stageId: returnState.stageId,
+            athleteId: returnState.athleteId,
+            viewPlanId: returnState.planId,
+          },
+        },
+      });
+      return;
+    }
     if (returnState?.from === 'team') {
-      resolvePlanBack(returnState, nav);
+      resolvePlanBack(returnState as TeamNavState, nav);
       return;
     }
     nav(effectiveYearId ? `/plans/year/${effectiveYearId}` : '/plans');
   };
 
   const save = async () => {
-    if (!form.title.trim()) return;
-
-    if (!effectiveYearId) return;
+    setSaveError('');
+    if (!form.title.trim()) {
+      setSaveError('Tiêu đề giáo án là bắt buộc');
+      return;
+    }
+    if (!effectiveYearId) {
+      setSaveError('Không xác định được năm — hãy mở giáo án từ trang Kế hoạch theo năm.');
+      return;
+    }
     const payload = {
       year_id: effectiveYearId,
       title: form.title.trim(),
       team_id: form.team_id || null,
       discipline_id: form.discipline_id || null,
-      tags: form.tags.trim(),
+      tags: form.tags.trim() || null,
       content: form.content,
     };
 
-    if (isEdit && planId) {
-      await update.mutateAsync({ id: planId, payload });
-      goBack();
-      return;
-    }
-
-    const created = await create.mutateAsync(payload);
-    if (returnState?.from === 'team') {
-      nav(`/plans/library/${created.id}`, { state: returnState });
-    } else {
-      nav(`/plans/library/${created.id}?yearId=${effectiveYearId}`);
+    try {
+      if (isEdit && planId) {
+        await update.mutateAsync({ id: planId, payload });
+        goBack();
+        return;
+      }
+      const created = await create.mutateAsync(payload);
+      if (returnState?.from === 'team') {
+        nav(`/plans/library/${created.id}`, { state: returnState });
+      } else {
+        nav(`/plans/library/${created.id}?yearId=${effectiveYearId}`);
+      }
+    } catch (err) {
+      setSaveError((err as Error).message || 'Không lưu được giáo án');
     }
   };
 
@@ -168,17 +208,23 @@ export function PlanFormPage() {
         actions={
           <div className="flex gap-2">
             <Button onClick={goBack}>
-              <ArrowLeft size={16} /> Quay lại
+              <ArrowLeft size={16} /> {backLabel}
             </Button>
-            {isEdit && planId && effectiveYearId && (
-              <Button onClick={() => setCopyOpen(true)}><Copy size={16} /> Copy sang năm</Button>
+            {isEdit && planId && (
+              <Button onClick={() => setPrintOpen(true)}>
+                <Printer size={16} /> In giáo án
+              </Button>
             )}
-            <Button variant="primary" onClick={save} disabled={create.isPending || update.isPending}>
+            <Button variant="primary" onClick={() => { void save(); }} disabled={create.isPending || update.isPending}>
               <Save size={16} /> Lưu giáo án
             </Button>
           </div>
         }
       />
+
+      {saveError && (
+        <p className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{saveError}</p>
+      )}
 
       <Card className="p-5">
         <div className="grid gap-4 lg:grid-cols-[1fr_300px]">
@@ -256,14 +302,15 @@ export function PlanFormPage() {
           </aside>
         </div>
       </Card>
-      {isEdit && planId && effectiveYearId && (
-        <CopyPlanModal
-          planId={planId}
-          sourceYearId={effectiveYearId}
-          open={copyOpen}
-          onClose={() => setCopyOpen(false)}
-        />
-      )}
+
+      <PlanPrintDialog
+        open={printOpen}
+        onClose={() => setPrintOpen(false)}
+        plan={printPlan}
+        teamName={printTeamName}
+        disciplineName={printDiscName}
+        tags={printTags}
+      />
     </div>
   );
 }

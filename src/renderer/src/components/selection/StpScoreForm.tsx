@@ -1,8 +1,10 @@
 import { useMemo } from 'react';
 import type { StpScorePayload, StpSeriesInput } from '@shared/selection-scoring/types';
 import { parseStpConfig } from '@shared/selection-scoring/templates/stp';
-import { countSimInnerTens } from '@shared/selection-scoring/simulated-targets';
-import { seriesEffectiveScore, StpSimTargetTabs } from '@/components/selection/StpSimTargetTabs';
+import { formatDurationSeconds } from '@shared/selection-scoring/format-time';
+import { mergeSimShotsForOverview } from '@shared/selection-scoring/simulated-targets';
+import { SimTargetCell } from '@/components/selection/SimTargetCell';
+import { SimOverviewTargetCell } from '@/components/selection/SimOverviewTargetCell';
 import {
   ScoreSheet,
   ScoreSheetTable,
@@ -12,7 +14,7 @@ import {
   ScoreSheetComputed,
   ScoreSheetBodyRow,
 } from '@/components/selection/score-sheet-ui';
-import { Input, Textarea, cn } from '@/components/ui';
+import { Input, Textarea } from '@/components/ui';
 
 interface Props {
   payload: StpScorePayload;
@@ -22,10 +24,11 @@ interface Props {
   readOnly?: boolean;
 }
 
-/** Một loạt 5 viên — tối đa 50 điểm. */
-const SERIES_MAX = 50;
 const numInputCls =
   'box-border h-9 w-[4.5rem] min-w-[4.5rem] max-w-[4.5rem] shrink-0 tabular-nums text-center text-sm font-semibold px-0.5 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none';
+
+const timeInputCls =
+  'h-8 w-full min-w-[4.5rem] max-w-[5.5rem] mx-auto text-center text-xs tabular-nums font-mono';
 
 const PHASE_META: { key: 'phase1' | 'phase2' | 'phase3'; label: string }[] = [
   { key: 'phase1', label: 'GĐ 1: 150 giây' },
@@ -33,110 +36,19 @@ const PHASE_META: { key: 'phase1' | 'phase2' | 'phase3'; label: string }[] = [
   { key: 'phase3', label: 'GĐ 3: 10 giây' },
 ];
 
-function StpScoreDisplay({
-  value,
-  fromSim,
-  title,
-}: {
-  value: number | null | undefined;
-  fromSim?: boolean;
-  title?: string;
-}) {
-  return (
-    <div
-      title={title}
-      className={cn(
-        'mx-auto flex h-9 w-[4.5rem] min-w-[4.5rem] items-center justify-center rounded-md border text-sm font-bold tabular-nums',
-        fromSim
-          ? 'border-[var(--primary)]/35 bg-[var(--primary)]/10 text-[var(--text)]'
-          : 'border-[var(--border)] bg-[var(--bg-subtle)] text-[var(--text-muted)]',
-      )}
-    >
-      {value ?? '—'}
-    </div>
-  );
-}
-
-function StpSeriesScoreCell({
-  series,
-  readOnly,
-  onChange,
-}: {
-  series: StpSeriesInput;
-  readOnly?: boolean;
-  onChange: (patch: Partial<StpSeriesInput>) => void;
-}) {
-  const fromSim = !!(series.sim_shots?.length);
-  const display = seriesEffectiveScore(series);
-
-  if (readOnly || fromSim) {
-    return (
-      <StpScoreDisplay
-        value={display}
-        fromSim={fromSim}
-        title={fromSim ? 'Điểm từ bia mô phỏng — sửa trên bia' : undefined}
-      />
-    );
-  }
-
-  return (
-    <Input
-      type="number"
-      min={0}
-      max={SERIES_MAX}
-      className={numInputCls}
-      value={series.score ?? ''}
-      onChange={(e) => {
-        const v = e.target.value;
-        onChange({ score: v === '' ? null : Number(v), sim_shots: null });
-      }}
-    />
-  );
-}
-
-function StpInnerTenCell({
-  series,
-  readOnly,
-  onChange,
-}: {
-  series: StpSeriesInput;
-  readOnly?: boolean;
-  onChange: (patch: Partial<StpSeriesInput>) => void;
-}) {
-  const fromSim = !!(series.sim_shots?.length);
-  const fromSimTens = countSimInnerTens(series.sim_shots);
-  const display = fromSim ? (fromSimTens ?? series.inner_tens) : series.inner_tens;
-
-  if (readOnly || fromSim) {
-    return (
-      <StpScoreDisplay
-        value={display}
-        fromSim={fromSim}
-        title={fromSim ? '10x từ bia mô phỏng' : undefined}
-      />
-    );
-  }
-
-  return (
-    <Input
-      type="number"
-      min={0}
-      max={5}
-      placeholder="1"
-      title="Để trống = 1 khi có điểm"
-      className={numInputCls}
-      value={series.inner_tens ?? ''}
-      onChange={(e) => {
-        const v = e.target.value;
-        onChange({ inner_tens: v === '' ? null : Number(v) });
-      }}
-    />
-  );
-}
-
 export function StpScoreForm({ payload, configJson, computed, onChange, readOnly = false }: Props) {
   const config = useMemo(() => parseStpConfig(configJson), [configJson]);
   const passed = computed?.passed;
+  const totalElapsed = computed?.total_elapsed_seconds as number | null | undefined;
+
+  const overviewShots = useMemo(
+    () => mergeSimShotsForOverview([
+      ...payload.phase1.map((s) => s.sim_shots),
+      ...payload.phase2.map((s) => s.sim_shots),
+      ...payload.phase3.map((s) => s.sim_shots),
+    ]),
+    [payload],
+  );
 
   const updatePhase = (
     phaseKey: 'phase1' | 'phase2' | 'phase3',
@@ -149,25 +61,16 @@ export function StpScoreForm({ payload, configJson, computed, onChange, readOnly
     });
   };
 
-  const trialFromSim = !!(payload.trial.sim_shots?.length);
-
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] px-3 py-2.5">
-        <p className="text-xs text-[var(--text-muted)]">
-          Chấm trên bia PP25 · click từng loạt · điểm tự điền vào phiếu
-        </p>
-        <StpSimTargetTabs payload={payload} onChange={onChange} readOnly={readOnly} />
-      </div>
-
       <ScoreSheet
         title="STP — 25m Standard Pistol"
-        subtitle="Điểm số (Ghi theo từng loạt 5 viên)"
+        subtitle="Điểm số · bia giả lập từng loạt · bia tổng quát gộp 12 loạt tính điểm"
         footer={`Tối đa ${config.max_total} · Ngưỡng đạt ${config.pass_threshold}`}
       >
-        <ScoreSheetTable className="min-w-[920px]">
+        <ScoreSheetTable className="min-w-[980px]">
           <ScoreSheetColGroup
-            widths={[88, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 80, 72, 64]}
+            widths={[88, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 76, 80, 72, 64]}
           />
           <thead>
             <tr className="border-b border-[var(--border)] bg-[var(--gold)]/15 text-xs font-semibold text-[var(--text)]">
@@ -181,6 +84,10 @@ export function StpScoreForm({ payload, configJson, computed, onChange, readOnly
                   {p.label}
                 </th>
               ))}
+              <th className="border border-[var(--border)] px-1 py-1.5" rowSpan={2}>
+                Bia
+                <div className="text-[10px] font-normal text-[var(--text-muted)]">tổng quát</div>
+              </th>
               <th className="border border-[var(--border)] px-2 py-1.5" rowSpan={2}>
                 TỔNG
                 <div className="text-[10px] font-normal text-[var(--text-muted)]">({config.max_total})</div>
@@ -205,40 +112,46 @@ export function StpScoreForm({ payload, configJson, computed, onChange, readOnly
             <ScoreSheetBodyRow>
               <ScoreSheetRowLabel>Điểm số</ScoreSheetRowLabel>
               <ScoreSheetCell className="!px-1">
-                {readOnly || trialFromSim ? (
-                  <StpScoreDisplay
-                    value={payload.trial.score}
-                    fromSim={trialFromSim}
-                    title={trialFromSim ? 'Bắn thử — từ bia mô phỏng' : undefined}
-                  />
-                ) : (
-                  <Input
-                    type="number"
-                    min={0}
-                    max={config.max_series_score}
-                    className={numInputCls}
-                    value={payload.trial.score ?? ''}
-                    onChange={(e) => {
-                      const v = e.target.value;
-                      onChange({
-                        ...payload,
-                        trial: { ...payload.trial, score: v === '' ? null : Number(v) },
-                      });
-                    }}
-                  />
-                )}
+                <Input
+                  type="number"
+                  min={0}
+                  max={config.max_series_score}
+                  className={numInputCls}
+                  value={payload.trial.score ?? ''}
+                  disabled={readOnly || !!(payload.trial.sim_shots?.length)}
+                  title={payload.trial.sim_shots?.length ? 'Tự sinh từ bia giả lập' : undefined}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    onChange({
+                      ...payload,
+                      trial: { ...payload.trial, score: v === '' ? null : Number(v) },
+                    });
+                  }}
+                />
               </ScoreSheetCell>
               {PHASE_META.flatMap(({ key }) =>
-                payload[key].map((s, i) => (
-                  <ScoreSheetCell key={`${key}-${i}`} className="!px-1">
-                    <StpSeriesScoreCell
-                      series={s}
-                      readOnly={readOnly}
-                      onChange={(patch) => updatePhase(key, i, patch)}
-                    />
-                  </ScoreSheetCell>
-                )),
+                payload[key].map((s, i) => {
+                  const fromSim = !!(s.sim_shots?.length);
+                  return (
+                    <ScoreSheetCell key={`${key}-sc-${i}`} className="!px-1">
+                      <Input
+                        type="number"
+                        min={0}
+                        max={config.max_series_score}
+                        className={numInputCls}
+                        value={s.score ?? ''}
+                        disabled={readOnly || fromSim}
+                        title={fromSim ? 'Tự sinh từ bia giả lập' : undefined}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          updatePhase(key, i, { score: v === '' ? null : Number(v), sim_shots: null });
+                        }}
+                      />
+                    </ScoreSheetCell>
+                  );
+                }),
               )}
+              <ScoreSheetCell><span className="text-xs text-[var(--text-faint)]">—</span></ScoreSheetCell>
               <ScoreSheetComputed highlight>{computed?.total_score ?? '—'}</ScoreSheetComputed>
               <ScoreSheetComputed>{computed?.total_inner_tens ?? '—'}</ScoreSheetComputed>
               <ScoreSheetComputed>
@@ -250,31 +163,113 @@ export function StpScoreForm({ payload, configJson, computed, onChange, readOnly
 
             <ScoreSheetBodyRow>
               <ScoreSheetRowLabel>10x / loạt</ScoreSheetRowLabel>
+              <ScoreSheetCell className="!px-1"><span className="text-xs text-[var(--text-faint)]">—</span></ScoreSheetCell>
+              {PHASE_META.flatMap(({ key }) =>
+                payload[key].map((s, i) => {
+                  const fromSim = !!(s.sim_shots?.length);
+                  return (
+                    <ScoreSheetCell key={`${key}-x-${i}`} className="!px-1">
+                      <Input
+                        type="number"
+                        min={0}
+                        max={5}
+                        placeholder="1"
+                        className={numInputCls}
+                        value={s.inner_tens ?? ''}
+                        disabled={readOnly || fromSim}
+                        title={fromSim ? 'Tự sinh từ bia giả lập' : 'Để trống = 1 khi có điểm'}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          updatePhase(key, i, { inner_tens: v === '' ? null : Number(v) });
+                        }}
+                      />
+                    </ScoreSheetCell>
+                  );
+                }),
+              )}
+              <ScoreSheetCell><span className="text-xs text-[var(--text-faint)]">—</span></ScoreSheetCell>
+              <ScoreSheetCell colSpan={3}><span className="text-xs text-[var(--text-faint)]">Tự tính từ các ô trên</span></ScoreSheetCell>
+            </ScoreSheetBodyRow>
+
+            <ScoreSheetBodyRow>
+              <ScoreSheetRowLabel>Bia giả lập</ScoreSheetRowLabel>
               <ScoreSheetCell className="!px-1">
-                <span className="text-xs text-[var(--text-faint)]">—</span>
+                <SimTargetCell
+                  cell
+                  templateId="STP"
+                  trial
+                  maxShots={5}
+                  label="Bắn thử"
+                  shots={payload.trial.sim_shots}
+                  readOnly={readOnly}
+                  onChange={(sim_shots, derived) => onChange({
+                    ...payload,
+                    trial: {
+                      ...payload.trial,
+                      sim_shots,
+                      score: derived.score ?? payload.trial.score,
+                    },
+                  })}
+                />
               </ScoreSheetCell>
               {PHASE_META.flatMap(({ key }) =>
                 payload[key].map((s, i) => (
-                  <ScoreSheetCell key={`${key}-x-${i}`} className="!px-1">
-                    <StpInnerTenCell
-                      series={s}
+                  <ScoreSheetCell key={`${key}-bia-${i}`} className="!px-1">
+                    <SimTargetCell
+                      cell
+                      templateId="STP"
+                      withInnerTens
+                      maxShots={5}
+                      label={`${key === 'phase1' ? '150' : key === 'phase2' ? '20' : '10'}-L${i + 1}`}
+                      shots={s.sim_shots}
                       readOnly={readOnly}
-                      onChange={(patch) => updatePhase(key, i, patch)}
+                      onChange={(sim_shots, derived) => updatePhase(key, i, {
+                        sim_shots,
+                        score: derived.score,
+                        inner_tens: derived.innerTens,
+                      })}
                     />
                   </ScoreSheetCell>
                 )),
               )}
-              <ScoreSheetCell colSpan={3}>
-                <span className="text-xs text-[var(--text-faint)]">Tự tính từ các ô trên</span>
+              <ScoreSheetCell rowSpan={2} className="!px-1 align-middle">
+                <SimOverviewTargetCell templateId="STP" shots={overviewShots} />
               </ScoreSheetCell>
+              <ScoreSheetCell colSpan={3}><span className="text-xs text-[var(--text-faint)]">—</span></ScoreSheetCell>
+            </ScoreSheetBodyRow>
+
+            <ScoreSheetBodyRow>
+              <ScoreSheetRowLabel>Thời gian</ScoreSheetRowLabel>
+              <ScoreSheetCell className="!px-1">
+                <div className="text-xs font-medium text-[var(--text-muted)]">Tự do</div>
+              </ScoreSheetCell>
+              {PHASE_META.flatMap(({ key }) =>
+                payload[key].map((s, i) => (
+                  <ScoreSheetCell key={`${key}-tm-${i}`} className="!px-1">
+                    <Input
+                      disabled={readOnly}
+                      className={timeInputCls}
+                      placeholder="211/744"
+                      title="211 = viên 1 · 744 = viên 5 (cộng dồn vào cột tổng)"
+                      value={s.shot_times ?? ''}
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        updatePhase(key, i, { shot_times: raw || null, elapsed_seconds: null });
+                      }}
+                    />
+                  </ScoreSheetCell>
+                )),
+              )}
+              <ScoreSheetComputed sub="tổng thời gian">
+                {totalElapsed != null ? formatDurationSeconds(totalElapsed) : '—'}
+              </ScoreSheetComputed>
+              <ScoreSheetCell colSpan={2}><span className="text-xs text-[var(--text-faint)]">—</span></ScoreSheetCell>
             </ScoreSheetBodyRow>
           </tbody>
         </ScoreSheetTable>
       </ScoreSheet>
 
-      <p className="text-xs text-[var(--text-muted)]">
-        Ô có viền xanh = điểm từ bia mô phỏng. Bắn thử không tính vào TỔNG.
-      </p>
+      <p className="text-xs text-[var(--text-muted)]">Bắn thử không tính vào TỔNG và bia tổng quát.</p>
 
       <div>
         <span className="mb-1 block text-xs font-medium text-[var(--text-muted)]">Ghi chú</span>

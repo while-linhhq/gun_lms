@@ -6,7 +6,7 @@ import {
   ArrowLeft, Plus, Pencil, Phone, Cake, CalendarDays, Target,
   TrendingUp, TrendingDown, Crosshair, Activity, Award, Medal,
   Mail, CreditCard, MapPin, Home, Ruler, Weight, Hash, Users2,
-  ChevronDown, Trophy,
+  ChevronDown, Trophy, Shirt,
 } from 'lucide-react';
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
@@ -24,6 +24,13 @@ import {
   Badge, Spinner, Avatar, AvatarUpload, SectionLabel, cn,
 } from '@/components/ui';
 import { fileToAvatarDataUrl } from '@/lib/image';
+import {
+  ATHLETE_GEAR_GROUPS,
+  athleteGearFromRow,
+  athleteGearPayload,
+  hasAnyAthleteGear,
+  type AthleteGearFieldKey,
+} from '@shared/athlete-competition-gear';
 
 function skillGroupBadgeColor(value: string | null | undefined): 'gold' | 'blue' | 'green' | 'gray' {
   if (value === 'group_1') return 'gold';
@@ -414,6 +421,8 @@ function OverviewTab({ profile }: { profile: AthleteProfile }) {
         )}
       </div>
 
+      <CompetitionGearSection athlete={profile.athlete} />
+
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         <div>
           <SectionLabel>Tâm lý gần nhất</SectionLabel>
@@ -471,6 +480,46 @@ function OverviewTab({ profile }: { profile: AthleteProfile }) {
   );
 }
 
+function CompetitionGearSection({ athlete }: { athlete: AthleteRow }) {
+  const hasAny = hasAnyAthleteGear(athlete);
+
+  return (
+    <div>
+      <SectionLabel>
+        <span className="inline-flex items-center gap-1.5">
+          <Shirt size={14} />
+          Trang phục thi đấu
+        </span>
+      </SectionLabel>
+      {!hasAny ? (
+        <Card className="p-6 text-center text-sm text-[var(--text-muted)]">
+          Chưa cập nhật trang phục thi đấu.
+        </Card>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2">
+          {ATHLETE_GEAR_GROUPS.map((group) => (
+            <Card key={group.title} className="p-4">
+              <p className="mb-3 text-sm font-semibold text-[var(--text)]">{group.title}</p>
+              <dl className="space-y-2.5">
+                {group.fields.map((field) => {
+                  const raw = athlete[field.key];
+                  const text = raw != null && String(raw).trim() ? String(raw).trim() : null;
+                  return (
+                    <div key={field.key}>
+                      <dt className="text-xs text-[var(--text-muted)]">{field.label}</dt>
+                      <dd className="mt-0.5 text-sm text-[var(--text)]">{text ?? '—'}</dd>
+                    </div>
+                  );
+                })}
+              </dl>
+            </Card>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ---- Edit profile modal ----
 function EditModal({
   open, onClose, athlete,
@@ -494,6 +543,7 @@ function EditModal({
     dormitory: a.dormitory ?? '',
     height_cm: a.height_cm != null ? String(a.height_cm) : '',
     weight_kg: a.weight_kg != null ? String(a.weight_kg) : '',
+    ...athleteGearFromRow(a),
   });
   const [f, setF] = useState(() => emptyFrom(athlete));
   const [avatarErr, setAvatarErr] = useState<string | null>(null);
@@ -536,6 +586,7 @@ function EditModal({
         dormitory: f.dormitory || null,
         height_cm: f.height_cm ? Number(f.height_cm) : null,
         weight_kg: f.weight_kg ? Number(f.weight_kg) : null,
+        ...athleteGearPayload(f),
       },
     });
     onClose();
@@ -634,6 +685,25 @@ function EditModal({
               <Label>Ký túc xá</Label>
               <Input value={f.dormitory} onChange={(e) => setF({ ...f, dormitory: e.target.value })} placeholder="Phòng, tầng, khu..." />
             </div>
+
+            {ATHLETE_GEAR_GROUPS.map((group) => (
+              <div key={group.title} className="space-y-3 rounded-lg border border-[var(--border)] p-3">
+                <p className="text-sm font-semibold text-[var(--text)]">{group.title}</p>
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  {group.fields.map((field) => (
+                    <div key={field.key}>
+                      <Label>{field.label}</Label>
+                      <Input
+                        value={f[field.key as AthleteGearFieldKey]}
+                        onChange={(e) => setF({ ...f, [field.key]: e.target.value })}
+                        placeholder="Nhập thông tin..."
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+
             <div>
               <Label>Ghi chú</Label>
               <Textarea rows={3} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} />

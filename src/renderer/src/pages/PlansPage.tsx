@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Trash2, BookOpen, Pencil, X, ExternalLink, FileText, Copy } from 'lucide-react';
+import { Plus, Trash2, BookOpen, Pencil, X, ExternalLink, FileText, Copy, Printer } from 'lucide-react';
 import { useGet, useList, useRemove } from '@/lib/hooks';
 import { ipc } from '@/lib/ipc';
 import { useAppDialog } from '@/lib/app-dialog';
@@ -23,8 +23,11 @@ import {
   Modal, Input, Label, Textarea, Select,
 } from '@/components/ui';
 import { PlanFileList } from '@/components/plan-files/PlanFileList';
+import { PlanPrintDialog } from '@/components/plan-files/PlanPrintDialog';
 import { CopyPlanModal } from '@/components/plan-files/CopyPlanModal';
 import { AthleteStageCalendarModal } from '@/components/plan-files/AthleteStageCalendarModal';
+import { AmmoPlanTemplateLibrary } from '@/components/plan-files/AmmoPlanTemplateLibrary';
+import type { ReopenCalendarState } from '@/lib/plan-nav';
 
 const BOARD_GROUPS: SkillGroup[] = ['group_1', 'group_2', 'group_3', 'unclassified'];
 
@@ -210,7 +213,7 @@ function AmmoPlanTab({ year }: { year: TrainingYearRow }) {
   const [teamId, setTeamId] = useState(0);
   const [from, setFrom] = useState(yearStart);
   const [to, setTo] = useState(yearEnd);
-  const [section, setSection] = useState<'training' | 'competition'>('training');
+  const [section, setSection] = useState<'training' | 'competition' | 'individual_plan'>('training');
 
   useEffect(() => {
     setFrom(yearStart);
@@ -229,10 +232,22 @@ function AmmoPlanTab({ year }: { year: TrainingYearRow }) {
     queryFn: () => ipc<AmmoPlanUsage>('ammoPlan:usage', filter),
   });
 
-  const bucket = section === 'training' ? data?.training : data?.competition;
+  const bucket = section === 'training'
+    ? data?.training
+    : section === 'competition'
+      ? data?.competition
+      : data?.individual_plan?.purpose === 'individual_plan'
+        ? data.individual_plan
+        : undefined;
+
+  const sectionHint = section === 'individual_plan'
+    ? 'Chỉ lấy khối kế hoạch đạn còn hiển thị trên lịch VĐV (trong giai đoạn, đúng nhóm đẳng cấp).'
+    : 'Tập luyện theo đội / Thi đấu = tiêu hao thực tế từ buổi tập (có mặt). Thi đấu = buổi gắn lịch loại «thi đấu». Loại đạn lấy từ thiết bị buổi (kho).';
 
   return (
     <div className="space-y-4">
+      <AmmoPlanTemplateLibrary year={year} />
+
       <Card className="p-4">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>
@@ -262,11 +277,11 @@ function AmmoPlanTab({ year }: { year: TrainingYearRow }) {
           </div>
         </div>
         <p className="mt-2 text-[11px] text-[var(--text-muted)]">
-          Thi đấu = buổi gắn lịch loại «thi đấu». Còn lại tính là tập luyện. Loại đạn lấy từ thiết bị buổi (kho).
+          {sectionHint}
         </p>
       </Card>
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-3">
         <button
           type="button"
           onClick={() => setSection('training')}
@@ -276,13 +291,31 @@ function AmmoPlanTab({ year }: { year: TrainingYearRow }) {
               : 'border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--bg-subtle)]'
           }`}
         >
-          <div className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">Tập luyện</div>
+          <div className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">Tập luyện theo đội</div>
           <div className="mt-1 text-2xl font-bold tabular-nums text-[var(--text)]">
             {data?.training.total_live_ammo ?? '—'}
             <span className="ml-1 text-sm font-medium text-[var(--text-muted)]">viên</span>
           </div>
           <div className="mt-1 text-xs text-[var(--text-muted)]">
             {data?.training.athlete_count ?? 0} VĐV · khô {data?.training.total_dry_fire ?? 0}
+          </div>
+        </button>
+        <button
+          type="button"
+          onClick={() => setSection('individual_plan')}
+          className={`rounded-xl border p-4 text-left transition ${
+            section === 'individual_plan'
+              ? 'border-orange-300 bg-orange-50 shadow-sm'
+              : 'border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--bg-subtle)]'
+          }`}
+        >
+          <div className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">Tập luyện cá nhân</div>
+          <div className="mt-1 text-2xl font-bold tabular-nums text-[var(--text)]">
+            {data?.individual_plan.total_live_ammo ?? '—'}
+            <span className="ml-1 text-sm font-medium text-[var(--text-muted)]">viên kế hoạch</span>
+          </div>
+          <div className="mt-1 text-xs text-[var(--text-muted)]">
+            {data?.individual_plan.athlete_count ?? 0} VĐV · từ lịch Kế hoạch
           </div>
         </button>
         <button
@@ -311,34 +344,71 @@ function AmmoPlanTab({ year }: { year: TrainingYearRow }) {
         <EmptyState title="Không tải được" hint={(error as Error)?.message ?? 'Lỗi không xác định'} />
       ) : !bucket || bucket.athletes.length === 0 ? (
         <EmptyState
-          title={section === 'training' ? 'Chưa có tiêu hao tập luyện' : 'Chưa có tiêu hao thi đấu'}
-          hint="Ghi đạn trên buổi tập (có mặt) và gắn loại đạn ở thiết bị buổi để hiện chi tiết."
+          title={
+            section === 'training'
+              ? 'Chưa có tiêu hao tập luyện theo đội'
+              : section === 'individual_plan'
+                ? 'Chưa có kế hoạch đạn cá nhân'
+                : 'Chưa có tiêu hao thi đấu'
+          }
+          hint={
+            section === 'individual_plan'
+              ? 'Thêm kế hoạch đạn trên lịch VĐV (tab Kế hoạch) trong khoảng ngày đã lọc.'
+              : 'Ghi đạn trên buổi tập (có mặt) và gắn loại đạn ở thiết bị buổi để hiện chi tiết.'
+          }
         />
       ) : (
-        <AmmoPlanAthleteTable bucket={bucket} />
+        <AmmoPlanAthleteTable key={section} bucket={bucket} section={section} />
       )}
     </div>
   );
 }
 
-function AmmoPlanAthleteTable({ bucket }: { bucket: AmmoPlanBucket }) {
+function AmmoPlanAthleteTable({
+  bucket,
+  section,
+}: {
+  bucket: AmmoPlanBucket;
+  section: 'training' | 'competition' | 'individual_plan';
+}) {
+  const isIndividual = section === 'individual_plan';
+  const sectionTitle = section === 'training'
+    ? 'Tập luyện theo đội'
+    : isIndividual
+      ? 'Tập luyện cá nhân'
+      : 'Thi đấu';
+
+  if (isIndividual && bucket.purpose !== 'individual_plan') {
+    return (
+      <EmptyState
+        title="Không tải được kế hoạch cá nhân"
+        hint="Thử tải lại trang. Dữ liệu tab này chỉ lấy từ lịch VĐV (tab Kế hoạch)."
+      />
+    );
+  }
+
   return (
     <Card className="overflow-hidden">
       <div className="border-b border-[var(--border)] px-4 py-3">
         <h3 className="text-sm font-semibold text-[var(--text)]">
-          {bucket.purpose === 'training' ? 'Tập luyện' : 'Thi đấu'} — chi tiết theo VĐV
+          {sectionTitle} — chi tiết theo VĐV
         </h3>
+        {isIndividual && (
+          <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+            Gộp theo loại đạn từ lịch VĐV. Mỗi dòng: tên đạn · tổng viên · số khối trên lịch.
+          </p>
+        )}
       </div>
       <div className="overflow-x-auto">
         <table className="min-w-full text-left text-sm">
           <thead className="bg-[var(--bg-subtle)] text-xs uppercase tracking-wide text-[var(--text-muted)]">
             <tr>
               <th className="px-3 py-2 font-semibold">Vận động viên</th>
-              <th className="px-3 py-2 font-semibold">Đội</th>
-              <th className="px-3 py-2 font-semibold">Đạn đã dùng</th>
-              <th className="px-3 py-2 font-semibold text-right">Thật</th>
-              <th className="px-3 py-2 font-semibold text-right">Khô</th>
-              <th className="px-3 py-2 font-semibold text-right">Buổi</th>
+              <th className="px-3 py-2 font-semibold">{isIndividual ? 'Nhóm' : 'Đội'}</th>
+              <th className="px-3 py-2 font-semibold">{isIndividual ? 'Chi tiết đạn kế hoạch' : 'Đạn đã dùng'}</th>
+              <th className="px-3 py-2 font-semibold text-right">{isIndividual ? 'Tổng viên' : 'Thật'}</th>
+              {!isIndividual && <th className="px-3 py-2 font-semibold text-right">Khô</th>}
+              <th className="px-3 py-2 font-semibold text-right">{isIndividual ? 'Số kế hoạch' : 'Buổi'}</th>
             </tr>
           </thead>
           <tbody>
@@ -346,32 +416,61 @@ function AmmoPlanAthleteTable({ bucket }: { bucket: AmmoPlanBucket }) {
               <tr key={a.athlete_id} className="border-t border-[var(--border)] align-top">
                 <td className="px-3 py-2.5">
                   <div className="font-medium text-[var(--text)]">{a.athlete_name}</div>
-                  {a.skill_group && (
+                  {!isIndividual && a.skill_group && (
                     <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
                       {skillGroupLabel(a.skill_group as SkillGroup)}
                     </div>
                   )}
                 </td>
-                <td className="px-3 py-2.5 text-[var(--text-muted)]">{a.team_name ?? '—'}</td>
+                <td className="px-3 py-2.5 text-[var(--text-muted)]">
+                  {isIndividual
+                    ? skillGroupLabel(a.skill_group as SkillGroup)
+                    : (a.team_name ?? '—')}
+                </td>
                 <td className="px-3 py-2.5">
-                  <ul className="space-y-1">
-                    {a.ammo_lines.map((line) => (
-                      <li key={`${a.athlete_id}-${line.ammo_name}`} className="flex flex-wrap items-center gap-1.5">
-                        <Badge color="gray">{line.ammo_name}</Badge>
-                        <span className="text-xs tabular-nums text-[var(--text-muted)]">
-                          {line.live_ammo} thật
-                          {line.dry_fire > 0 ? ` · ${line.dry_fire} khô` : ''}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
+                  {isIndividual ? (
+                    !a.ammo_lines.length ? (
+                      <span className="text-xs text-[var(--text-muted)]">—</span>
+                    ) : (
+                      <ul className="space-y-1.5">
+                        {a.ammo_lines.filter((line) => line.live_ammo > 0).map((line) => (
+                          <li
+                            key={`${a.athlete_id}-${line.ammo_name}`}
+                            className="rounded-md border border-orange-100 bg-orange-50/60 px-2.5 py-1.5"
+                          >
+                            <div className="text-xs font-semibold text-[var(--text)]">{line.ammo_name}</div>
+                            <div className="mt-0.5 text-[11px] tabular-nums text-[var(--text-muted)]">
+                              {line.live_ammo} viên
+                              {line.session_count > 0 ? ` · ${line.session_count} kế hoạch` : ''}
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )
+                  ) : a.ammo_lines.length === 0 ? (
+                    <span className="text-xs text-[var(--text-muted)]">—</span>
+                  ) : (
+                    <ul className="space-y-1">
+                      {a.ammo_lines.map((line) => (
+                        <li key={`${a.athlete_id}-${line.ammo_name}`} className="flex flex-wrap items-center gap-1.5">
+                          <Badge color="gray">{line.ammo_name}</Badge>
+                          <span className="text-xs tabular-nums text-[var(--text-muted)]">
+                            {line.live_ammo} thật
+                            {line.dry_fire > 0 ? ` · ${line.dry_fire} khô` : ''}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </td>
                 <td className="px-3 py-2.5 text-right font-semibold tabular-nums text-[var(--text)]">
                   {a.live_ammo}
                 </td>
-                <td className="px-3 py-2.5 text-right tabular-nums text-[var(--text-muted)]">
-                  {a.dry_fire}
-                </td>
+                {!isIndividual && (
+                  <td className="px-3 py-2.5 text-right tabular-nums text-[var(--text-muted)]">
+                    {a.dry_fire}
+                  </td>
+                )}
                 <td className="px-3 py-2.5 text-right tabular-nums text-[var(--text-muted)]">
                   {a.session_count}
                 </td>
@@ -384,7 +483,9 @@ function AmmoPlanAthleteTable({ bucket }: { bucket: AmmoPlanBucket }) {
                 Tổng ({bucket.athlete_count} VĐV)
               </td>
               <td className="px-3 py-2 text-right tabular-nums">{bucket.total_live_ammo}</td>
-              <td className="px-3 py-2 text-right tabular-nums">{bucket.total_dry_fire}</td>
+              {!isIndividual && (
+                <td className="px-3 py-2 text-right tabular-nums">{bucket.total_dry_fire}</td>
+              )}
               <td className="px-3 py-2" />
             </tr>
           </tfoot>
@@ -405,6 +506,7 @@ type NameModalState =
 
 function PlanBoardTab({ yearId }: { yearId: number }) {
   const nav = useNavigate();
+  const location = useLocation();
   const qc = useQueryClient();
   const { confirm } = useAppDialog();
   const { data: tree, isLoading, isError, error } = useQuery({
@@ -425,6 +527,24 @@ function PlanBoardTab({ yearId }: { yearId: number }) {
   const [viewPlanId, setViewPlanId] = useState<number | null>(null);
   const [calendarTarget, setCalendarTarget] = useState<{ stage: PlanBoardStage; athlete: PlanBoardAthlete } | null>(null);
   const [stageDateError, setStageDateError] = useState('');
+
+  useEffect(() => {
+    const reopen = (location.state as ReopenCalendarState | null)?.reopenCalendar;
+    if (!reopen || !tree) return;
+    for (const column of tree) {
+      for (const competition of column.competitions) {
+        for (const stage of competition.stages) {
+          if (stage.id !== reopen.stageId) continue;
+          const athlete = stage.athletes.find((a) => a.id === reopen.athleteId);
+          if (!athlete) continue;
+          setCalendarTarget({ stage, athlete });
+          setViewPlanId(reopen.viewPlanId);
+          nav(location.pathname, { replace: true, state: null });
+          return;
+        }
+      }
+    }
+  }, [tree, location.state, location.pathname, nav]);
 
   const openCalendar = (stage: PlanBoardStage, athlete: PlanBoardAthlete) => {
     if (!stage.start_date || !stage.end_date) {
@@ -702,13 +822,12 @@ function PlanBoardTab({ yearId }: { yearId: number }) {
                           }}
                         >
                           <div className="min-w-0">
-                            <div
-                              className="mb-0.5 text-[10px] font-bold uppercase tracking-wide"
+                            <h3
+                              className="truncate text-sm font-semibold"
                               style={{ color: LEVEL.competition.label }}
                             >
-                              Giải
-                            </div>
-                            <h3 className="truncate text-sm font-semibold text-[var(--text)]">{comp.name}</h3>
+                              {comp.name}
+                            </h3>
                             {comp.note && (
                               <p className="mt-0.5 line-clamp-2 text-xs text-[var(--text-muted)]">{comp.note}</p>
                             )}
@@ -746,7 +865,7 @@ function PlanBoardTab({ yearId }: { yearId: number }) {
                               Chưa có giai đoạn
                             </p>
                           ) : (
-                            comp.stages.map((stage, stageIdx) => (
+                            comp.stages.map((stage) => (
                               <div
                                 key={stage.id}
                                 className="rounded-md border"
@@ -762,12 +881,9 @@ function PlanBoardTab({ yearId }: { yearId: number }) {
                                 >
                                   <div className="min-w-0">
                                     <div
-                                      className="text-[10px] font-bold uppercase tracking-wide"
+                                      className="truncate text-xs font-semibold"
                                       style={{ color: LEVEL.stage.label }}
                                     >
-                                      Giai đoạn {stageIdx + 1}
-                                    </div>
-                                    <div className="truncate text-xs font-semibold text-[var(--text)]">
                                       {stage.name}
                                     </div>
                                     <div className="truncate text-[10px] text-[var(--text-muted)]">{stageDateLabel(stage)}</div>
@@ -1053,15 +1169,27 @@ function PlanBoardTab({ yearId }: { yearId: number }) {
         athlete={calendarTarget?.athlete ?? ({ id: 0, full_name: '', athlete_code: null, avatar_path: null, plans: [] } as PlanBoardAthlete)}
         open={calendarTarget != null}
         onClose={() => setCalendarTarget(null)}
-        onOpenPlan={(id) => { setCalendarTarget(null); setViewPlanId(id); }}
+        onOpenPlan={(id) => { setViewPlanId(id); }}
       />
       <PlanDetailModal
         planId={viewPlanId}
         open={viewPlanId != null}
-        onClose={() => setViewPlanId(null)}
+        onClose={() => { setViewPlanId(null); }}
         onEdit={(id) => {
-          setViewPlanId(null);
-          nav(`/plans/library/${id}?yearId=${yearId}`);
+          if (!calendarTarget) {
+            setViewPlanId(null);
+            nav(`/plans/library/${id}?yearId=${yearId}`);
+            return;
+          }
+          nav(`/plans/library/${id}?yearId=${yearId}`, {
+            state: {
+              from: 'calendar',
+              yearId,
+              planId: id,
+              stageId: calendarTarget.stage.id,
+              athleteId: calendarTarget.athlete.id,
+            },
+          });
         }}
       />
     </div>
@@ -1090,13 +1218,16 @@ function PlanDetailModal({
     ? teams.find((t) => t.id === plan.team_id)?.name
     : null;
   const tags = parseTags(plan?.tags);
+  const [printOpen, setPrintOpen] = useState(false);
 
   return (
+    <>
     <Modal
       open={open}
       onClose={onClose}
       title={plan?.title ? `Giáo án: ${plan.title}` : 'Chi tiết giáo án'}
       xl
+      elevated
     >
       {isLoading ? (
         <div className="flex justify-center py-16"><Spinner /></div>
@@ -1118,6 +1249,9 @@ function PlanDetailModal({
             </div>
             <div className="flex shrink-0 gap-2">
               <Button onClick={onClose}>Đóng</Button>
+              <Button onClick={() => setPrintOpen(true)}>
+                <Printer size={14} /> In giáo án
+              </Button>
               <Button variant="primary" onClick={() => onEdit(plan.id)}>
                 <ExternalLink size={14} /> Sửa trong thư viện
               </Button>
@@ -1149,5 +1283,14 @@ function PlanDetailModal({
         </div>
       )}
     </Modal>
+    <PlanPrintDialog
+      open={printOpen}
+      onClose={() => setPrintOpen(false)}
+      plan={plan ?? null}
+      teamName={teamName}
+      disciplineName={discName}
+      tags={tags}
+    />
+    </>
   );
 }

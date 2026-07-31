@@ -107,15 +107,18 @@ export function ScoreSheetCell({
   className,
   align = 'center',
   colSpan,
+  rowSpan,
 }: {
   children: ReactNode;
   className?: string;
   align?: 'left' | 'center' | 'right';
   colSpan?: number;
+  rowSpan?: number;
 }) {
   return (
     <td
       colSpan={colSpan}
+      rowSpan={rowSpan}
       className={cn(
         'border border-[var(--border)] px-1.5 py-1.5 align-middle',
         align === 'center' && 'text-center',

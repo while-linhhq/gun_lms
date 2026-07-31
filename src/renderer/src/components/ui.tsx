@@ -315,6 +315,8 @@ export function Modal({
   wide,
   xl,
   xl2,
+  elevated,
+  headerActions,
 }: {
   open: boolean;
   onClose: () => void;
@@ -323,11 +325,14 @@ export function Modal({
   wide?: boolean;
   xl?: boolean;
   xl2?: boolean;
+  /** Modal con (vd. hộp thoại chi tiết trên calendar) — z-index cao hơn */
+  elevated?: boolean;
+  headerActions?: React.ReactNode;
 }) {
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--navy)]/55 p-4"
+      className={`fixed inset-0 flex items-center justify-center bg-[var(--navy)]/55 p-4 ${elevated ? 'z-[60]' : 'z-50'}`}
       onClick={onClose}
     >
       <div
@@ -337,15 +342,18 @@ export function Modal({
         )}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-4">
-          <h2 className="text-base font-bold text-[var(--text)]">{title}</h2>
-          <button
-            onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-            aria-label="Đóng"
-          >
-            ✕
-          </button>
+        <div className="flex items-center justify-between gap-3 px-5 py-4">
+          <h2 className="min-w-0 flex-1 truncate text-base font-bold text-[var(--text)]">{title}</h2>
+          <div className="flex shrink-0 items-center gap-1">
+            {headerActions}
+            <button
+              onClick={onClose}
+              className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              aria-label="Đóng"
+            >
+              ✕
+            </button>
+          </div>
         </div>
         <div className="border-t border-[var(--border)] px-5 pb-5 pt-4">{children}</div>
       </div>

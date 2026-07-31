@@ -9,7 +9,8 @@ import initSqlJs, { type Database } from 'sql.js';
 import wasmUrl from 'sql.js/dist/sql-wasm.wasm?url';
 import { SCHEMA_DDL } from '@shared/ddl';
 import { createHandlers, type DbLike, type StmtLike } from '@shared/handlers';
-import { seedDemo } from '@shared/seed';
+import { seedDemo, seedDefaultAmmoPlanTemplates } from '@shared/seed';
+import { purgeStaleAmmoSchedules } from '@shared/purge-stale-ammo-schedules';
 import { isPersistedMutation } from './lib/persistence-channels';
 
 const STORAGE_KEY = 'gun_lms_db_v1';
@@ -228,6 +229,13 @@ export async function installBrowserMock(): Promise<void> {
   addMissingColumn('athletes', 'height_cm', 'REAL');
   addMissingColumn('athletes', 'weight_kg', 'REAL');
   addMissingColumn('athletes', 'skill_group', "TEXT NOT NULL DEFAULT 'unclassified'");
+  addMissingColumn('athletes', 'gear_uniform_rifle', 'TEXT');
+  addMissingColumn('athletes', 'gear_shoes_shooting', 'TEXT');
+  addMissingColumn('athletes', 'gear_gloves_rifle', 'TEXT');
+  addMissingColumn('athletes', 'gear_belt_competition', 'TEXT');
+  addMissingColumn('athletes', 'gear_glasses_shooting', 'TEXT');
+  addMissingColumn('athletes', 'gear_blinder', 'TEXT');
+  addMissingColumn('athletes', 'gear_ear_protection', 'TEXT');
   addMissingColumn('team_score_columns', 'form_id', 'INTEGER REFERENCES score_forms(id) ON DELETE CASCADE');
   addMissingColumn('sessions', 'score_columns_json', 'TEXT');
   addMissingColumn('teams', 'season_goals', 'TEXT');
@@ -240,6 +248,9 @@ export async function installBrowserMock(): Promise<void> {
   addMissingColumn('plan_stages', 'end_date', 'TEXT');
   addMissingColumn('plan_stage_athlete_plans', 'start_date', 'TEXT');
   addMissingColumn('plan_stage_athlete_plans', 'end_date', 'TEXT');
+  addMissingColumn('plan_stage_athlete_plans', 'start_time', 'TEXT');
+  addMissingColumn('plan_stage_athlete_plans', 'end_time', 'TEXT');
+  addMissingColumn('training_plans', 'tags', 'TEXT');
   db.exec(`
     CREATE TABLE IF NOT EXISTS session_equipment (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -264,6 +275,9 @@ export async function installBrowserMock(): Promise<void> {
     backfillSessionScheduleEvents();
     backfillScoreForms();
     migrateSelectionExamsPhase2();
+    migrateAmmoPlansToSchedules();
+    const purged = purgeStaleAmmoSchedules(makeDbLike(db));
+    if (purged > 0) schemaMigrationChanged = true;
   } catch (err) {
     console.warn('[browser-mock] backfill skipped/failed (non-fatal)', err);
   } finally {
@@ -271,6 +285,10 @@ export async function installBrowserMock(): Promise<void> {
   }
 
   const dbLike = makeDbLike(db);
+
+  try { seedDefaultAmmoPlanTemplates(dbLike); schemaMigrationChanged = true; } catch (err) {
+    console.warn('[browser-mock] seedDefaultAmmoPlanTemplates skipped', err);
+  }
 
   function addMissingColumn(table: string, column: string, def: string) {
     const info = db.exec(`PRAGMA table_info(${table})`);
@@ -323,6 +341,43 @@ export async function installBrowserMock(): Promise<void> {
           JOIN training_plans tp ON tp.id = psp.plan_id AND tp.year_id = pc.year_id
         )
       `);
+      db.exec('COMMIT');
+      schemaMigrationChanged = true;
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  function migrateAmmoPlansToSchedules() {
+    const tables = db.exec(`SELECT name FROM sqlite_master WHERE type='table' AND name IN ('plan_stage_athlete_ammo_plans','plan_stage_athlete_ammo_schedules')`);
+    const names = new Set((tables[0]?.values ?? []).map((r) => String(r[0])));
+    if (!names.has('plan_stage_athlete_ammo_plans') || !names.has('plan_stage_athlete_ammo_schedules')) return;
+    const existing = db.exec(`SELECT COUNT(*) FROM plan_stage_athlete_ammo_schedules`);
+    if (Number(existing[0]?.values[0]?.[0]) > 0) return;
+    const rows = db.exec(`
+      SELECT psaap.stage_id, psaap.athlete_id, psaap.resource_id, psaap.quantity,
+        psaap.start_date, psaap.end_date, psaap.note, r.name AS resource_name
+      FROM plan_stage_athlete_ammo_plans psaap
+      JOIN resources r ON r.id = psaap.resource_id
+    `);
+    if (!rows.length || !rows[0].values.length) return;
+    db.exec('BEGIN TRANSACTION');
+    try {
+      for (const row of rows[0].values) {
+        const [stageId, athleteId, resourceId, quantity, startDate, endDate, note, resourceName] = row;
+        db.run(
+          `INSERT INTO plan_stage_athlete_ammo_schedules (stage_id, athlete_id, template_id, name, start_date, end_date, start_time, end_time, note) VALUES (?, ?, NULL, ?, ?, ?, NULL, NULL, ?)`,
+          [stageId, athleteId, resourceName, startDate, endDate, note],
+        );
+        const idRes = db.exec(`SELECT last_insert_rowid()`);
+        const scheduleId = Number(idRes[0]?.values[0]?.[0]);
+        db.run(
+          `INSERT INTO plan_stage_athlete_ammo_schedule_lines (schedule_id, resource_id, quantity, sort_order) VALUES (?, ?, ?, 1)`,
+          [scheduleId, resourceId, quantity],
+        );
+      }
+      db.run(`DELETE FROM plan_stage_athlete_ammo_plans`);
       db.exec('COMMIT');
       schemaMigrationChanged = true;
     } catch (error) {
@@ -521,6 +576,26 @@ export async function installBrowserMock(): Promise<void> {
       dbPath: `(browser:${savedSource})`,
       userData: '(browser)',
     }),
+    'planPrint:printPdf': async (args: { dataBase64: string; fileName: string }) => {
+      const bytes = Uint8Array.from(atob(args.dataBase64), (c) => c.charCodeAt(0));
+      const blob = new Blob([bytes], { type: 'application/pdf' });
+      const url = URL.createObjectURL(blob);
+      const tab = window.open(url, '_blank', 'noopener,noreferrer');
+      if (!tab) throw new Error('Trình duyệt chặn cửa sổ mới — hãy cho phép popup để in PDF');
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      return { ok: true };
+    },
+    'planPrint:openAttachment': async (args: { dataBase64: string; fileName: string }) => {
+      const bytes = Uint8Array.from(atob(args.dataBase64), (c) => c.charCodeAt(0));
+      const blob = new Blob([bytes], { type: 'application/octet-stream' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = args.fileName;
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+      return { path: args.fileName };
+    },
   };
 
   const allHandlers: Record<string, (...args: any[]) => any> = { ...handlers, ...stubs };

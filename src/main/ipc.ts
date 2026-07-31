@@ -5,6 +5,7 @@ import { rawDb, getMediaDir, getDbPath } from './db';
 import { createHandlers, type DbLike } from '../shared/handlers';
 import { seedDemo as sharedSeedDemo } from '../shared/seed';
 import { SCHEMA_DDL } from '../shared/ddl';
+import { registerPlanPrintHandlers } from './plan-print-handlers';
 
 // ------------------------------------------------------------------
 // Register all data-layer handlers (shared with the browser harness)
@@ -87,6 +88,8 @@ export function registerIpc() {
     dbPath: getDbPath(),
     userData: app.getPath('userData'),
   }));
+
+  registerPlanPrintHandlers(handle);
 }
 
 // ------------------------------------------------------------------

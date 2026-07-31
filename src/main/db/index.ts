@@ -5,6 +5,9 @@ import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import * as schema from './schema';
 import { SCHEMA_DDL } from '../../shared/ddl';
+import { seedDefaultAmmoPlanTemplates } from '../../shared/seed';
+import { purgeStaleAmmoSchedules } from '../../shared/purge-stale-ammo-schedules';
+import type { DbLike } from '../../shared/handlers';
 
 let _db: ReturnType<typeof drizzle<typeof schema>> | null = null;
 let _sqlite: Database.Database | null = null;
@@ -65,6 +68,13 @@ function runMigrations(db: Database.Database) {
   addMissingColumn(db, 'athletes', 'height_cm', 'REAL');
   addMissingColumn(db, 'athletes', 'weight_kg', 'REAL');
   addMissingColumn(db, 'athletes', 'skill_group', "TEXT NOT NULL DEFAULT 'unclassified'");
+  addMissingColumn(db, 'athletes', 'gear_uniform_rifle', 'TEXT');
+  addMissingColumn(db, 'athletes', 'gear_shoes_shooting', 'TEXT');
+  addMissingColumn(db, 'athletes', 'gear_gloves_rifle', 'TEXT');
+  addMissingColumn(db, 'athletes', 'gear_belt_competition', 'TEXT');
+  addMissingColumn(db, 'athletes', 'gear_glasses_shooting', 'TEXT');
+  addMissingColumn(db, 'athletes', 'gear_blinder', 'TEXT');
+  addMissingColumn(db, 'athletes', 'gear_ear_protection', 'TEXT');
   addMissingColumn(db, 'team_score_columns', 'form_id', 'INTEGER REFERENCES score_forms(id) ON DELETE CASCADE');
   addMissingColumn(db, 'sessions', 'score_columns_json', 'TEXT');
   addMissingColumn(db, 'teams', 'season_goals', 'TEXT');
@@ -77,11 +87,17 @@ function runMigrations(db: Database.Database) {
   addMissingColumn(db, 'plan_stages', 'end_date', 'TEXT');
   addMissingColumn(db, 'plan_stage_athlete_plans', 'start_date', 'TEXT');
   addMissingColumn(db, 'plan_stage_athlete_plans', 'end_date', 'TEXT');
+  addMissingColumn(db, 'plan_stage_athlete_plans', 'start_time', 'TEXT');
+  addMissingColumn(db, 'plan_stage_athlete_plans', 'end_time', 'TEXT');
+  addMissingColumn(db, 'training_plans', 'tags', 'TEXT');
+  migrateAmmoPlansToSchedules(db);
+  purgeStaleAmmoSchedules(db as unknown as DbLike);
   ensureSessionEquipmentTable(db);
   backfillDisciplineTeams(db);
   backfillSessionScheduleEvents(db);
   backfillScoreForms(db);
   migrateSelectionExamsPhase2(db);
+  seedDefaultAmmoPlanTemplates(db as unknown as DbLike);
 
   if (!isCompatibleSchema(db)) {
     backupCurrentDb(db);
@@ -238,6 +254,43 @@ function migrateStageAthletePlans(db: Database.Database) {
     `).run();
   });
   migrate();
+}
+
+function migrateAmmoPlansToSchedules(db: Database.Database) {
+  const hasOld = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'plan_stage_athlete_ammo_plans'`).get();
+  const hasNew = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'plan_stage_athlete_ammo_schedules'`).get();
+  if (!hasOld || !hasNew) return;
+  const migrated = db.prepare(`SELECT COUNT(*) AS n FROM plan_stage_athlete_ammo_schedules`).get() as { n: number };
+  if (migrated.n > 0) return;
+  const rows = db.prepare(`
+    SELECT psaap.id, psaap.stage_id, psaap.athlete_id, psaap.resource_id, psaap.quantity,
+      psaap.start_date, psaap.end_date, psaap.note, r.name AS resource_name
+    FROM plan_stage_athlete_ammo_plans psaap
+    JOIN resources r ON r.id = psaap.resource_id
+  `).all() as Array<{
+    id: number; stage_id: number; athlete_id: number; resource_id: number; quantity: number;
+    start_date: string; end_date: string; note: string | null; resource_name: string;
+  }>;
+  if (!rows.length) return;
+  const tx = db.transaction(() => {
+    const insSchedule = db.prepare(`
+      INSERT INTO plan_stage_athlete_ammo_schedules
+        (stage_id, athlete_id, template_id, name, start_date, end_date, start_time, end_time, note)
+      VALUES (?, ?, NULL, ?, ?, ?, NULL, NULL, ?)
+    `);
+    const insLine = db.prepare(`
+      INSERT INTO plan_stage_athlete_ammo_schedule_lines (schedule_id, resource_id, quantity, sort_order)
+      VALUES (?, ?, ?, 1)
+    `);
+    for (const row of rows) {
+      const info = insSchedule.run(
+        row.stage_id, row.athlete_id, row.resource_name, row.start_date, row.end_date, row.note,
+      );
+      insLine.run(info.lastInsertRowid, row.resource_id, row.quantity);
+    }
+    db.prepare(`DELETE FROM plan_stage_athlete_ammo_plans`).run();
+  });
+  tx();
 }
 
 function preMigrateLegacyColumns(db: Database.Database) {

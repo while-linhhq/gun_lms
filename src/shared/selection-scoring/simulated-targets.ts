@@ -484,6 +484,23 @@ export function countSimInnerTens(shots: SimShotMark[] | null | undefined): numb
 
 
 
+/** Gộp các phát từ nhiều loạt (read-only bia tổng quát). */
+export function mergeSimShotsForOverview(
+  groups: Array<SimShotMark[] | null | undefined>,
+  idPrefix = 'ov',
+): SimShotMark[] {
+  const out: SimShotMark[] = [];
+  groups.forEach((list, gi) => {
+    if (!list?.length) return;
+    list.forEach((s, si) => {
+      out.push({ ...s, id: `${idPrefix}-${gi}-${si}-${s.id}` });
+    });
+  });
+  return out;
+}
+
+
+
 export function withScoresFromShots<T extends { score?: number | null; sim_shots?: SimShotMark[] | null; inner_tens?: number | null }>(
 
   row: T,

@@ -112,6 +112,8 @@ export function createHandlers(db: DbLike): HandlerMap {
     'avatar_path', 'join_date', 'status', 'notes',
     'athlete_code', 'ethnic_group', 'id_card', 'email',
     'address', 'dormitory', 'height_cm', 'weight_kg', 'skill_group',
+    'gear_uniform_rifle', 'gear_shoes_shooting', 'gear_gloves_rifle', 'gear_belt_competition',
+    'gear_glasses_shooting', 'gear_blinder', 'gear_ear_protection',
   ]);
 
   const normalizeAthleteSkillGroup = (payload: Record<string, unknown>) => {
@@ -192,7 +194,12 @@ export function createHandlers(db: DbLike): HandlerMap {
   const trainingPlansCreate = h['trainingPlans:create'];
   h['trainingPlans:create'] = (payload: Record<string, unknown>) => {
     if (!String(payload.title ?? '').trim()) throw new Error('Tiêu đề giáo án là bắt buộc');
-    return trainingPlansCreate({ ...payload, year_id: yearById(payload.year_id) });
+    const normalized = { ...payload, year_id: yearById(payload.year_id) };
+    if ('tags' in normalized) {
+      const trimmed = String(normalized.tags ?? '').trim();
+      normalized.tags = trimmed || null;
+    }
+    return trainingPlansCreate(normalized);
   };
   const trainingPlansUpdate = h['trainingPlans:update'];
   h['trainingPlans:update'] = (id: number, payload: Record<string, unknown>) => {
@@ -200,6 +207,10 @@ export function createHandlers(db: DbLike): HandlerMap {
     if (!existing) throw new Error('Không tìm thấy giáo án');
     if ('year_id' in payload && yearById(payload.year_id) !== existing.year_id) throw new Error('Không thể đổi năm của giáo án');
     const { year_id: _ignored, ...safePayload } = payload;
+    if ('tags' in safePayload) {
+      const trimmed = String(safePayload.tags ?? '').trim();
+      safePayload.tags = trimmed || null;
+    }
     return trainingPlansUpdate(id, safePayload);
   };
   crud('plansPeriod', 'plans_period', [
@@ -406,6 +417,68 @@ export function createHandlers(db: DbLike): HandlerMap {
   };
   const weekCount = (start: string | null, end: string | null) =>
     start && end ? Math.ceil(inclusiveDays(start, end) / 7) : null;
+  const parseClock = (raw: unknown, label: string): string | null => {
+    if (raw == null || raw === '') return null;
+    const value = String(raw).trim();
+    if (!/^\d{2}:\d{2}$/.test(value)) throw new Error(`${label} không hợp lệ (HH:MM)`);
+    const [h, m] = value.split(':').map(Number);
+    if (h < 0 || h > 23 || m < 0 || m > 59) throw new Error(`${label} không hợp lệ`);
+    return value;
+  };
+  const validateClockRange = (startTime: string | null, endTime: string | null, startDate?: string, endDate?: string) => {
+    if (!startTime && !endTime) return;
+    if (!startTime || !endTime) throw new Error('Phải có đủ giờ bắt đầu và kết thúc');
+    if (startDate && endDate && startDate < endDate) return;
+    if (startTime >= endTime) throw new Error('Giờ kết thúc phải sau giờ bắt đầu');
+  };
+  const loadAmmoScheduleLines = (scheduleIds: number[]) => {
+    if (!scheduleIds.length) return new Map<number, Array<{ id: number; resource_id: number; resource_name: string; quantity: number }>>();
+    const placeholders = scheduleIds.map(() => '?').join(',');
+    const rows = db.prepare(`
+      SELECT l.id, l.schedule_id, l.resource_id, r.name AS resource_name, l.quantity
+      FROM plan_stage_athlete_ammo_schedule_lines l
+      JOIN resources r ON r.id = l.resource_id
+      WHERE l.schedule_id IN (${placeholders})
+      ORDER BY l.schedule_id, l.sort_order, l.id
+    `).all(...scheduleIds) as Array<{ id: number; schedule_id: number; resource_id: number; resource_name: string; quantity: number }>;
+    const map = new Map<number, typeof rows>();
+    for (const row of rows) {
+      const list = map.get(row.schedule_id) ?? [];
+      list.push(row);
+      map.set(row.schedule_id, list);
+    }
+    return map;
+  };
+  const loadAmmoTemplateLines = (templateIds: number[]) => {
+    if (!templateIds.length) return new Map<number, Array<{ id: number; resource_id: number; resource_name: string; unit: string | null; quantity: number }>>();
+    const placeholders = templateIds.map(() => '?').join(',');
+    const rows = db.prepare(`
+      SELECT l.id, l.template_id, l.resource_id, r.name AS resource_name, r.unit, l.quantity
+      FROM ammo_plan_template_lines l
+      JOIN resources r ON r.id = l.resource_id
+      WHERE l.template_id IN (${placeholders})
+      ORDER BY l.template_id, l.sort_order, l.id
+    `).all(...templateIds) as Array<{ id: number; template_id: number; resource_id: number; resource_name: string; unit: string | null; quantity: number }>;
+    const map = new Map<number, typeof rows>();
+    for (const row of rows) {
+      const list = map.get(row.template_id) ?? [];
+      list.push(row);
+      map.set(row.template_id, list);
+    }
+    return map;
+  };
+  const validateAmmoLines = (lines: unknown) => {
+    if (!Array.isArray(lines) || lines.length === 0) throw new Error('Kế hoạch đạn phải có ít nhất một loại đạn');
+    return lines.map((line, index) => {
+      const resourceId = Number((line as { resource_id?: unknown }).resource_id);
+      const qty = Number((line as { quantity?: unknown }).quantity);
+      if (!Number.isInteger(resourceId) || resourceId <= 0) throw new Error(`Loại đạn dòng ${index + 1} không hợp lệ`);
+      if (!Number.isInteger(qty) || qty <= 0) throw new Error(`Số lượng dòng ${index + 1} phải là số nguyên dương`);
+      const resource = db.prepare(`SELECT id, resource_type FROM resources WHERE id = ?`).get(resourceId) as { id: number; resource_type: string } | undefined;
+      if (!resource || resource.resource_type !== 'ammo') throw new Error(`Dòng ${index + 1}: resource phải là loại đạn`);
+      return { resource_id: resource.id, quantity: qty };
+    });
+  };
   const stageMeta = (stageId: number) => db.prepare(`
     SELECT ps.*, pc.year_id, pc.skill_group, ty.year
     FROM plan_stages ps
@@ -479,8 +552,9 @@ export function createHandlers(db: DbLike): HandlerMap {
       checkStageOverlap(Number(row.competition_id), id, range.start, range.end);
       const items = db.prepare(`
         SELECT start_date, end_date FROM plan_stage_athlete_plans WHERE stage_id = ?
+        UNION ALL SELECT start_date, end_date FROM plan_stage_athlete_ammo_schedules WHERE stage_id = ?
         UNION ALL SELECT start_date, end_date FROM plan_stage_athlete_ammo_plans WHERE stage_id = ?
-      `).all(id, id) as Array<{ start_date: string | null; end_date: string | null }>;
+      `).all(id, id, id) as Array<{ start_date: string | null; end_date: string | null }>;
       for (const item of items) if (item.start_date && item.end_date) validateItemRange({ start_date: range.start, end_date: range.end }, item.start_date, item.end_date);
     }
     db.transaction(() => {
@@ -503,29 +577,56 @@ export function createHandlers(db: DbLike): HandlerMap {
     if (!stage.start_date || !stage.end_date) throw new Error('Giai đoạn chưa có ngày — hãy bổ sung ngày trước khi mở calendar');
     const athlete = validateAthlete(stage, athleteId);
     const plans = db.prepare(`
-      SELECT psap.id, psap.plan_id, tp.title, psap.start_date, psap.end_date
+      SELECT psap.id, psap.plan_id, tp.title, psap.start_date, psap.end_date, psap.start_time, psap.end_time
       FROM plan_stage_athlete_plans psap JOIN training_plans tp ON tp.id = psap.plan_id
       WHERE psap.stage_id = ? AND psap.athlete_id = ? ORDER BY psap.start_date, psap.id
-    `).all(stageId, athleteId);
-    const ammoPlans = db.prepare(`
-      SELECT psaap.id, psaap.resource_id, r.name AS resource_name, psaap.quantity,
-        psaap.start_date, psaap.end_date, psaap.note
-      FROM plan_stage_athlete_ammo_plans psaap JOIN resources r ON r.id = psaap.resource_id
-      WHERE psaap.stage_id = ? AND psaap.athlete_id = ? ORDER BY psaap.start_date, psaap.id
-    `).all(stageId, athleteId);
+    `).all(stageId, athleteId) as Array<{ id: number; plan_id: number; title: string; start_date: string; end_date: string; start_time: string | null; end_time: string | null }>;
+    const ammoRows = db.prepare(`
+      SELECT id, template_id, name, start_date, end_date, start_time, end_time, note
+      FROM plan_stage_athlete_ammo_schedules
+      WHERE stage_id = ? AND athlete_id = ?
+        AND start_date <= ? AND end_date >= ?
+      ORDER BY start_date, id
+    `).all(stageId, athleteId, stage.end_date, stage.start_date) as Array<{ id: number; template_id: number | null; name: string; start_date: string; end_date: string; start_time: string | null; end_time: string | null; note: string | null }>;
+    const lineMap = loadAmmoScheduleLines(ammoRows.map((r) => r.id));
+    const ammoSchedules = ammoRows.map((row) => ({
+      ...row,
+      lines: (lineMap.get(row.id) ?? []).map((l) => ({
+        id: l.id, resource_id: l.resource_id, resource_name: l.resource_name, quantity: l.quantity,
+      })),
+    }));
     const availablePlans = db.prepare(`
       SELECT id, title, tags FROM training_plans WHERE year_id = ? ORDER BY title COLLATE NOCASE, id
     `).all(stage.year_id);
+    const templateRows = db.prepare(`
+      SELECT id, year_id, name, description, sort_order FROM ammo_plan_templates
+      WHERE year_id = ? ORDER BY sort_order, name COLLATE NOCASE, id
+    `).all(stage.year_id) as Array<{ id: number; year_id: number; name: string; description: string | null; sort_order: number }>;
+    const templateLineMap = loadAmmoTemplateLines(templateRows.map((t) => t.id));
+    const ammoTemplates = templateRows.map((t) => ({
+      ...t,
+      lines: (templateLineMap.get(t.id) ?? []).map((l) => ({
+        id: l.id, resource_id: l.resource_id, resource_name: l.resource_name, unit: l.unit, quantity: l.quantity,
+      })),
+    }));
     const ammoResources = db.prepare(`
       SELECT id, name, unit, current_qty FROM resources WHERE resource_type = 'ammo' ORDER BY name COLLATE NOCASE, id
     `).all();
+    const peerAthletes = db.prepare(`
+      SELECT id, full_name, athlete_code, avatar_path
+      FROM athletes
+      WHERE status = 'active' AND skill_group = ? AND id != ?
+      ORDER BY full_name COLLATE NOCASE, id
+    `).all(stage.skill_group, athleteId) as Array<{ id: number; full_name: string; athlete_code: string | null; avatar_path: string | null }>;
     return {
       stage: { ...stage, week_count: weekCount(stage.start_date as string, stage.end_date as string) },
       athlete,
       plans,
-      ammoPlans,
+      ammoSchedules,
       availablePlans,
+      ammoTemplates,
       ammoResources,
+      peerAthletes,
     };
   };
   const calendarStage = (stageId: number, athleteId: number) => {
@@ -549,13 +650,16 @@ export function createHandlers(db: DbLike): HandlerMap {
     validateItemRange(stage, start, end);
     return { stage, start, end };
   };
-  h['planStageAthletePlans:create'] = (stageId: number, athleteId: number, planId: number, startDate: unknown, durationDays: unknown) => {
+  h['planStageAthletePlans:create'] = (stageId: number, athleteId: number, planId: number, startDate: unknown, durationDays: unknown, startTime?: unknown, endTime?: unknown) => {
     const { stage, start, end } = (() => {
       const s = calendarStage(stageId, athleteId);
       const range = dateFromDuration(startDate, durationDays);
       validateItemRange(s, range.start, range.end);
       return { stage: s, ...range };
     })();
+    const st = parseClock(startTime, 'Giờ bắt đầu');
+    const et = parseClock(endTime, 'Giờ kết thúc');
+    validateClockRange(st, et, start, end);
     const plan = db.prepare(`SELECT id, title, year_id FROM training_plans WHERE id = ?`).get(Number(planId)) as
       { id: number; title: string; year_id: number } | undefined;
     if (!plan) throw new Error('Không tìm thấy giáo án');
@@ -563,15 +667,26 @@ export function createHandlers(db: DbLike): HandlerMap {
     if (db.prepare(`SELECT id FROM plan_stage_athlete_plans WHERE stage_id = ? AND athlete_id = ? AND plan_id = ?`).get(stageId, athleteId, plan.id)) {
       throw new Error('Giáo án đã tồn tại cho VĐV trong giai đoạn');
     }
-    const info = db.prepare(`INSERT INTO plan_stage_athlete_plans (stage_id, athlete_id, plan_id, sort_order, start_date, end_date) VALUES (?, ?, ?, COALESCE((SELECT MAX(sort_order) + 1 FROM plan_stage_athlete_plans WHERE stage_id = ? AND athlete_id = ?), 1), ?, ?)`).run(stageId, athleteId, plan.id, stageId, athleteId, start, end);
-    return db.prepare(`SELECT psap.id, psap.plan_id, tp.title, psap.start_date, psap.end_date FROM plan_stage_athlete_plans psap JOIN training_plans tp ON tp.id = psap.plan_id WHERE psap.id = ?`).get(info.lastInsertRowid);
+    const info = db.prepare(`INSERT INTO plan_stage_athlete_plans (stage_id, athlete_id, plan_id, sort_order, start_date, end_date, start_time, end_time) VALUES (?, ?, ?, COALESCE((SELECT MAX(sort_order) + 1 FROM plan_stage_athlete_plans WHERE stage_id = ? AND athlete_id = ?), 1), ?, ?, ?, ?)`).run(stageId, athleteId, plan.id, stageId, athleteId, start, end, st, et);
+    return db.prepare(`SELECT psap.id, psap.plan_id, tp.title, psap.start_date, psap.end_date, psap.start_time, psap.end_time FROM plan_stage_athlete_plans psap JOIN training_plans tp ON tp.id = psap.plan_id WHERE psap.id = ?`).get(info.lastInsertRowid);
   };
-  h['planStageAthletePlans:updateRange'] = (id: number, startDate: unknown, endDate: unknown) => {
+  h['planStageAthletePlans:updateRange'] = (id: number, startDate: unknown, endDate: unknown, startTime?: unknown, endTime?: unknown) => {
     const row = db.prepare(`SELECT stage_id, athlete_id FROM plan_stage_athlete_plans WHERE id = ?`).get(id) as { stage_id: number; athlete_id: number } | undefined;
     if (!row) throw new Error('Không tìm thấy lịch giáo án');
     const { start, end } = validateCalendarRange(row.stage_id, row.athlete_id, startDate, endDate);
-    db.prepare(`UPDATE plan_stage_athlete_plans SET start_date = ?, end_date = ? WHERE id = ?`).run(start, end, id);
-    return db.prepare(`SELECT psap.id, psap.plan_id, tp.title, psap.start_date, psap.end_date FROM plan_stage_athlete_plans psap JOIN training_plans tp ON tp.id = psap.plan_id WHERE psap.id = ?`).get(id);
+    let st: string | null = null;
+    let et: string | null = null;
+    if (startTime !== undefined || endTime !== undefined) {
+      st = parseClock(startTime, 'Giờ bắt đầu');
+      et = parseClock(endTime, 'Giờ kết thúc');
+      validateClockRange(st, et, start, end);
+    } else {
+      const existing = db.prepare(`SELECT start_time, end_time FROM plan_stage_athlete_plans WHERE id = ?`).get(id) as { start_time: string | null; end_time: string | null };
+      st = existing.start_time;
+      et = existing.end_time;
+    }
+    db.prepare(`UPDATE plan_stage_athlete_plans SET start_date = ?, end_date = ?, start_time = ?, end_time = ? WHERE id = ?`).run(start, end, st, et, id);
+    return db.prepare(`SELECT psap.id, psap.plan_id, tp.title, psap.start_date, psap.end_date, psap.start_time, psap.end_time FROM plan_stage_athlete_plans psap JOIN training_plans tp ON tp.id = psap.plan_id WHERE psap.id = ?`).get(id);
   };
   h['planStageAthletePlans:delete'] = (id: number) => {
     const row = db.prepare(`SELECT stage_id, athlete_id FROM plan_stage_athlete_plans WHERE id = ?`).get(id) as { stage_id: number; athlete_id: number } | undefined;
@@ -580,34 +695,215 @@ export function createHandlers(db: DbLike): HandlerMap {
     db.prepare(`DELETE FROM plan_stage_athlete_plans WHERE id = ?`).run(id);
     return { id };
   };
-  h['planStageAthleteAmmo:create'] = (stageId: number, athleteId: number, resourceId: number, quantity: number, startDate: unknown, durationDays: unknown, note?: unknown) => {
+  h['planStageAthleteAmmoSchedules:create'] = (stageId: number, athleteId: number, payload: Record<string, unknown>) => {
     const stage = calendarStage(stageId, athleteId);
-    const range = dateFromDuration(startDate, durationDays);
+    const templateId = payload.template_id != null ? Number(payload.template_id) : null;
+    const durationDays = payload.duration_days ?? payload.durationDays;
+    const range = dateFromDuration(payload.start_date ?? payload.startDate, durationDays);
     validateItemRange(stage, range.start, range.end);
-    const qty = Number(quantity);
-    if (!Number.isInteger(qty) || qty <= 0) throw new Error('Số lượng đạn phải là số nguyên dương');
-    const resource = db.prepare(`SELECT id, resource_type FROM resources WHERE id = ?`).get(Number(resourceId)) as { id: number; resource_type: string } | undefined;
-    if (!resource) throw new Error('Không tìm thấy loại đạn');
-    if (resource.resource_type !== 'ammo') throw new Error('Resource phải là loại đạn');
-    const info = db.prepare(`INSERT INTO plan_stage_athlete_ammo_plans (stage_id, athlete_id, resource_id, quantity, start_date, end_date, note) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(stageId, athleteId, resource.id, qty, range.start, range.end, note != null && String(note).trim() ? String(note).trim() : null);
-    return db.prepare(`SELECT psaap.id, psaap.resource_id, r.name AS resource_name, psaap.quantity, psaap.start_date, psaap.end_date, psaap.note FROM plan_stage_athlete_ammo_plans psaap JOIN resources r ON r.id = psaap.resource_id WHERE psaap.id = ?`).get(info.lastInsertRowid);
+    const st = parseClock(payload.start_time ?? payload.startTime, 'Giờ bắt đầu');
+    const et = parseClock(payload.end_time ?? payload.endTime, 'Giờ kết thúc');
+    validateClockRange(st, et, range.start, range.end);
+    let name = payload.name != null ? String(payload.name).trim() : '';
+    let lines = payload.lines != null ? validateAmmoLines(payload.lines) : null;
+    if (templateId) {
+      const template = db.prepare(`SELECT id, name, year_id FROM ammo_plan_templates WHERE id = ?`).get(templateId) as { id: number; name: string; year_id: number } | undefined;
+      if (!template || template.year_id !== stage.year_id) throw new Error('Không tìm thấy mẫu kế hoạch đạn');
+      if (!name) name = template.name;
+      if (!lines) {
+        const templateLines = db.prepare(`SELECT resource_id, quantity FROM ammo_plan_template_lines WHERE template_id = ? ORDER BY sort_order, id`).all(templateId) as Array<{ resource_id: number; quantity: number }>;
+        if (!templateLines.length) throw new Error('Mẫu kế hoạch đạn chưa có loại đạn');
+        lines = templateLines;
+      }
+    }
+    if (!name) throw new Error('Tên kế hoạch đạn là bắt buộc');
+    if (!lines) throw new Error('Kế hoạch đạn phải có ít nhất một loại đạn');
+    const note = payload.note != null && String(payload.note).trim() ? String(payload.note).trim() : null;
+    const tx = db.transaction(() => {
+      const info = db.prepare(`
+        INSERT INTO plan_stage_athlete_ammo_schedules
+          (stage_id, athlete_id, template_id, name, start_date, end_date, start_time, end_time, note)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(stageId, athleteId, templateId, name, range.start, range.end, st, et, note);
+      const scheduleId = Number(info.lastInsertRowid);
+      const ins = db.prepare(`INSERT INTO plan_stage_athlete_ammo_schedule_lines (schedule_id, resource_id, quantity, sort_order) VALUES (?, ?, ?, ?)`);
+      lines!.forEach((line, index) => ins.run(scheduleId, line.resource_id, line.quantity, index + 1));
+      return scheduleId;
+    });
+    const scheduleId = tx();
+    const row = db.prepare(`SELECT id, template_id, name, start_date, end_date, start_time, end_time, note FROM plan_stage_athlete_ammo_schedules WHERE id = ?`).get(scheduleId) as { id: number; template_id: number | null; name: string; start_date: string; end_date: string; start_time: string | null; end_time: string | null; note: string | null };
+    const lineMap = loadAmmoScheduleLines([scheduleId]);
+    return { ...row, lines: (lineMap.get(scheduleId) ?? []).map((l) => ({ id: l.id, resource_id: l.resource_id, resource_name: l.resource_name, quantity: l.quantity })) };
   };
-  h['planStageAthleteAmmo:update'] = (id: number, resourceId: number, quantity: number, startDate: unknown, endDate: unknown, note?: unknown) => {
-    const row = db.prepare(`SELECT stage_id, athlete_id FROM plan_stage_athlete_ammo_plans WHERE id = ?`).get(id) as { stage_id: number; athlete_id: number } | undefined;
+  h['planStageAthleteAmmoSchedules:update'] = (id: number, payload: Record<string, unknown>) => {
+    const row = db.prepare(`SELECT stage_id, athlete_id FROM plan_stage_athlete_ammo_schedules WHERE id = ?`).get(id) as { stage_id: number; athlete_id: number } | undefined;
     if (!row) throw new Error('Không tìm thấy kế hoạch đạn');
-    const { start, end } = validateCalendarRange(row.stage_id, row.athlete_id, startDate, endDate);
-    const qty = Number(quantity);
-    if (!Number.isInteger(qty) || qty <= 0) throw new Error('Số lượng đạn phải là số nguyên dương');
-    const resource = db.prepare(`SELECT id, resource_type FROM resources WHERE id = ?`).get(Number(resourceId)) as { id: number; resource_type: string } | undefined;
-    if (!resource || resource.resource_type !== 'ammo') throw new Error('Resource phải là loại đạn');
-    db.prepare(`UPDATE plan_stage_athlete_ammo_plans SET resource_id = ?, quantity = ?, start_date = ?, end_date = ?, note = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(resource.id, qty, start, end, note != null && String(note).trim() ? String(note).trim() : null, id);
-    return db.prepare(`SELECT psaap.id, psaap.resource_id, r.name AS resource_name, psaap.quantity, psaap.start_date, psaap.end_date, psaap.note FROM plan_stage_athlete_ammo_plans psaap JOIN resources r ON r.id = psaap.resource_id WHERE psaap.id = ?`).get(id);
+    const { start, end } = validateCalendarRange(row.stage_id, row.athlete_id, payload.start_date ?? payload.startDate, payload.end_date ?? payload.endDate);
+    const st = parseClock(payload.start_time ?? payload.startTime, 'Giờ bắt đầu');
+    const et = parseClock(payload.end_time ?? payload.endTime, 'Giờ kết thúc');
+    validateClockRange(st, et, start, end);
+    const name = String(payload.name ?? '').trim();
+    if (!name) throw new Error('Tên kế hoạch đạn là bắt buộc');
+    const lines = validateAmmoLines(payload.lines);
+    const note = payload.note != null && String(payload.note).trim() ? String(payload.note).trim() : null;
+    db.transaction(() => {
+      db.prepare(`
+        UPDATE plan_stage_athlete_ammo_schedules
+        SET name = ?, start_date = ?, end_date = ?, start_time = ?, end_time = ?, note = ?, updated_at = CURRENT_TIMESTAMP
+        WHERE id = ?
+      `).run(name, start, end, st, et, note, id);
+      db.prepare(`DELETE FROM plan_stage_athlete_ammo_schedule_lines WHERE schedule_id = ?`).run(id);
+      const ins = db.prepare(`INSERT INTO plan_stage_athlete_ammo_schedule_lines (schedule_id, resource_id, quantity, sort_order) VALUES (?, ?, ?, ?)`);
+      lines.forEach((line, index) => ins.run(id, line.resource_id, line.quantity, index + 1));
+    })();
+    const updated = db.prepare(`SELECT id, template_id, name, start_date, end_date, start_time, end_time, note FROM plan_stage_athlete_ammo_schedules WHERE id = ?`).get(id) as { id: number; template_id: number | null; name: string; start_date: string; end_date: string; start_time: string | null; end_time: string | null; note: string | null };
+    const lineMap = loadAmmoScheduleLines([id]);
+    return { ...updated, lines: (lineMap.get(id) ?? []).map((l) => ({ id: l.id, resource_id: l.resource_id, resource_name: l.resource_name, quantity: l.quantity })) };
   };
-  h['planStageAthleteAmmo:delete'] = (id: number) => {
-    const row = db.prepare(`SELECT stage_id, athlete_id FROM plan_stage_athlete_ammo_plans WHERE id = ?`).get(id) as { stage_id: number; athlete_id: number } | undefined;
+  h['planStageAthleteAmmoSchedules:delete'] = (id: number) => {
+    const row = db.prepare(`SELECT stage_id, athlete_id FROM plan_stage_athlete_ammo_schedules WHERE id = ?`).get(id) as { stage_id: number; athlete_id: number } | undefined;
     if (!row) return { id };
     calendarStage(row.stage_id, row.athlete_id);
-    db.prepare(`DELETE FROM plan_stage_athlete_ammo_plans WHERE id = ?`).run(id);
+    db.prepare(`DELETE FROM plan_stage_athlete_ammo_schedules WHERE id = ?`).run(id);
+    return { id };
+  };
+  h['planStageAthleteCalendar:copyFrom'] = (
+    stageId: number,
+    targetAthleteId: number,
+    sourceAthleteId: number,
+    options: Record<string, unknown> = {},
+  ) => {
+    if (targetAthleteId === sourceAthleteId) throw new Error('Không thể copy từ chính VĐV này');
+    calendarStage(stageId, targetAthleteId);
+    validateAthlete(stageMeta(stageId)!, sourceAthleteId);
+    const copyLessons = options.copyLessons !== false;
+    const copyAmmo = options.copyAmmo !== false;
+    const replaceLessonConflicts = options.replaceLessonConflicts === true;
+    if (!copyLessons && !copyAmmo) throw new Error('Chọn ít nhất một loại lịch cần copy');
+
+    let copiedLessons = 0;
+    let skippedLessons = 0;
+    let copiedAmmo = 0;
+
+    db.transaction(() => {
+      if (copyLessons) {
+        const sourceLessons = db.prepare(`
+          SELECT plan_id, sort_order, start_date, end_date, start_time, end_time
+          FROM plan_stage_athlete_plans WHERE stage_id = ? AND athlete_id = ?
+          ORDER BY sort_order, id
+        `).all(stageId, sourceAthleteId) as Array<{
+          plan_id: number; sort_order: number; start_date: string; end_date: string;
+          start_time: string | null; end_time: string | null;
+        }>;
+        const insertLesson = db.prepare(`
+          INSERT INTO plan_stage_athlete_plans
+            (stage_id, athlete_id, plan_id, sort_order, start_date, end_date, start_time, end_time)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `);
+        for (const src of sourceLessons) {
+          const existing = db.prepare(`
+            SELECT id FROM plan_stage_athlete_plans
+            WHERE stage_id = ? AND athlete_id = ? AND plan_id = ?
+          `).get(stageId, targetAthleteId, src.plan_id) as { id: number } | undefined;
+          if (existing) {
+            if (replaceLessonConflicts) {
+              db.prepare(`DELETE FROM plan_stage_athlete_plans WHERE id = ?`).run(existing.id);
+            } else {
+              skippedLessons += 1;
+              continue;
+            }
+          }
+          insertLesson.run(
+            stageId, targetAthleteId, src.plan_id, src.sort_order,
+            src.start_date, src.end_date, src.start_time, src.end_time,
+          );
+          copiedLessons += 1;
+        }
+      }
+      if (copyAmmo) {
+        const sourceAmmo = db.prepare(`
+          SELECT id, template_id, name, start_date, end_date, start_time, end_time, note
+          FROM plan_stage_athlete_ammo_schedules
+          WHERE stage_id = ? AND athlete_id = ?
+          ORDER BY start_date, id
+        `).all(stageId, sourceAthleteId) as Array<{
+          id: number; template_id: number | null; name: string;
+          start_date: string; end_date: string;
+          start_time: string | null; end_time: string | null; note: string | null;
+        }>;
+        const lineMap = loadAmmoScheduleLines(sourceAmmo.map((row) => row.id));
+        const insertSchedule = db.prepare(`
+          INSERT INTO plan_stage_athlete_ammo_schedules
+            (stage_id, athlete_id, template_id, name, start_date, end_date, start_time, end_time, note)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `);
+        const insertLine = db.prepare(`
+          INSERT INTO plan_stage_athlete_ammo_schedule_lines
+            (schedule_id, resource_id, quantity, sort_order)
+          VALUES (?, ?, ?, ?)
+        `);
+        for (const src of sourceAmmo) {
+          const info = insertSchedule.run(
+            stageId, targetAthleteId, src.template_id, src.name,
+            src.start_date, src.end_date, src.start_time, src.end_time, src.note,
+          );
+          const scheduleId = Number(info.lastInsertRowid);
+          const lines = lineMap.get(src.id) ?? [];
+          lines.forEach((line, index) => insertLine.run(scheduleId, line.resource_id, line.quantity, index + 1));
+          copiedAmmo += 1;
+        }
+      }
+    })();
+
+    return { copiedLessons, skippedLessons, copiedAmmo };
+  };
+  h['ammoPlanTemplates:list'] = (rawYearId: number) => {
+    const yearId = yearById(rawYearId);
+    const templates = db.prepare(`
+      SELECT id, year_id, name, description, sort_order FROM ammo_plan_templates
+      WHERE year_id = ? ORDER BY sort_order, name COLLATE NOCASE, id
+    `).all(yearId) as Array<{ id: number; year_id: number; name: string; description: string | null; sort_order: number }>;
+    const lineMap = loadAmmoTemplateLines(templates.map((t) => t.id));
+    return templates.map((t) => ({
+      ...t,
+      lines: (lineMap.get(t.id) ?? []).map((l) => ({
+        id: l.id, resource_id: l.resource_id, resource_name: l.resource_name, unit: l.unit, quantity: l.quantity,
+      })),
+    }));
+  };
+  h['ammoPlanTemplates:create'] = (rawYearId: number, payload: Record<string, unknown>) => {
+    const yearId = yearById(rawYearId);
+    const name = String(payload.name ?? '').trim();
+    if (!name) throw new Error('Tên mẫu kế hoạch đạn là bắt buộc');
+    const description = payload.description != null && String(payload.description).trim() ? String(payload.description).trim() : null;
+    const lines = validateAmmoLines(payload.lines);
+    const max = db.prepare(`SELECT COALESCE(MAX(sort_order), 0) AS m FROM ammo_plan_templates WHERE year_id = ?`).get(yearId) as { m: number };
+    const tx = db.transaction(() => {
+      const info = db.prepare(`INSERT INTO ammo_plan_templates (year_id, name, description, sort_order) VALUES (?, ?, ?, ?)`).run(yearId, name, description, (max?.m ?? 0) + 1);
+      const templateId = Number(info.lastInsertRowid);
+      const ins = db.prepare(`INSERT INTO ammo_plan_template_lines (template_id, resource_id, quantity, sort_order) VALUES (?, ?, ?, ?)`);
+      lines.forEach((line, index) => ins.run(templateId, line.resource_id, line.quantity, index + 1));
+      return templateId;
+    });
+    return h['ammoPlanTemplates:list'](yearId).find((t: { id: number }) => t.id === tx());
+  };
+  h['ammoPlanTemplates:update'] = (id: number, payload: Record<string, unknown>) => {
+    const row = db.prepare(`SELECT id, year_id FROM ammo_plan_templates WHERE id = ?`).get(id) as { id: number; year_id: number } | undefined;
+    if (!row) throw new Error('Không tìm thấy mẫu kế hoạch đạn');
+    const name = String(payload.name ?? '').trim();
+    if (!name) throw new Error('Tên mẫu kế hoạch đạn là bắt buộc');
+    const description = payload.description != null && String(payload.description).trim() ? String(payload.description).trim() : null;
+    const lines = validateAmmoLines(payload.lines);
+    db.transaction(() => {
+      db.prepare(`UPDATE ammo_plan_templates SET name = ?, description = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(name, description, id);
+      db.prepare(`DELETE FROM ammo_plan_template_lines WHERE template_id = ?`).run(id);
+      const ins = db.prepare(`INSERT INTO ammo_plan_template_lines (template_id, resource_id, quantity, sort_order) VALUES (?, ?, ?, ?)`);
+      lines.forEach((line, index) => ins.run(id, line.resource_id, line.quantity, index + 1));
+    })();
+    return h['ammoPlanTemplates:list'](row.year_id).find((t: { id: number }) => t.id === id);
+  };
+  h['ammoPlanTemplates:delete'] = (id: number) => {
+    db.prepare(`DELETE FROM ammo_plan_templates WHERE id = ?`).run(id);
     return { id };
   };
   h['resources:listAmmo'] = () => db.prepare(`SELECT id, name, unit, current_qty FROM resources WHERE resource_type = 'ammo' ORDER BY name COLLATE NOCASE, id`).all();
@@ -1960,9 +2256,211 @@ export function createHandlers(db: DbLike): HandlerMap {
       };
     };
 
+    const emptyIndividual = (): {
+      purpose: 'individual_plan';
+      athlete_count: number;
+      total_live_ammo: number;
+      total_dry_fire: number;
+      athletes: never[];
+    } => ({
+      purpose: 'individual_plan',
+      athlete_count: 0,
+      total_live_ammo: 0,
+      total_dry_fire: 0,
+      athletes: [],
+    });
+
+    const mapIndividualPlan = (
+      planYear: number | null,
+      planTeamId: number | null,
+      planFrom: string | null,
+      planTo: string | null,
+    ) => {
+      if (planYear == null || !planFrom || !planTo) return emptyIndividual();
+      const yearRow = db.prepare(`SELECT id FROM training_years WHERE year = ?`).get(planYear) as { id: number } | undefined;
+      if (!yearRow) return emptyIndividual();
+
+      const where: string[] = [
+        'pc.year_id = ?',
+        'pc.skill_group = a.skill_group',
+        'a.status = ?',
+        'ps.start_date IS NOT NULL',
+        'ps.end_date IS NOT NULL',
+        'sch.start_date <= ps.end_date',
+        'sch.end_date >= ps.start_date',
+        'sch.start_date <= ?',
+        'sch.end_date >= ?',
+      ];
+      const params: unknown[] = [yearRow.id, 'active', planTo, planFrom];
+      if (planTeamId != null) {
+        where.push(`EXISTS (SELECT 1 FROM team_members tm WHERE tm.athlete_id = a.id AND tm.team_id = ?)`);
+        params.push(planTeamId);
+      }
+
+      const planRows = db.prepare(`
+        SELECT
+          a.id AS athlete_id,
+          a.full_name AS athlete_name,
+          a.skill_group AS skill_group,
+          sch.id AS schedule_id,
+          sch.name AS schedule_name,
+          ps.name AS stage_name,
+          sch.start_date,
+          sch.end_date,
+          l.resource_id AS resource_id,
+          r.name AS ammo_name,
+          l.quantity AS quantity
+        FROM plan_stage_athlete_ammo_schedules sch
+        JOIN plan_stages ps ON ps.id = sch.stage_id
+        JOIN plan_competitions pc ON pc.id = ps.competition_id
+        JOIN plan_stage_athlete_ammo_schedule_lines l ON l.schedule_id = sch.id
+        JOIN resources r ON r.id = l.resource_id AND r.resource_type = 'ammo'
+        JOIN athletes a ON a.id = sch.athlete_id
+        WHERE ${where.join(' AND ')}
+        ORDER BY a.full_name COLLATE NOCASE ASC, sch.start_date ASC, sch.id ASC, l.sort_order ASC, l.id ASC
+      `).all(...params) as Array<{
+        athlete_id: number;
+        athlete_name: string;
+        skill_group: string | null;
+        schedule_id: number;
+        schedule_name: string;
+        stage_name: string;
+        start_date: string;
+        end_date: string;
+        resource_id: number;
+        ammo_name: string;
+        quantity: number;
+      }>;
+
+      type ScheduleAcc = {
+        schedule_id: number;
+        schedule_name: string;
+        stage_name: string;
+        start_date: string;
+        end_date: string;
+        total_qty: number;
+        lines: Map<number, { resource_id: number; ammo_name: string; quantity: number }>;
+      };
+
+      const byAthlete = new Map<number, {
+        athlete_id: number;
+        athlete_name: string;
+        skill_group: string | null;
+        live_ammo: number;
+        schedules: Map<number, ScheduleAcc>;
+      }>();
+
+      for (const row of planRows) {
+        if (row.start_date > planTo || row.end_date < planFrom) continue;
+        const qty = Number(row.quantity) || 0;
+        if (qty < 1) continue;
+
+        let athlete = byAthlete.get(row.athlete_id);
+        if (!athlete) {
+          athlete = {
+            athlete_id: row.athlete_id,
+            athlete_name: row.athlete_name,
+            skill_group: row.skill_group,
+            live_ammo: 0,
+            schedules: new Map(),
+          };
+          byAthlete.set(row.athlete_id, athlete);
+        }
+
+        let schedule = athlete.schedules.get(row.schedule_id);
+        if (!schedule) {
+          schedule = {
+            schedule_id: row.schedule_id,
+            schedule_name: row.schedule_name,
+            stage_name: row.stage_name,
+            start_date: row.start_date,
+            end_date: row.end_date,
+            total_qty: 0,
+            lines: new Map(),
+          };
+          athlete.schedules.set(row.schedule_id, schedule);
+        }
+
+        athlete.live_ammo += qty;
+        schedule.total_qty += qty;
+        const existing = schedule.lines.get(row.resource_id);
+        if (existing) existing.quantity += qty;
+        else schedule.lines.set(row.resource_id, { resource_id: row.resource_id, ammo_name: row.ammo_name, quantity: qty });
+      }
+
+      const athletes = [...byAthlete.values()]
+        .map((a) => {
+          const plan_schedules = [...a.schedules.values()]
+            .map((s) => ({
+              schedule_id: s.schedule_id,
+              schedule_name: s.schedule_name,
+              stage_name: s.stage_name,
+              start_date: s.start_date,
+              end_date: s.end_date,
+              total_qty: s.total_qty,
+              lines: [...s.lines.values()]
+                .map(({ ammo_name, quantity }) => ({ ammo_name, quantity }))
+                .sort((x, y) => x.ammo_name.localeCompare(y.ammo_name, 'vi')),
+            }))
+            .sort((x, y) => x.start_date.localeCompare(y.start_date) || x.schedule_id - y.schedule_id);
+
+          const ammoByResource = new Map<number, {
+            ammo_name: string;
+            live_ammo: number;
+            schedule_ids: Set<number>;
+          }>();
+          for (const s of a.schedules.values()) {
+            for (const line of s.lines.values()) {
+              let agg = ammoByResource.get(line.resource_id);
+              if (!agg) {
+                agg = {
+                  ammo_name: line.ammo_name,
+                  live_ammo: 0,
+                  schedule_ids: new Set(),
+                };
+                ammoByResource.set(line.resource_id, agg);
+              }
+              agg.live_ammo += line.quantity;
+              agg.schedule_ids.add(s.schedule_id);
+            }
+          }
+
+          return {
+            athlete_id: a.athlete_id,
+            athlete_name: a.athlete_name,
+            skill_group: a.skill_group,
+            team_id: null,
+            team_name: null,
+            live_ammo: a.live_ammo,
+            dry_fire: 0,
+            session_count: plan_schedules.length,
+            plan_schedules,
+            ammo_lines: [...ammoByResource.values()]
+              .map((line) => ({
+                ammo_name: line.ammo_name,
+                live_ammo: line.live_ammo,
+                dry_fire: 0,
+                session_count: line.schedule_ids.size,
+              }))
+              .sort((x, y) => x.ammo_name.localeCompare(y.ammo_name, 'vi')),
+          };
+        })
+        .filter((a) => a.session_count > 0 && a.live_ammo > 0)
+        .sort((x, y) => x.athlete_name.localeCompare(y.athlete_name, 'vi'));
+
+      return {
+        purpose: 'individual_plan' as const,
+        athlete_count: athletes.length,
+        total_live_ammo: athletes.reduce((s, a) => s + a.live_ammo, 0),
+        total_dry_fire: 0,
+        athletes,
+      };
+    };
+
     return {
       training: mapBucket('training'),
       competition: mapBucket('competition'),
+      individual_plan: mapIndividualPlan(year, teamId, from, to),
       filter: { teamId, from, to },
     };
   };

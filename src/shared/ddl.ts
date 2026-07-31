@@ -29,6 +29,13 @@ CREATE TABLE IF NOT EXISTS athletes (
   height_cm REAL,
   weight_kg REAL,
   skill_group TEXT NOT NULL DEFAULT 'unclassified',
+  gear_uniform_rifle TEXT,
+  gear_shoes_shooting TEXT,
+  gear_gloves_rifle TEXT,
+  gear_belt_competition TEXT,
+  gear_glasses_shooting TEXT,
+  gear_blinder TEXT,
+  gear_ear_protection TEXT,
   created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
   updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
 );
@@ -390,8 +397,51 @@ CREATE TABLE IF NOT EXISTS plan_stage_athlete_ammo_plans (
   created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
   updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
 );
+CREATE TABLE IF NOT EXISTS ammo_plan_templates (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  year_id INTEGER NOT NULL REFERENCES training_years(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  description TEXT,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+  updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+);
+CREATE TABLE IF NOT EXISTS ammo_plan_template_lines (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  template_id INTEGER NOT NULL REFERENCES ammo_plan_templates(id) ON DELETE CASCADE,
+  resource_id INTEGER NOT NULL REFERENCES resources(id) ON DELETE RESTRICT,
+  quantity INTEGER NOT NULL CHECK (quantity > 0),
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS plan_stage_athlete_ammo_schedules (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  stage_id INTEGER NOT NULL REFERENCES plan_stages(id) ON DELETE CASCADE,
+  athlete_id INTEGER NOT NULL REFERENCES athletes(id) ON DELETE CASCADE,
+  template_id INTEGER REFERENCES ammo_plan_templates(id) ON DELETE SET NULL,
+  name TEXT NOT NULL,
+  start_date TEXT NOT NULL,
+  end_date TEXT NOT NULL,
+  start_time TEXT,
+  end_time TEXT,
+  note TEXT,
+  created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+  updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+);
+CREATE TABLE IF NOT EXISTS plan_stage_athlete_ammo_schedule_lines (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  schedule_id INTEGER NOT NULL REFERENCES plan_stage_athlete_ammo_schedules(id) ON DELETE CASCADE,
+  resource_id INTEGER NOT NULL REFERENCES resources(id) ON DELETE RESTRICT,
+  quantity INTEGER NOT NULL CHECK (quantity > 0),
+  sort_order INTEGER NOT NULL DEFAULT 0
+);
 CREATE INDEX IF NOT EXISTS idx_stage_athlete_ammo_stage_athlete
   ON plan_stage_athlete_ammo_plans(stage_id, athlete_id, start_date, end_date);
+CREATE INDEX IF NOT EXISTS idx_ammo_plan_templates_year ON ammo_plan_templates(year_id, sort_order, id);
+CREATE INDEX IF NOT EXISTS idx_ammo_plan_template_lines_template ON ammo_plan_template_lines(template_id, sort_order, id);
+CREATE INDEX IF NOT EXISTS idx_stage_athlete_ammo_schedules_stage_athlete
+  ON plan_stage_athlete_ammo_schedules(stage_id, athlete_id, start_date, end_date);
+CREATE INDEX IF NOT EXISTS idx_stage_athlete_ammo_schedule_lines_schedule
+  ON plan_stage_athlete_ammo_schedule_lines(schedule_id, sort_order, id);
 CREATE INDEX IF NOT EXISTS idx_training_plans_year ON training_plans(year_id, id);
 CREATE INDEX IF NOT EXISTS idx_plans_period_year ON plans_period(year_id, id);
 CREATE INDEX IF NOT EXISTS idx_plan_comp_skill ON plan_competitions(skill_group, sort_order, id);

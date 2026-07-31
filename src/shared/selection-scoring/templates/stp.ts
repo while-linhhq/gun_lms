@@ -1,5 +1,5 @@
 import type { StpComputed, StpEventConfig, StpScorePayload, StpSeriesInput } from '../types';
-import { seriesElapsedSecondsFromNotation } from '../format-time';
+import { seriesElapsedSecondsFromNotation, sumSeriesElapsedSeconds } from '../format-time';
 import {
   countSimInnerTens,
   defaultTargetForTemplate,
@@ -169,9 +169,12 @@ export function computeStp(payload: StpScorePayload, config: StpEventConfig): St
   const p3 = sumPhase(payload.phase3);
   const total_score = p1.score + p2.score + p3.score;
   const total_inner_tens = p1.tens + p2.tens + p3.tens;
+  const allSeries = [...payload.phase1, ...payload.phase2, ...payload.phase3];
+  const total_elapsed_seconds = sumSeriesElapsedSeconds(allSeries.map((s) => s.shot_times));
   return {
     total_score,
     total_inner_tens,
+    total_elapsed_seconds,
     passed: total_score >= config.pass_threshold,
   };
 }

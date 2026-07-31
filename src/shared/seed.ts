@@ -109,7 +109,9 @@ export function seedDemo(db: DbLike): void {
       VALUES (?, ?, ?, ?, ?, ?)
     `);
     const ammoId = insRes.run(team1Id, 'Đạn 4.5mm (10m hơi)', 'ammo', 'viên', 5000, 1000).lastInsertRowid as number;
-    insRes.run(team1Id, 'Đạn 22LR (25m/50m)', 'ammo', 'viên', 800, 1000); // low stock on purpose
+    insRes.run(team1Id, 'Đạn 22LR (25m/50m)', 'ammo', 'viên', 800, 1000);
+    insRes.run(team1Id, 'Đạn 5 mm', 'ammo', 'viên', 1200, 200);
+    insRes.run(team1Id, 'Đạn 7 mm', 'ammo', 'viên', 900, 150);
     insRes.run(team1Id, 'Súng hơi Steyr LP10', 'gun', 'khẩu', 6, 0);
 
     // ---- Sessions with records (distributed across disciplines) ----
@@ -304,4 +306,40 @@ export function seedDemo(db: DbLike): void {
     }
   });
   tx();
+  seedDefaultAmmoPlanTemplates(db);
+}
+
+/** Tạo 4 mẫu kế hoạch đạn A–D (nhiều loại đạn / mẫu) cho mỗi năm chưa có mẫu. */
+export function seedDefaultAmmoPlanTemplates(db: DbLike): void {
+  const years = db.prepare(`SELECT id FROM training_years ORDER BY id`).all() as { id: number }[];
+  const ammoList = db.prepare(`
+    SELECT id, name FROM resources WHERE resource_type = 'ammo'
+    ORDER BY name COLLATE NOCASE, id
+  `).all() as { id: number; name: string }[];
+  if (!ammoList.length) return;
+
+  const planLabels = ['A', 'B', 'C', 'D'] as const;
+  const defaultQty = [100, 50, 30, 20];
+
+  for (const { id: yearId } of years) {
+    const existing = (db.prepare(`SELECT COUNT(*) AS n FROM ammo_plan_templates WHERE year_id = ?`).get(yearId) as { n: number }).n;
+    if (existing > 0) continue;
+
+    const insTemplate = db.prepare(`
+      INSERT INTO ammo_plan_templates (year_id, name, description, sort_order) VALUES (?, ?, ?, ?)
+    `);
+    const insLine = db.prepare(`
+      INSERT INTO ammo_plan_template_lines (template_id, resource_id, quantity, sort_order) VALUES (?, ?, ?, ?)
+    `);
+
+    planLabels.forEach((label, planIndex) => {
+      const name = `Kế hoạch đạn ${label}`;
+      const info = insTemplate.run(yearId, name, `Mẫu kế hoạch đạn ${label}`, planIndex + 1);
+      const templateId = info.lastInsertRowid;
+      ammoList.forEach((ammo, lineIndex) => {
+        const qty = defaultQty[lineIndex % defaultQty.length] ?? 1;
+        insLine.run(templateId, ammo.id, qty, lineIndex + 1);
+      });
+    });
+  }
 }

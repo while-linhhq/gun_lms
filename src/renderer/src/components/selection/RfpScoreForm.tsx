@@ -1,13 +1,13 @@
 import { useMemo } from 'react';
-import type { RfpScorePayload, RfpStringSlot } from '@shared/selection-scoring/types';
+import type { RfpRoundInput, RfpScorePayload, RfpStringSlot } from '@shared/selection-scoring/types';
 import { parseRfpConfig } from '@shared/selection-scoring/templates/rfp';
-import { sumSimShotScores } from '@shared/selection-scoring/simulated-targets';
-import { RfpSimTargetTabs } from '@/components/selection/RfpSimTargetTabs';
+import { sumSimShotScores, mergeSimShotsForOverview } from '@shared/selection-scoring/simulated-targets';
+import { SimTargetCell } from '@/components/selection/SimTargetCell';
+import { SimOverviewTargetCell } from '@/components/selection/SimOverviewTargetCell';
 import {
   ScoreSheet,
   ScoreSheetTable,
   ScoreSheetColGroup,
-  ScoreSheetRowLabel,
   ScoreSheetCell,
   ScoreSheetComputed,
   ScoreSheetBodyRow,
@@ -22,10 +22,44 @@ interface Props {
   readOnly?: boolean;
 }
 
-/** Một loạt 5 viên — tối đa 50 điểm (cần rộng đủ hiển thị "50"). */
 const STRING_MAX = 50;
 const numInputCls =
   'box-border h-9 w-[4.5rem] min-w-[4.5rem] max-w-[4.5rem] shrink-0 tabular-nums text-center text-sm px-0.5 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none';
+
+type ScoredStringKey = 's8.l1' | 's8.l2' | 's6.l1' | 's6.l2' | 's4.l1' | 's4.l2';
+
+const STRING_COLS: { key: ScoredStringKey; label: string }[] = [
+  { key: 's8.l1', label: '8-L1' },
+  { key: 's8.l2', label: '8-L2' },
+  { key: 's6.l1', label: '6-L1' },
+  { key: 's6.l2', label: '6-L2' },
+  { key: 's4.l1', label: '4-L1' },
+  { key: 's4.l2', label: '4-L2' },
+];
+
+function getSlot(round: RfpRoundInput, key: ScoredStringKey | 'trial'): RfpStringSlot {
+  switch (key) {
+    case 'trial': return round.trial;
+    case 's8.l1': return round.s8.l1;
+    case 's8.l2': return round.s8.l2;
+    case 's6.l1': return round.s6.l1;
+    case 's6.l2': return round.s6.l2;
+    case 's4.l1': return round.s4.l1;
+    case 's4.l2': return round.s4.l2;
+  }
+}
+
+function patchRound(round: RfpRoundInput, key: ScoredStringKey | 'trial', slot: RfpStringSlot): RfpRoundInput {
+  switch (key) {
+    case 'trial': return { ...round, trial: slot };
+    case 's8.l1': return { ...round, s8: { ...round.s8, l1: slot } };
+    case 's8.l2': return { ...round, s8: { ...round.s8, l2: slot } };
+    case 's6.l1': return { ...round, s6: { ...round.s6, l1: slot } };
+    case 's6.l2': return { ...round, s6: { ...round.s6, l2: slot } };
+    case 's4.l1': return { ...round, s4: { ...round.s4, l1: slot } };
+    case 's4.l2': return { ...round, s4: { ...round.s4, l2: slot } };
+  }
+}
 
 function RfpScoreCell({
   slot,
@@ -57,25 +91,35 @@ function RfpScoreCell({
   );
 }
 
+function roundOverviewShots(round: RfpRoundInput) {
+  return mergeSimShotsForOverview(
+    STRING_COLS.map(({ key }) => getSlot(round, key).sim_shots),
+  );
+}
+
 export function RfpScoreForm({ payload, configJson, computed, onChange, readOnly }: Props) {
   const config = useMemo(() => parseRfpConfig(configJson), [configJson]);
   const roundTotals = (computed?.round_totals as number[] | undefined) ?? [0, 0];
 
-  const updateRound = (roundIdx: 0 | 1, patch: Partial<RfpScorePayload['rounds'][0]>) => {
+  const updateRound = (roundIdx: 0 | 1, patch: Partial<RfpRoundInput>) => {
     const rounds = payload.rounds.map((r, i) => (i === roundIdx ? { ...r, ...patch } : r)) as RfpScorePayload['rounds'];
     onChange({ ...payload, rounds });
+  };
+
+  const patchSlot = (roundIdx: 0 | 1, key: ScoredStringKey | 'trial', slot: RfpStringSlot) => {
+    updateRound(roundIdx, patchRound(payload.rounds[roundIdx], key, slot));
   };
 
   return (
     <div className="space-y-3">
       <ScoreSheet
         title="RFP — 25m Rapid Fire Pistol"
-        subtitle="7 loạt × 5 viên / đợt · chấm trên bia giả lập (Bắn thử không tính tổng)"
+        subtitle="7 loạt × 5 viên / đợt · bia giả lập từng loạt · bia tổng quát gộp 6 loạt tính điểm"
         footer={`Ngưỡng đạt: ${config.pass_threshold} · Tối đa chung: ${config.max_grand_total} · Xếp hạng: tổng điểm`}
       >
         <ScoreSheetTable className="min-w-[960px]">
           <ScoreSheetColGroup
-            widths={[36, 64, 76, 76, 76, 76, 76, 76, 80, 64]}
+            widths={[36, 64, 76, 76, 76, 76, 76, 76, 76, 80, 64]}
           />
           <thead>
             <tr className="border-b border-[var(--border)] bg-[var(--gold)]/15 text-xs font-semibold text-[var(--text)]">
@@ -87,102 +131,110 @@ export function RfpScoreForm({ payload, configJson, computed, onChange, readOnly
               <th className="border border-[var(--border)] px-1 py-1.5 text-center" colSpan={2}>8s</th>
               <th className="border border-[var(--border)] px-1 py-1.5 text-center" colSpan={2}>6s</th>
               <th className="border border-[var(--border)] px-1 py-1.5 text-center" colSpan={2}>4s</th>
-              <th className="border border-[var(--border)] px-1 py-1.5" rowSpan={2}>Bia giả lập</th>
+              <th className="border border-[var(--border)] px-1 py-1.5" rowSpan={2}>
+                Bia
+                <div className="text-[10px] font-normal text-[var(--text-muted)]">tổng quát</div>
+              </th>
               <th className="border border-[var(--border)] px-1 py-1.5" rowSpan={2}>Tổng đợt</th>
               <th className="border border-[var(--border)] px-1 py-1.5" rowSpan={2}>Tổng chung</th>
             </tr>
             <tr className="border-b-2 border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[10px] font-semibold uppercase text-[var(--text-muted)]">
-              {['8-L1', '8-L2', '6-L1', '6-L2', '4-L1', '4-L2'].map((label) => (
+              {STRING_COLS.map(({ label }) => (
                 <th key={label} className="border border-[var(--border)] px-0.5 py-1">{label}</th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {([0, 1] as const).map((roundIdx) => {
+            {([0, 1] as const).flatMap((roundIdx) => {
               const round = payload.rounds[roundIdx];
-              return (
-                <ScoreSheetBodyRow key={roundIdx}>
-                  <ScoreSheetRowLabel>{roundIdx + 1}</ScoreSheetRowLabel>
+              const overview = roundOverviewShots(round);
+
+              return [
+                <ScoreSheetBodyRow key={`${roundIdx}-score`}>
+                  <td
+                    rowSpan={2}
+                    className="border border-[var(--border)] bg-[var(--bg-subtle)]/80 px-2 py-1.5 text-center text-xs font-semibold text-[var(--text-muted)] align-middle"
+                  >
+                    {roundIdx + 1}
+                  </td>
 
                   <ScoreSheetCell className="!px-1">
-                    <div className="flex flex-col items-center gap-0.5">
+                    <RfpScoreCell
+                      slot={round.trial}
+                      readOnly={readOnly}
+                      onChange={(trial) => patchSlot(roundIdx, 'trial', trial)}
+                    />
+                  </ScoreSheetCell>
+
+                  {STRING_COLS.map(({ key }) => (
+                    <ScoreSheetCell key={key} className="!px-0.5 overflow-visible">
                       <RfpScoreCell
-                        slot={round.trial}
+                        slot={getSlot(round, key)}
                         readOnly={readOnly}
-                        onChange={(trial) => updateRound(roundIdx, { trial })}
+                        onChange={(slot) => patchSlot(roundIdx, key, slot)}
                       />
-                      {round.trial.sim_shots?.length ? (
-                        <span className="text-[9px] text-[var(--text-faint)]">{round.trial.sim_shots.length}p</span>
-                      ) : null}
-                    </div>
-                  </ScoreSheetCell>
+                    </ScoreSheetCell>
+                  ))}
 
-                  <ScoreSheetCell className="!px-0.5 overflow-visible">
-                    <RfpScoreCell
-                      slot={round.s8.l1}
-                      readOnly={readOnly}
-                      onChange={(l1) => updateRound(roundIdx, { s8: { ...round.s8, l1 } })}
-                    />
-                  </ScoreSheetCell>
-                  <ScoreSheetCell className="!px-0.5 overflow-visible">
-                    <RfpScoreCell
-                      slot={round.s8.l2}
-                      readOnly={readOnly}
-                      onChange={(l2) => updateRound(roundIdx, { s8: { ...round.s8, l2 } })}
-                    />
-                  </ScoreSheetCell>
-                  <ScoreSheetCell className="!px-0.5 overflow-visible">
-                    <RfpScoreCell
-                      slot={round.s6.l1}
-                      readOnly={readOnly}
-                      onChange={(l1) => updateRound(roundIdx, { s6: { ...round.s6, l1 } })}
-                    />
-                  </ScoreSheetCell>
-                  <ScoreSheetCell className="!px-0.5 overflow-visible">
-                    <RfpScoreCell
-                      slot={round.s6.l2}
-                      readOnly={readOnly}
-                      onChange={(l2) => updateRound(roundIdx, { s6: { ...round.s6, l2 } })}
-                    />
-                  </ScoreSheetCell>
-                  <ScoreSheetCell className="!px-0.5 overflow-visible">
-                    <RfpScoreCell
-                      slot={round.s4.l1}
-                      readOnly={readOnly}
-                      onChange={(l1) => updateRound(roundIdx, { s4: { ...round.s4, l1 } })}
-                    />
-                  </ScoreSheetCell>
-                  <ScoreSheetCell className="!px-0.5 overflow-visible">
-                    <RfpScoreCell
-                      slot={round.s4.l2}
-                      readOnly={readOnly}
-                      onChange={(l2) => updateRound(roundIdx, { s4: { ...round.s4, l2 } })}
-                    />
-                  </ScoreSheetCell>
-
-                  <ScoreSheetCell>
-                    <RfpSimTargetTabs
-                      round={round}
-                      roundLabel={`Đợt ${roundIdx + 1}`}
-                      readOnly={readOnly}
-                      onRoundChange={(next) => updateRound(roundIdx, next)}
-                    />
-                  </ScoreSheetCell>
-
+                  <ScoreSheetCell><span className="text-xs text-[var(--text-faint)]">—</span></ScoreSheetCell>
                   <ScoreSheetComputed>{roundTotals[roundIdx]}</ScoreSheetComputed>
 
                   {roundIdx === 0 ? (
-                    <ScoreSheetComputed highlight rowSpan={2}>
+                    <ScoreSheetComputed highlight rowSpan={4}>
                       <div>{String(computed?.grand_total ?? '—')}</div>
                       <div className="mt-1 text-[10px] font-normal text-[var(--text-muted)]">Tổng chung</div>
                     </ScoreSheetComputed>
                   ) : null}
-                </ScoreSheetBodyRow>
-              );
+                </ScoreSheetBodyRow>,
+
+                <ScoreSheetBodyRow key={`${roundIdx}-bia`}>
+                  <ScoreSheetCell className="!px-1">
+                    <SimTargetCell
+                      cell
+                      templateId="RFP"
+                      trial
+                      maxShots={5}
+                      label="Bắn thử"
+                      shots={round.trial.sim_shots}
+                      readOnly={readOnly}
+                      onChange={(sim_shots, derived) => patchSlot(roundIdx, 'trial', {
+                        ...round.trial,
+                        sim_shots,
+                        score: derived.score ?? round.trial.score,
+                      })}
+                    />
+                  </ScoreSheetCell>
+
+                  {STRING_COLS.map(({ key, label }) => (
+                    <ScoreSheetCell key={key} className="!px-1">
+                      <SimTargetCell
+                        cell
+                        templateId="RFP"
+                        maxShots={5}
+                        label={label}
+                        shots={getSlot(round, key).sim_shots}
+                        readOnly={readOnly}
+                        onChange={(sim_shots, derived) => patchSlot(roundIdx, key, {
+                          ...getSlot(round, key),
+                          sim_shots,
+                          score: derived.score,
+                        })}
+                      />
+                    </ScoreSheetCell>
+                  ))}
+
+                  <ScoreSheetCell className="!px-1">
+                    <SimOverviewTargetCell templateId="RFP" shots={overview} />
+                  </ScoreSheetCell>
+                  <ScoreSheetCell><span className="text-xs text-[var(--text-faint)]">—</span></ScoreSheetCell>
+                </ScoreSheetBodyRow>,
+              ];
             })}
           </tbody>
         </ScoreSheetTable>
       </ScoreSheet>
+
+      <p className="text-xs text-[var(--text-muted)]">Bắn thử không tính vào tổng đợt và bia tổng quát.</p>
 
       <div>
         <span className="mb-1 block text-xs font-medium text-[var(--text-muted)]">Ghi chú</span>

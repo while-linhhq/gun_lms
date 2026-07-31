@@ -6,7 +6,11 @@ import { parseApmConfig } from '@shared/selection-scoring/templates/apm';
 
 import { formatDurationSeconds, formatRemainingSeconds } from '@shared/selection-scoring/format-time';
 
+import { mergeSimShotsForOverview } from '@shared/selection-scoring/simulated-targets';
+
 import { SimTargetCell } from '@/components/selection/SimTargetCell';
+
+import { SimOverviewTargetCell } from '@/components/selection/SimOverviewTargetCell';
 
 import {
 
@@ -68,7 +72,10 @@ export function ApmScoreForm({
 
   const config: ApmEventConfig = useMemo(() => parseApmConfig(configJson), [configJson]);
 
-
+  const overviewShots = useMemo(
+    () => mergeSimShotsForOverview(payload.series.map((s) => s.sim_shots)),
+    [payload.series],
+  );
 
   const updateSeries = (index: number, patch: Partial<ApmScorePayload['series'][0]>) => {
 
@@ -117,6 +124,11 @@ export function ApmScoreForm({
               </ScoreSheetHeadCell>
 
             ))}
+
+            <ScoreSheetHeadCell>
+              Bia
+              <div className="text-[10px] font-normal normal-case text-[var(--text-faint)]">tổng quát</div>
+            </ScoreSheetHeadCell>
 
             <ScoreSheetHeadCell>Tổng / 10x</ScoreSheetHeadCell>
 
@@ -176,6 +188,8 @@ export function ApmScoreForm({
 
               })}
 
+              <ScoreSheetCell><span className="text-xs text-[var(--text-faint)]">—</span></ScoreSheetCell>
+
               <ScoreSheetComputed highlight>
 
                 {computed?.total_score ?? '—'}
@@ -233,6 +247,8 @@ export function ApmScoreForm({
                 );
 
               })}
+
+              <ScoreSheetCell><span className="text-xs text-[var(--text-faint)]">—</span></ScoreSheetCell>
 
               <ScoreSheetComputed sub="viên 10x">
 
@@ -325,6 +341,10 @@ export function ApmScoreForm({
                 </ScoreSheetCell>
 
               ))}
+
+              <ScoreSheetCell rowSpan={2} className="align-middle">
+                <SimOverviewTargetCell templateId="APM" shots={overviewShots} />
+              </ScoreSheetCell>
 
               <ScoreSheetCell><span className="text-xs text-[var(--text-faint)]">—</span></ScoreSheetCell>
 

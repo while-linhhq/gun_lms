@@ -2,7 +2,9 @@ import { useMemo } from 'react';
 import type { SppScorePayload } from '@shared/selection-scoring/types';
 import { parseSppConfig } from '@shared/selection-scoring/templates/spp';
 import { formatDurationSeconds } from '@shared/selection-scoring/format-time';
+import { mergeSimShotsForOverview } from '@shared/selection-scoring/simulated-targets';
 import { SimTargetCell } from '@/components/selection/SimTargetCell';
+import { SimOverviewTargetCell } from '@/components/selection/SimOverviewTargetCell';
 import {
   ScoreSheet,
   ScoreSheetTable,
@@ -44,14 +46,23 @@ function SppStageTable({
   onUpdate: (seriesIdx: number, patch: Partial<SppScorePayload['stages'][0]['series'][0]>) => void;
   readOnly?: boolean;
 }) {
+  const overviewShots = useMemo(
+    () => mergeSimShotsForOverview(series.map((s) => s.sim_shots)),
+    [series],
+  );
+
   return (
-    <ScoreSheet title={`SPP — ${stageLabel}`} subtitle="25m Sport Pistol · 5 viên/loạt · chấm trên bia giả lập">
+    <ScoreSheet title={`SPP — ${stageLabel}`} subtitle="25m Sport Pistol · 5 viên/loạt · bia giả lập từng loạt">
       <ScoreSheetTable>
         <ScoreSheetHead>
           <ScoreSheetHeadCell className="text-left w-24" />
           {series.map((_, i) => (
             <ScoreSheetHeadCell key={i}>Loạt {i + 1}</ScoreSheetHeadCell>
           ))}
+          <ScoreSheetHeadCell>
+            Bia
+            <div className="text-[10px] font-normal normal-case text-[var(--text-faint)]">tổng quát</div>
+          </ScoreSheetHeadCell>
           <ScoreSheetHeadCell>Tổng stage</ScoreSheetHeadCell>
         </ScoreSheetHead>
         <tbody>
@@ -77,6 +88,7 @@ function SppStageTable({
                 </ScoreSheetCell>
               );
             })}
+            <ScoreSheetCell><span className="text-xs text-[var(--text-faint)]">—</span></ScoreSheetCell>
             <ScoreSheetComputed highlight>{stageTotal}</ScoreSheetComputed>
           </ScoreSheetBodyRow>
 
@@ -100,6 +112,9 @@ function SppStageTable({
                 />
               </ScoreSheetCell>
             ))}
+            <ScoreSheetCell rowSpan={2} className="align-middle">
+              <SimOverviewTargetCell templateId="SPP" shots={overviewShots} />
+            </ScoreSheetCell>
             <ScoreSheetCell><span className="text-xs text-[var(--text-faint)]">—</span></ScoreSheetCell>
           </ScoreSheetBodyRow>
 

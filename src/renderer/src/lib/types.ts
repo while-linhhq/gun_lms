@@ -48,6 +48,13 @@ export interface AthleteRow {
   weight_kg: number | null;
   /** group_1 | group_2 | group_3 | unclassified */
   skill_group: string | null;
+  gear_uniform_rifle: string | null;
+  gear_shoes_shooting: string | null;
+  gear_gloves_rifle: string | null;
+  gear_belt_competition: string | null;
+  gear_glasses_shooting: string | null;
+  gear_blinder: string | null;
+  gear_ear_protection: string | null;
 }
 
 export interface DisciplineRow {
@@ -136,8 +143,54 @@ export interface PlanFilePayload {
   dataBase64: string;
 }
 
-export interface AthleteLessonSchedule { id: number; plan_id: number; title: string; start_date: string; end_date: string }
-export interface AthleteAmmoSchedule { id: number; resource_id: number; resource_name: string; quantity: number; start_date: string; end_date: string; note: string | null }
+export interface AthleteLessonSchedule {
+  id: number;
+  plan_id: number;
+  title: string;
+  start_date: string;
+  end_date: string;
+  start_time: string | null;
+  end_time: string | null;
+}
+
+export interface AmmoScheduleLine {
+  id: number;
+  resource_id: number;
+  resource_name: string;
+  quantity: number;
+}
+
+export interface AthleteAmmoSchedule {
+  id: number;
+  template_id: number | null;
+  name: string;
+  start_date: string;
+  end_date: string;
+  start_time: string | null;
+  end_time: string | null;
+  note: string | null;
+  lines: AmmoScheduleLine[];
+}
+
+export interface AmmoPlanTemplateLine {
+  id: number;
+  resource_id: number;
+  resource_name: string;
+  unit: string | null;
+  quantity: number;
+}
+
+export interface AmmoPlanTemplate {
+  id: number;
+  year_id: number;
+  name: string;
+  description: string | null;
+  sort_order: number;
+  lines: AmmoPlanTemplateLine[];
+}
+
+/** @deprecated Legacy single-resource ammo row */
+export interface AthleteAmmoScheduleLegacy { id: number; resource_id: number; resource_name: string; quantity: number; start_date: string; end_date: string; note: string | null }
 
 export interface PlanPeriodRow {
   id: number;
@@ -437,6 +490,26 @@ export interface AmmoPlanAmmoLine {
   live_ammo: number;
   dry_fire: number;
   session_count: number;
+  /** Individual plan: which calendar blocks contributed this ammo type. */
+  sources?: Array<{
+    schedule_id: number;
+    schedule_name: string;
+    stage_name: string;
+    start_date: string;
+    end_date: string;
+    quantity: number;
+  }>;
+}
+
+/** One ammo schedule block from the plan-board calendar (individual plan tab). */
+export interface AmmoPlanScheduleEntry {
+  schedule_id: number;
+  schedule_name: string;
+  stage_name: string;
+  start_date: string;
+  end_date: string;
+  total_qty: number;
+  lines: Array<{ ammo_name: string; quantity: number }>;
 }
 
 export interface AmmoPlanAthleteRow {
@@ -449,10 +522,11 @@ export interface AmmoPlanAthleteRow {
   dry_fire: number;
   session_count: number;
   ammo_lines: AmmoPlanAmmoLine[];
+  plan_schedules?: AmmoPlanScheduleEntry[];
 }
 
 export interface AmmoPlanBucket {
-  purpose: 'training' | 'competition';
+  purpose: 'training' | 'competition' | 'individual_plan';
   athlete_count: number;
   total_live_ammo: number;
   total_dry_fire: number;
@@ -462,6 +536,7 @@ export interface AmmoPlanBucket {
 export interface AmmoPlanUsage {
   training: AmmoPlanBucket;
   competition: AmmoPlanBucket;
+  individual_plan: AmmoPlanBucket;
   filter: { teamId: number | null; from: string | null; to: string | null };
 }
 

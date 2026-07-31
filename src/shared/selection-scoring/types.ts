@@ -152,6 +152,7 @@ export interface StpEventConfig {
 export interface StpComputed {
   total_score: number;
   total_inner_tens: number;
+  total_elapsed_seconds: number | null;
   passed: boolean;
 }
 
