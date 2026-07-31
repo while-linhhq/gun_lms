@@ -149,8 +149,15 @@ export const errorPlanLinks = sqliteTable('error_plan_links', {
 // ============================================================
 // 6. TRAINING PLANS + period plans
 // ============================================================
+export const trainingYears = sqliteTable('training_years', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  year: integer('year').notNull().unique(),
+  ...timestamps,
+});
+
 export const trainingPlans = sqliteTable('training_plans', {
   id: integer('id').primaryKey({ autoIncrement: true }),
+  yearId: integer('year_id').references(() => trainingYears.id, { onDelete: 'restrict' }),
   classId: integer('class_id').references(() => classes.id, { onDelete: 'cascade' }),
   title: text('title').notNull(),
   content: text('content'),
@@ -161,6 +168,7 @@ export const trainingPlans = sqliteTable('training_plans', {
 
 export const plansPeriod = sqliteTable('plans_period', {
   id: integer('id').primaryKey({ autoIncrement: true }),
+  yearId: integer('year_id').references(() => trainingYears.id, { onDelete: 'restrict' }),
   classId: integer('class_id').references(() => classes.id, { onDelete: 'cascade' }),
   periodType: text('period_type').notNull(), // year / month / week
   periodStart: text('period_start').notNull(),

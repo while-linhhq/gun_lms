@@ -1,16 +1,18 @@
-import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Trash2, BookOpen, Pencil, X, ExternalLink, FileText } from 'lucide-react';
+import { Plus, Trash2, BookOpen, Pencil, X, ExternalLink, FileText, Copy } from 'lucide-react';
 import { useGet, useList, useRemove } from '@/lib/hooks';
 import { ipc } from '@/lib/ipc';
 import { useAppDialog } from '@/lib/app-dialog';
 import { skillGroupLabel, type SkillGroup } from '@/lib/skill-group';
 import type {
   TrainingPlanRow,
+  TrainingYearRow,
   PlanBoardColumn,
   PlanBoardCompetition,
   PlanBoardStage,
+  PlanBoardAthlete,
   DisciplineRow,
   TeamRow,
   AmmoPlanUsage,
@@ -21,6 +23,8 @@ import {
   Modal, Input, Label, Textarea, Select,
 } from '@/components/ui';
 import { PlanFileList } from '@/components/plan-files/PlanFileList';
+import { CopyPlanModal } from '@/components/plan-files/CopyPlanModal';
+import { AthleteStageCalendarModal } from '@/components/plan-files/AthleteStageCalendarModal';
 
 const BOARD_GROUPS: SkillGroup[] = ['group_1', 'group_2', 'group_3', 'unclassified'];
 
@@ -74,19 +78,30 @@ const planHasTag = (plan: TrainingPlanRow, tag: string) => {
 };
 
 export function PlansPage() {
+  const nav = useNavigate();
+  const { yearId: rawYearId } = useParams();
+  const yearId = Number(rawYearId);
   const [tab, setTab] = useState<'library' | 'board' | 'ammo'>('board');
+  const { data: year, isLoading } = useQuery({
+    queryKey: ['trainingYears', 'get', yearId],
+    queryFn: () => ipc<TrainingYearRow | null>('trainingYears:get', yearId),
+    enabled: Number.isInteger(yearId) && yearId > 0,
+  });
+  if (isLoading) return <Spinner />;
+  if (!year) return <EmptyState title="Không tìm thấy năm" hint="Quay lại danh sách năm và chọn lại." />;
   return (
     <div className="space-y-4">
       <PageHeader
         title="Giáo án & Kế hoạch"
-        subtitle="Giáo án, kế hoạch theo đẳng cấp và tiêu hao đạn"
+        subtitle={`Năm ${year.year} · giáo án, kế hoạch theo đẳng cấp và tiêu hao đạn`}
+        actions={<Button onClick={() => nav('/plans')}>Quay lại danh sách năm</Button>}
       />
       <div role="tablist" aria-label="Giáo án và kế hoạch" className="mb-4 flex gap-1 overflow-x-auto border-b border-[var(--border)]">
         <TabBtn active={tab === 'board'} onClick={() => setTab('board')}>Kế hoạch</TabBtn>
         <TabBtn active={tab === 'library'} onClick={() => setTab('library')}>Thư viện giáo án</TabBtn>
         <TabBtn active={tab === 'ammo'} onClick={() => setTab('ammo')}>Kế hoạch đạn</TabBtn>
       </div>
-      {tab === 'library' ? <LibraryTab /> : tab === 'ammo' ? <AmmoPlanTab /> : <PlanBoardTab />}
+      {tab === 'library' ? <LibraryTab yearId={yearId} /> : tab === 'ammo' ? <AmmoPlanTab year={year} /> : <PlanBoardTab yearId={yearId} />}
     </div>
   );
 }
@@ -104,11 +119,13 @@ function TabBtn({ active, onClick, children }: { active: boolean; onClick: () =>
   );
 }
 
-function LibraryTab() {
+function LibraryTab({ yearId }: { yearId: number }) {
   const nav = useNavigate();
   const { confirm } = useAppDialog();
-  const { data, isLoading } = useList<TrainingPlanRow>('trainingPlans');
+  const { data, isLoading, isError, error } = useList<TrainingPlanRow>('trainingPlans', { year_id: yearId });
+  if (isError) return <EmptyState title="Không tải được giáo án" hint={(error as Error)?.message ?? 'Lỗi không xác định'} />;
   const remove = useRemove('trainingPlans');
+  const [copyPlanId, setCopyPlanId] = useState<number | null>(null);
 
   const handleDelete = async (e: React.MouseEvent, id: number) => {
     e.stopPropagation();
@@ -120,7 +137,7 @@ function LibraryTab() {
   return (
     <div>
       <div className="mb-3 flex justify-end">
-        <Button variant="primary" onClick={() => nav('/plans/library/create')}>
+        <Button variant="primary" onClick={() => nav(`/plans/library/create?yearId=${yearId}`)}>
           <Plus size={16} /> Thêm giáo án
         </Button>
       </div>
@@ -133,18 +150,27 @@ function LibraryTab() {
               key={p.id}
               className="transition-all hover:bg-[var(--bg-subtle)] hover:shadow-sm"
             >
-              <div className="cursor-pointer p-4" onClick={() => nav(`/plans/library/${p.id}`)}>
+              <div className="cursor-pointer p-4" onClick={() => nav(`/plans/library/${p.id}?yearId=${yearId}`)}>
                 <div className="flex items-start justify-between">
                   <div className="flex items-center gap-2 font-medium">
                     <BookOpen size={15} className="text-[var(--accent)]" />
                     {p.title}
                   </div>
-                  <button
-                    className="text-[var(--text-muted)] hover:text-red-600"
-                    onClick={(e) => handleDelete(e, p.id)}
-                  >
-                    <Trash2 size={14} />
-                  </button>
+                  <div className="flex gap-1">
+                    <button
+                      className="text-[var(--text-muted)] hover:text-[var(--accent)]"
+                      title="Copy sang năm"
+                      onClick={(e) => { e.stopPropagation(); setCopyPlanId(p.id); }}
+                    >
+                      <Copy size={14} />
+                    </button>
+                    <button
+                      className="text-[var(--text-muted)] hover:text-red-600"
+                      onClick={(e) => handleDelete(e, p.id)}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
                 </div>
                 {p.content && (
                   <p className="mt-2 line-clamp-3 text-sm text-[var(--text-muted)]">
@@ -163,24 +189,40 @@ function LibraryTab() {
           ))}
         </div>
       )}
+      {copyPlanId != null && (
+        <CopyPlanModal
+          planId={copyPlanId}
+          sourceYearId={yearId}
+          open
+          onClose={() => setCopyPlanId(null)}
+        />
+      )}
     </div>
   );
 }
 
 // ---- Ammo plan (training vs competition usage by athlete) ----
 
-function AmmoPlanTab() {
+function AmmoPlanTab({ year }: { year: TrainingYearRow }) {
   const { data: teams = [] } = useList<TeamRow>('teams');
+  const yearStart = `${year.year}-01-01`;
+  const yearEnd = `${year.year}-12-31`;
   const [teamId, setTeamId] = useState(0);
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  const [from, setFrom] = useState(yearStart);
+  const [to, setTo] = useState(yearEnd);
   const [section, setSection] = useState<'training' | 'competition'>('training');
 
+  useEffect(() => {
+    setFrom(yearStart);
+    setTo(yearEnd);
+  }, [yearStart, yearEnd]);
+
   const filter = useMemo(() => ({
+    year: year.year,
     teamId: teamId > 0 ? teamId : null,
-    from: from || null,
-    to: to || null,
-  }), [teamId, from, to]);
+    from,
+    to,
+  }), [year.year, teamId, from, to]);
 
   const { data, isLoading, isError, error } = useQuery({
     queryKey: ['ammoPlan', 'usage', filter],
@@ -204,16 +246,16 @@ function AmmoPlanTab() {
           </div>
           <div>
             <Label>Từ ngày</Label>
-            <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+            <Input type="date" min={yearStart} max={yearEnd} value={from} onChange={(e) => setFrom(e.target.value)} />
           </div>
           <div>
             <Label>Đến ngày</Label>
-            <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+            <Input type="date" min={yearStart} max={yearEnd} value={to} onChange={(e) => setTo(e.target.value)} />
           </div>
           <div className="flex items-end">
             <Button
               className="w-full"
-              onClick={() => { setTeamId(0); setFrom(''); setTo(''); }}
+              onClick={() => { setTeamId(0); setFrom(yearStart); setTo(yearEnd); }}
             >
               Xóa lọc
             </Button>
@@ -361,30 +403,64 @@ type NameModalState =
   | { kind: 'edit-stage'; id: number; name: string; note: string }
   | null;
 
-function PlanBoardTab() {
+function PlanBoardTab({ yearId }: { yearId: number }) {
   const nav = useNavigate();
   const qc = useQueryClient();
   const { confirm } = useAppDialog();
-  const { data: tree, isLoading } = useQuery({
-    queryKey: ['planBoard', 'tree'],
-    queryFn: () => ipc<PlanBoardColumn[]>('planBoard:tree'),
+  const { data: tree, isLoading, isError, error } = useQuery({
+    queryKey: ['planBoard', 'tree', yearId],
+    queryFn: () => ipc<PlanBoardColumn[]>('planBoard:tree', yearId),
   });
-  const { data: library } = useList<TrainingPlanRow>('trainingPlans');
+  if (isError) return <EmptyState title="Không tải được kế hoạch" hint={(error as Error)?.message ?? 'Lỗi không xác định'} />;
+  const { data: library } = useList<TrainingPlanRow>('trainingPlans', { year_id: yearId });
 
   const [nameModal, setNameModal] = useState<NameModalState>(null);
   const [nameVal, setNameVal] = useState('');
   const [noteVal, setNoteVal] = useState('');
-  const [assignStage, setAssignStage] = useState<PlanBoardStage | null>(null);
+  const [assignTarget, setAssignTarget] = useState<{ stage: PlanBoardStage; athlete: PlanBoardAthlete } | null>(null);
   const [picked, setPicked] = useState<number[]>([]);
   const [assignQ, setAssignQ] = useState('');
   const [assignTags, setAssignTags] = useState<string[]>([]);
+  const [assignError, setAssignError] = useState('');
   const [viewPlanId, setViewPlanId] = useState<number | null>(null);
+  const [calendarTarget, setCalendarTarget] = useState<{ stage: PlanBoardStage; athlete: PlanBoardAthlete } | null>(null);
+  const [stageDateError, setStageDateError] = useState('');
+
+  const openCalendar = (stage: PlanBoardStage, athlete: PlanBoardAthlete) => {
+    if (!stage.start_date || !stage.end_date) {
+      setStageDateError('Giai đoạn chưa có ngày — hãy bổ sung ngày trước khi mở calendar');
+      return;
+    }
+    setStageDateError('');
+    setCalendarTarget({ stage, athlete });
+  };
+
+  const stageDateLabel = (stage: PlanBoardStage) => {
+    if (!stage.start_date || !stage.end_date) return 'Chưa có ngày';
+    const fmt = (value: string) => `${value.slice(8, 10)}/${value.slice(5, 7)}/${value.slice(0, 4)}`;
+    return `${fmt(stage.start_date)}–${fmt(stage.end_date)} · ${stage.week_count ?? '—'} tuần`;
+  };
+
+  const [stageStart, setStageStart] = useState('');
+  const [stageEnd, setStageEnd] = useState('');
+
+
+  const submitStageModal = async () => {
+    const name = nameVal.trim();
+    if (!name || !nameModal || (nameModal.kind !== 'create-stage' && nameModal.kind !== 'edit-stage')) return;
+    if (!stageStart || !stageEnd) { setStageDateError('Ngày bắt đầu và kết thúc là bắt buộc'); return; }
+    setStageDateError('');
+    const note = noteVal.trim() || null;
+    if (nameModal.kind === 'create-stage') await createStage.mutateAsync({ competition_id: nameModal.competition_id, name, note, start_date: stageStart, end_date: stageEnd });
+    else await updateStage.mutateAsync({ id: nameModal.id, payload: { name, note, start_date: stageStart, end_date: stageEnd } });
+    setNameModal(null);
+  };
 
   const invalidate = () => qc.invalidateQueries({ queryKey: ['planBoard'] });
 
   const createComp = useMutation({
     mutationFn: (payload: { skill_group: string; name: string; note?: string | null }) =>
-      ipc('planCompetitions:create', payload),
+      ipc('planCompetitions:create', { ...payload, year_id: yearId }),
     onSuccess: invalidate,
   });
   const updateComp = useMutation({
@@ -397,7 +473,7 @@ function PlanBoardTab() {
     onSuccess: invalidate,
   });
   const createStage = useMutation({
-    mutationFn: (payload: { competition_id: number; name: string; note?: string | null }) =>
+    mutationFn: (payload: { competition_id: number; name: string; note?: string | null; start_date: string; end_date: string }) =>
       ipc('planStages:create', payload),
     onSuccess: invalidate,
   });
@@ -411,8 +487,8 @@ function PlanBoardTab() {
     onSuccess: invalidate,
   });
   const setPlans = useMutation({
-    mutationFn: (vars: { stageId: number; planIds: number[] }) =>
-      ipc('planStages:setPlans', vars.stageId, vars.planIds),
+    mutationFn: (vars: { stageId: number; athleteId: number; planIds: number[] }) =>
+      ipc('planStageAthletes:setPlans', vars.stageId, vars.athleteId, vars.planIds),
     onSuccess: invalidate,
   });
 
@@ -435,17 +511,24 @@ function PlanBoardTab() {
     setNameModal({ kind: 'create-stage', competition_id });
     setNameVal('');
     setNoteVal('');
+    setStageStart('');
+    setStageEnd('');
+    setStageDateError('');
   };
   const openEditStage = (s: PlanBoardStage) => {
     setNameModal({ kind: 'edit-stage', id: s.id, name: s.name, note: s.note ?? '' });
     setNameVal(s.name);
     setNoteVal(s.note ?? '');
+    setStageStart(s.start_date ?? '');
+    setStageEnd(s.end_date ?? '');
+    setStageDateError('');
   };
-  const openAssign = (s: PlanBoardStage) => {
-    setAssignStage(s);
-    setPicked(s.plans.map((p) => p.id));
+  const openAssign = (stage: PlanBoardStage, athlete: PlanBoardAthlete) => {
+    setAssignTarget({ stage, athlete });
+    setPicked(athlete.plans.map((plan) => plan.id));
     setAssignQ('');
     setAssignTags([]);
+    setAssignError('');
   };
 
   const availableTags = useMemo(() => {
@@ -485,26 +568,37 @@ function PlanBoardTab() {
     } else if (nameModal.kind === 'edit-comp') {
       await updateComp.mutateAsync({ id: nameModal.id, payload: { name, note } });
     } else if (nameModal.kind === 'create-stage') {
-      await createStage.mutateAsync({ competition_id: nameModal.competition_id, name, note });
+      if (!stageStart || !stageEnd) { setStageDateError('Ngày bắt đầu và kết thúc là bắt buộc'); return; }
+      await createStage.mutateAsync({ competition_id: nameModal.competition_id, name, note, start_date: stageStart, end_date: stageEnd });
     } else {
-      await updateStage.mutateAsync({ id: nameModal.id, payload: { name, note } });
+      if (!stageStart || !stageEnd) { setStageDateError('Ngày bắt đầu và kết thúc là bắt buộc'); return; }
+      await updateStage.mutateAsync({ id: nameModal.id, payload: { name, note, start_date: stageStart, end_date: stageEnd } });
     }
     setNameModal(null);
   };
 
   const submitAssign = async () => {
-    if (!assignStage) return;
-    await setPlans.mutateAsync({ stageId: assignStage.id, planIds: picked });
-    setAssignStage(null);
+    if (!assignTarget) return;
+    setAssignError('');
+    try {
+      await setPlans.mutateAsync({
+        stageId: assignTarget.stage.id,
+        athleteId: assignTarget.athlete.id,
+        planIds: picked,
+      });
+      setAssignTarget(null);
+    } catch (error) {
+      setAssignError(error instanceof Error ? error.message : 'Không lưu được giáo án');
+    }
   };
 
   const togglePick = (id: number) => {
     setPicked((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
-  const removePlanFromStage = async (stage: PlanBoardStage, planId: number) => {
-    const next = stage.plans.filter((p) => p.id !== planId).map((p) => p.id);
-    await setPlans.mutateAsync({ stageId: stage.id, planIds: next });
+  const removePlanFromAthlete = async (stage: PlanBoardStage, athlete: PlanBoardAthlete, planId: number) => {
+    const next = athlete.plans.filter((plan) => plan.id !== planId).map((plan) => plan.id);
+    await setPlans.mutateAsync({ stageId: stage.id, athleteId: athlete.id, planIds: next });
   };
 
   if (isLoading) return <Spinner />;
@@ -545,7 +639,13 @@ function PlanBoardTab() {
             const nComp = col.competitions.length;
             const nStage = col.competitions.reduce((s, c) => s + c.stages.length, 0);
             const nPlan = col.competitions.reduce(
-              (s, c) => s + c.stages.reduce((ss, st) => ss + st.plans.length, 0),
+              (sum, competition) => sum + competition.stages.reduce(
+                (stageSum, stage) => stageSum + stage.athletes.reduce(
+                  (athleteSum, athlete) => athleteSum + athlete.plans.length,
+                  0,
+                ),
+                0,
+              ),
               0,
             );
             return (
@@ -670,6 +770,7 @@ function PlanBoardTab() {
                                     <div className="truncate text-xs font-semibold text-[var(--text)]">
                                       {stage.name}
                                     </div>
+                                    <div className="truncate text-[10px] text-[var(--text-muted)]">{stageDateLabel(stage)}</div>
                                   </div>
                                   <div className="flex shrink-0 gap-0.5">
                                     <button
@@ -697,46 +798,51 @@ function PlanBoardTab() {
                                   </div>
                                 </div>
 
-                                {/* Level 3: Giáo án */}
-                                <div className="space-y-1.5 px-2.5 py-2">
+                                {/* Level 3: VĐV + giáo án riêng */}
+                                <div className="space-y-2 px-2.5 py-2">
                                   <div className="text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
-                                    Giáo án ({stage.plans.length})
+                                    Vận động viên ({stage.athletes.length})
                                   </div>
-                                  {stage.plans.length === 0 ? (
-                                    <p className="text-[11px] text-[var(--text-faint)]">Chưa gán giáo án</p>
+                                  {stage.athletes.length === 0 ? (
+                                    <p className="text-[11px] text-[var(--text-faint)]">Chưa có VĐV active trong nhóm</p>
                                   ) : (
-                                    <ul className="space-y-1">
-                                      {stage.plans.map((p) => (
-                                        <li
-                                          key={p.id}
-                                          className="flex items-center gap-1 rounded border bg-[var(--surface)] px-2 py-1"
-                                          style={{ borderColor: LEVEL.plan.border }}
-                                        >
-                                          <button
-                                            className="min-w-0 flex-1 truncate text-left text-[11px] font-medium text-[var(--text)] hover:underline"
-                                            onClick={() => setViewPlanId(p.id)}
-                                            title={`Xem chi tiết: ${p.title}`}
-                                          >
-                                            {p.title}
-                                          </button>
-                                          <button
-                                            className="shrink-0 rounded p-0.5 text-[var(--text-muted)] hover:text-red-600"
-                                            title="Gỡ giáo án"
-                                            onClick={() => { void removePlanFromStage(stage, p.id); }}
-                                          >
-                                            <X size={11} />
-                                          </button>
+                                    <ul className="space-y-1.5">
+                                      {stage.athletes.map((athlete) => (
+                                        <li key={athlete.id} className="rounded border bg-[var(--surface)] px-2 py-1.5" style={{ borderColor: LEVEL.plan.border }}>
+                                          <div className="flex items-center gap-1.5">
+                                            <div className="min-w-0 flex-1">
+                                              <div className="truncate text-[11px] font-semibold text-[var(--text)]">{athlete.full_name} · {athlete.plans.length} giáo án</div>
+                                              {athlete.athlete_code && <div className="text-[10px] text-[var(--text-muted)]">{athlete.athlete_code}</div>}
+                                            </div>
+                                            <button
+                                              type="button"
+                                              className="shrink-0 rounded border border-dashed border-[var(--border)] px-1.5 py-1 text-[10px] font-medium text-[var(--text-muted)] hover:text-[var(--text)]"
+                                              onClick={() => openCalendar(stage, athlete)}
+                                              title="Mở calendar cá nhân"
+                                            >
+                                              Calendar
+                                            </button>
+                                          </div>
+                                          {athlete.plans.length === 0 ? (
+                                            <p className="mt-1 text-[10px] text-[var(--text-faint)]">Chưa gán giáo án</p>
+                                          ) : (
+                                            <ul className="mt-1 space-y-1">
+                                              {athlete.plans.map((plan) => (
+                                                <li key={plan.id} className="flex items-center gap-1 rounded border bg-[var(--bg-subtle)] px-1.5 py-1">
+                                                  <button className="min-w-0 flex-1 truncate text-left text-[10px] font-medium text-[var(--text)] hover:underline" onClick={() => setViewPlanId(plan.id)} title={`Xem chi tiết: ${plan.title}`}>
+                                                    {plan.title}
+                                                  </button>
+                                                  <button className="shrink-0 rounded p-0.5 text-[var(--text-muted)] hover:text-red-600" title="Gỡ giáo án" onClick={() => { void removePlanFromAthlete(stage, athlete, plan.id); }}>
+                                                    <X size={10} />
+                                                  </button>
+                                                </li>
+                                              ))}
+                                            </ul>
+                                          )}
                                         </li>
                                       ))}
                                     </ul>
                                   )}
-                                  <button
-                                    type="button"
-                                    className="w-full rounded border border-dashed border-[var(--border)] px-2 py-1.5 text-[11px] font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--text)]"
-                                    onClick={() => openAssign(stage)}
-                                  >
-                                    + Gán giáo án
-                                  </button>
                                 </div>
                               </div>
                             ))
@@ -771,10 +877,17 @@ function PlanBoardTab() {
               autoFocus
             />
           </div>
+          {(nameModal?.kind === 'create-stage' || nameModal?.kind === 'edit-stage') && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div><Label>Ngày bắt đầu</Label><Input type="date" value={stageStart} onChange={(e) => setStageStart(e.target.value)} /></div>
+              <div><Label>Ngày kết thúc</Label><Input type="date" value={stageEnd} onChange={(e) => setStageEnd(e.target.value)} /></div>
+            </div>
+          )}
           <div>
             <Label>Ghi chú</Label>
             <Textarea rows={2} value={noteVal} onChange={(e) => setNoteVal(e.target.value)} />
           </div>
+          {stageDateError && <p className="text-sm text-red-600">{stageDateError}</p>}
           <div className="flex justify-end gap-2 pt-1">
             <Button onClick={() => setNameModal(null)}>Hủy</Button>
             <Button variant="primary" disabled={!nameVal.trim() || pending} onClick={() => { void submitNameModal(); }}>
@@ -785,9 +898,9 @@ function PlanBoardTab() {
       </Modal>
 
       <Modal
-        open={!!assignStage}
-        onClose={() => setAssignStage(null)}
-        title={assignStage ? `Gán giáo án — ${assignStage.name}` : 'Gán giáo án'}
+        open={!!assignTarget}
+        onClose={() => setAssignTarget(null)}
+        title={assignTarget ? `Gán giáo án — ${assignTarget.athlete.full_name} · ${assignTarget.stage.name}` : 'Gán giáo án'}
         wide
       >
         <div className="space-y-3">
@@ -924,8 +1037,9 @@ function PlanBoardTab() {
               </div>
             </>
           )}
+          {assignError && <p className="text-sm text-red-600">{assignError}</p>}
           <div className="flex justify-end gap-2 pt-1">
-            <Button onClick={() => setAssignStage(null)}>Hủy</Button>
+            <Button onClick={() => setAssignTarget(null)}>Hủy</Button>
             <Button variant="primary" disabled={pending || !library?.length} onClick={() => { void submitAssign(); }}>
               Lưu gán ({picked.length})
             </Button>
@@ -933,13 +1047,21 @@ function PlanBoardTab() {
         </div>
       </Modal>
 
+      {stageDateError && !nameModal && <p className="text-sm text-red-600">{stageDateError}</p>}
+      <AthleteStageCalendarModal
+        stage={calendarTarget?.stage ?? ({ id: 0, name: '', start_date: null, end_date: null } as PlanBoardStage)}
+        athlete={calendarTarget?.athlete ?? ({ id: 0, full_name: '', athlete_code: null, avatar_path: null, plans: [] } as PlanBoardAthlete)}
+        open={calendarTarget != null}
+        onClose={() => setCalendarTarget(null)}
+        onOpenPlan={(id) => { setCalendarTarget(null); setViewPlanId(id); }}
+      />
       <PlanDetailModal
         planId={viewPlanId}
         open={viewPlanId != null}
         onClose={() => setViewPlanId(null)}
         onEdit={(id) => {
           setViewPlanId(null);
-          nav(`/plans/library/${id}`);
+          nav(`/plans/library/${id}?yearId=${yearId}`);
         }}
       />
     </div>

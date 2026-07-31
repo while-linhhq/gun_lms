@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import ReactQuill from 'react-quill-new';
 import 'react-quill-new/dist/quill.snow.css';
 
@@ -70,6 +70,8 @@ const quillFormats = [
 
 export function PeriodFormPage() {
   const nav = useNavigate();
+  const location = useLocation();
+  const queryYearId = Number(new URLSearchParams(location.search).get('yearId'));
   const { id } = useParams();
   const periodId = id ? Number(id) : null;
   const isEdit = Number.isFinite(periodId ?? NaN);
@@ -101,11 +103,14 @@ export function PeriodFormPage() {
   }, [plan]);
 
   const title = useMemo(() => (isEdit ? 'Chỉnh sửa kế hoạch' : 'Tạo kế hoạch mới'), [isEdit]);
+  const effectiveYearId = plan?.year_id ?? (Number.isInteger(queryYearId) ? queryYearId : null);
+  const goBack = () => nav(effectiveYearId ? `/plans/year/${effectiveYearId}` : '/plans');
 
   const save = async () => {
-    if (!form.title.trim()) return;
+    if (!form.title.trim() || !effectiveYearId) return;
 
     const payload = {
+      year_id: effectiveYearId,
       title: form.title.trim(),
       team_id: form.team_id || null,
       period_type: form.period_type,
@@ -116,12 +121,12 @@ export function PeriodFormPage() {
 
     if (isEdit && periodId) {
       await update.mutateAsync({ id: periodId, payload });
-      nav('/plans');
+      goBack();
       return;
     }
 
     const created = await create.mutateAsync(payload);
-    nav(`/plans/period/${created.id}`);
+    nav(`/plans/period/${created.id}?yearId=${effectiveYearId}`);
   };
 
   if (isEdit && isLoading) return <Spinner />;
@@ -132,7 +137,7 @@ export function PeriodFormPage() {
         title={title}
         actions={
           <div className="flex gap-2">
-            <Button onClick={() => nav('/plans')}>
+            <Button onClick={goBack}>
               <ArrowLeft size={16} /> Quay lại
             </Button>
             <Button variant="primary" onClick={save} disabled={create.isPending || update.isPending}>

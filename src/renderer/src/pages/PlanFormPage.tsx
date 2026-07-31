@@ -10,12 +10,13 @@ SizeStyle.whitelist = [
   '16pt', '18pt', '20pt', '22pt', '24pt', '28pt', '32pt', '36pt', '42pt', '48pt', '60pt', '72pt',
 ];
 (ReactQuill.Quill as any).register('attributors/style/size', SizeStyle, true);
-import { ArrowLeft, Save } from 'lucide-react';
+import { ArrowLeft, Copy, Save } from 'lucide-react';
 import { useCreate, useGet, useList, useUpdate } from '@/lib/hooks';
 import type { DisciplineRow, TeamRow, TrainingPlanRow } from '@/lib/types';
 import { Button, Card, Input, Label, PageHeader, Select, Spinner } from '@/components/ui';
 import { resolvePlanBack, type TeamNavState } from '@/lib/team-nav';
 import { PlanFileList } from '@/components/plan-files/PlanFileList';
+import { CopyPlanModal } from '@/components/plan-files/CopyPlanModal';
 
 const quillModules = {
   toolbar: {
@@ -74,6 +75,7 @@ export function PlanFormPage() {
   const nav = useNavigate();
   const location = useLocation();
   const returnState = (location.state as TeamNavState | null) ?? null;
+  const queryYearId = Number(new URLSearchParams(location.search).get('yearId'));
   const { id } = useParams();
   const planId = id ? Number(id) : null;
   const isEdit = Number.isFinite(planId ?? NaN);
@@ -83,6 +85,7 @@ export function PlanFormPage() {
   const { data: teams = [] } = useList<TeamRow>('teams');
   const create = useCreate<TrainingPlanRow>('trainingPlans');
   const update = useUpdate<TrainingPlanRow>('trainingPlans');
+  const [copyOpen, setCopyOpen] = useState(false);
 
   const [form, setForm] = useState({
     title: '',
@@ -120,12 +123,21 @@ export function PlanFormPage() {
     return teamName ? `${d.name} — ${teamName}` : d.name;
   };
 
-  const goBack = () => resolvePlanBack(returnState, nav);
+  const effectiveYearId = plan?.year_id ?? (Number.isInteger(queryYearId) ? queryYearId : null);
+  const goBack = () => {
+    if (returnState?.from === 'team') {
+      resolvePlanBack(returnState, nav);
+      return;
+    }
+    nav(effectiveYearId ? `/plans/year/${effectiveYearId}` : '/plans');
+  };
 
   const save = async () => {
     if (!form.title.trim()) return;
 
+    if (!effectiveYearId) return;
     const payload = {
+      year_id: effectiveYearId,
       title: form.title.trim(),
       team_id: form.team_id || null,
       discipline_id: form.discipline_id || null,
@@ -143,7 +155,7 @@ export function PlanFormPage() {
     if (returnState?.from === 'team') {
       nav(`/plans/library/${created.id}`, { state: returnState });
     } else {
-      nav(`/plans/library/${created.id}`);
+      nav(`/plans/library/${created.id}?yearId=${effectiveYearId}`);
     }
   };
 
@@ -158,6 +170,9 @@ export function PlanFormPage() {
             <Button onClick={goBack}>
               <ArrowLeft size={16} /> Quay lại
             </Button>
+            {isEdit && planId && effectiveYearId && (
+              <Button onClick={() => setCopyOpen(true)}><Copy size={16} /> Copy sang năm</Button>
+            )}
             <Button variant="primary" onClick={save} disabled={create.isPending || update.isPending}>
               <Save size={16} /> Lưu giáo án
             </Button>
@@ -241,6 +256,14 @@ export function PlanFormPage() {
           </aside>
         </div>
       </Card>
+      {isEdit && planId && effectiveYearId && (
+        <CopyPlanModal
+          planId={planId}
+          sourceYearId={effectiveYearId}
+          open={copyOpen}
+          onClose={() => setCopyOpen(false)}
+        />
+      )}
     </div>
   );
 }

@@ -47,9 +47,12 @@ export function rawDb(): Database.Database {
 // CREATE TABLE IF NOT EXISTS cannot fix incompatible existing tables, so we backup and
 // rebuild only when the schema is known to be incompatible with the current app.
 function runMigrations(db: Database.Database) {
-  // Legacy DBs may have tables without team_id — add columns before SCHEMA_DDL indexes run.
+  // Columns referenced by DDL indexes must exist before SCHEMA_DDL runs on legacy tables.
   preMigrateLegacyColumns(db);
+  preMigrateTrainingYears(db);
   db.exec(SCHEMA_DDL);
+  backfillTrainingYears(db);
+  migrateStageAthletePlans(db);
 
   // ---- Incremental migrations for schema additions ----
   addMissingColumn(db, 'disciplines', 'team_id', 'INTEGER REFERENCES teams(id) ON DELETE CASCADE');
@@ -70,6 +73,10 @@ function runMigrations(db: Database.Database) {
   addMissingColumn(db, 'sessions', 'default_live_ammo_per_athlete', 'INTEGER DEFAULT 0');
   addMissingColumn(db, 'sessions', 'default_dry_fire_per_athlete', 'INTEGER DEFAULT 0');
   addMissingColumn(db, 'resources', 'compatible_ammo_ids', 'TEXT');
+  addMissingColumn(db, 'plan_stages', 'start_date', 'TEXT');
+  addMissingColumn(db, 'plan_stages', 'end_date', 'TEXT');
+  addMissingColumn(db, 'plan_stage_athlete_plans', 'start_date', 'TEXT');
+  addMissingColumn(db, 'plan_stage_athlete_plans', 'end_date', 'TEXT');
   ensureSessionEquipmentTable(db);
   backfillDisciplineTeams(db);
   backfillSessionScheduleEvents(db);
@@ -166,6 +173,71 @@ function addMissingColumn(db: Database.Database, table: string, column: string, 
   if (!cols.some((c) => c.name === column)) {
     db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${def}`);
   }
+}
+
+function preMigrateTrainingYears(db: Database.Database) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS training_years (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      year INTEGER NOT NULL UNIQUE CHECK (year BETWEEN 1900 AND 9999),
+      created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+      updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+    );
+  `);
+  const columns: [string, string][] = [
+    ['training_plans', 'INTEGER REFERENCES training_years(id) ON DELETE RESTRICT'],
+    ['plans_period', 'INTEGER REFERENCES training_years(id) ON DELETE RESTRICT'],
+    ['plan_competitions', 'INTEGER REFERENCES training_years(id) ON DELETE RESTRICT'],
+  ];
+  for (const [table, def] of columns) {
+    const exists = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`).get(table);
+    if (exists) addMissingColumn(db, table, 'year_id', def);
+  }
+}
+
+function backfillTrainingYears(db: Database.Database) {
+  db.prepare(`INSERT OR IGNORE INTO training_years (year) VALUES (?)`).run(2026);
+  const row = db.prepare(`SELECT id FROM training_years WHERE year = ?`).get(2026) as { id: number };
+  const tx = db.transaction(() => {
+    db.prepare(`UPDATE training_plans SET year_id = ? WHERE year_id IS NULL OR NOT EXISTS (SELECT 1 FROM training_years ty WHERE ty.id = training_plans.year_id)`).run(row.id);
+    db.prepare(`UPDATE plans_period SET year_id = ? WHERE year_id IS NULL OR NOT EXISTS (SELECT 1 FROM training_years ty WHERE ty.id = plans_period.year_id)`).run(row.id);
+    db.prepare(`UPDATE plan_competitions SET year_id = ? WHERE year_id IS NULL OR NOT EXISTS (SELECT 1 FROM training_years ty WHERE ty.id = plan_competitions.year_id)`).run(row.id);
+  });
+  tx();
+}
+
+function migrateStageAthletePlans(db: Database.Database) {
+  const count = (db.prepare(`SELECT COUNT(*) AS n FROM plan_stage_plans`).get() as { n: number }).n;
+  if (!count) return;
+  const migrate = db.transaction(() => {
+    const links = db.prepare(`
+      SELECT psp.id, psp.stage_id, psp.plan_id, psp.sort_order, pc.skill_group
+      FROM plan_stage_plans psp
+      JOIN plan_stages ps ON ps.id = psp.stage_id
+      JOIN plan_competitions pc ON pc.id = ps.competition_id
+      JOIN training_plans tp ON tp.id = psp.plan_id AND tp.year_id = pc.year_id
+    `).all() as { stage_id: number; plan_id: number; sort_order: number; skill_group: string }[];
+    const insert = db.prepare(`
+      INSERT OR IGNORE INTO plan_stage_athlete_plans (stage_id, athlete_id, plan_id, sort_order)
+      VALUES (?, ?, ?, ?)
+    `);
+    for (const link of links) {
+      const athletes = db.prepare(`
+        SELECT id FROM athletes WHERE status = 'active' AND skill_group = ?
+      `).all(link.skill_group) as { id: number }[];
+      for (const athlete of athletes) insert.run(link.stage_id, athlete.id, link.plan_id, link.sort_order);
+    }
+    db.prepare(`
+      DELETE FROM plan_stage_plans
+      WHERE id IN (
+        SELECT psp.id FROM plan_stage_plans psp
+        JOIN plan_stages ps ON ps.id = psp.stage_id
+        JOIN plan_competitions pc ON pc.id = ps.competition_id
+        JOIN training_plans tp ON tp.id = psp.plan_id AND tp.year_id = pc.year_id
+      )
+    `).run();
+  });
+  migrate();
 }
 
 function preMigrateLegacyColumns(db: Database.Database) {
