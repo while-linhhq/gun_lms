@@ -200,14 +200,14 @@ export function SelectionTree() {
   }
 
   return (
-    <div className="flex h-full min-h-[480px] flex-col rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)]/40">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)]/40">
       <div className="border-b border-[var(--border)] px-3 py-2">
         <p className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
           Thi tuyển
         </p>
       </div>
 
-      <div className="flex-1 overflow-y-auto py-2">
+      <div className="selection-scroll min-h-0 flex-1 overflow-y-auto py-2">
         {GENDERS.map((gender) => {
             const genderSeasons = seasons.filter((s) => s.gender === gender);
             const genderOpen = expanded.has(gender);
@@ -231,7 +231,7 @@ export function SelectionTree() {
                 {genderOpen && (
                   genderSeasons.length === 0 ? (
                     <p className="px-3 py-2 text-[11px] text-[var(--text-muted)]" style={{ paddingLeft: 36 }}>
-                      Chưa có năm — thêm năm bên dưới
+                      Chưa có nhóm — thêm nhóm Môn/Năm bên dưới
                     </p>
                   ) : genderSeasons.map((season) => {
                     const seasonKey = `s-${season.id}`;
@@ -312,11 +312,11 @@ export function SelectionTree() {
 
       <div className="border-t border-[var(--border)] p-2">
         <Button size="sm" variant="ghost" className="w-full justify-start" onClick={() => { setAddOpen(true); setErr(null); }}>
-          <Plus size={14} /> Thêm năm
+          <Plus size={14} /> Thêm nhóm Môn/Năm
         </Button>
       </div>
 
-      <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Thêm năm dương lịch">
+      <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Thêm nhóm Môn/Năm">
         <div className="space-y-3">
           {err && <p className="text-sm text-red-500">{err}</p>}
           <div>

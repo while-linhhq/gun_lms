@@ -68,6 +68,7 @@ export function SelectionExamDetailView({
   examId,
   embedded = false,
   readOnly = false,
+  backLabel: backLabelProp,
   onBack,
   onDeleted,
 }: {
@@ -75,6 +76,8 @@ export function SelectionExamDetailView({
   embedded?: boolean;
   /** View-only: hide mutate actions, forms non-editable. */
   readOnly?: boolean;
+  /** Override label for embedded back link (e.g. return to Tổng hợp). */
+  backLabel?: string;
   onBack?: () => void;
   onDeleted?: () => void;
 }) {
@@ -96,9 +99,11 @@ export function SelectionExamDetailView({
       : fromSelectionModule
         ? `/selection/setup${location.search}`
         : '/scores';
-  const listBackLabel = embedded
-    ? (readOnly ? 'Danh sách phiên' : 'Danh sách phiếu')
-    : (fromSelectionModule ? 'Danh sách phiên chấm' : 'Điểm (legacy)');
+  const listBackLabel = backLabelProp ?? (
+    embedded
+      ? (readOnly ? 'Danh sách phiên' : 'Danh sách phiếu')
+      : (fromSelectionModule ? 'Danh sách phiên chấm' : 'Điểm (legacy)')
+  );
   const qc = useQueryClient();
   const { confirm } = useAppDialog();
   const [activeParticipantId, setActiveParticipantId] = useState<number | null>(null);
@@ -212,10 +217,6 @@ export function SelectionExamDetailView({
     } finally {
       setSaving(false);
     }
-  };
-
-  const autoSaveAfterImage = () => {
-    void saveScore({ silent: true });
   };
 
   const updateAttendance = async (participantId: number, status: string) => {
@@ -454,7 +455,6 @@ export function SelectionExamDetailView({
                     configJson={exam.config_json}
                     payload={draftPayload}
                     onChange={readOnly ? () => {} : handlePayloadChange}
-                    onImageSaved={readOnly ? undefined : autoSaveAfterImage}
                     livePreview={!readOnly}
                     savedComputed={parseComputed(activeParticipant.score_computed_json)}
                     readOnly={readOnly}

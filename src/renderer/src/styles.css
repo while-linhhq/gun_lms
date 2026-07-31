@@ -111,6 +111,43 @@ input, textarea, select, button {
   background-clip: content-box;
 }
 
+/* Thi tuyển — scrollbar nổi bật, đồng bộ màu accent */
+.selection-scroll {
+  scrollbar-width: auto;
+  scrollbar-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong)) var(--bg-subtle);
+}
+.selection-scroll::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+.selection-scroll::-webkit-scrollbar-track {
+  background: var(--bg-subtle);
+  border-radius: 8px;
+  margin: 2px;
+}
+.selection-scroll::-webkit-scrollbar-thumb {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent) 70%, white),
+    var(--accent)
+  );
+  border-radius: 8px;
+  border: 2px solid var(--bg-subtle);
+  background-clip: padding-box;
+}
+.selection-scroll::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(
+    180deg,
+    var(--accent-hover),
+    color-mix(in srgb, var(--accent) 85%, var(--navy))
+  );
+  border: 2px solid var(--bg-subtle);
+  background-clip: padding-box;
+}
+.selection-scroll::-webkit-scrollbar-corner {
+  background: var(--bg-subtle);
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     animation-duration: 0.01ms !important;

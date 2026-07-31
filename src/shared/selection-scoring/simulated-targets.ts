@@ -1,200 +1,513 @@
-/** Built-in ISSF-style simulated targets for selection scoring (no photo upload).
- * Ring diameters are outer diameters of scoring zones in millimetres (ISSF GTR approx).
+/** Built-in ISSF targets for selection scoring (GTR 6.3.4.x).
+
+ * Ring diameters = outer diameter of scoring zones (mm).
+
  * Map: APM→AP10, SPP+STP→PP25, RFP→RFP25.
+
  */
+
+
 
 import type { ScoringTemplateId, SimShotMark } from './types';
 
+import {
+
+  ISSF_AP10,
+
+  ISSF_PP25,
+
+  ISSF_RFP25,
+
+} from './issf-target-spec';
+
+
+
 export type SimulatedTargetKind = 'ap10' | 'pp25' | 'rfp25';
 
+
+
 export interface SimulatedTargetDef {
+
   id: string;
+
   kind: SimulatedTargetKind;
+
   code: string;
+
   name: string;
+
   nameVi: string;
+
   distance_m: 10 | 25;
-  /** Form templates that use this face by default. */
+
+  /** ISSF GTR section (e.g. 6.3.4.6). */
+
+  issfSection: string;
+
   templates: ScoringTemplateId[];
-  /** Outer diameter of black aiming mark (mm). */
+
   blackOuterMm: number;
-  /**
-   * Outer diameter (mm) of scoring rings 10…1 (index 0 = 10-ring).
-   * RFP only uses 5–10 (length 6); precision/air use 1–10 (length 10).
-   */
+
   ringOuterMm: number[];
-  /** Inner-10 (X) diameter mm when applicable. */
+
   innerTenMm?: number;
-  /** Lowest printed score ring (1 precision/air, 5 RFP). */
+
+  pelletDiameterMm: number;
+
   scoreMin: number;
+
   note?: string;
+
 }
 
-/** ISSF 10m Air Pistol — black ≈ 59.5 mm (outer of 7-ring). */
+
+
+/** GTR 6.3.4.6 — 10m Air Pistol */
+
 export const TARGET_AP10: SimulatedTargetDef = {
+
   id: 'issf-ap10',
+
   kind: 'ap10',
+
   code: 'AP10',
-  name: 'ISSF 10m Air Pistol',
-  nameVi: 'Bia súng hơi 10m (AP)',
+
+  name: 'ISSF 10m Air Pistol Men',
+  nameVi: 'Bia Air Pistol Men (10m AP)',
   distance_m: 10,
+  issfSection: ISSF_AP10.section,
   templates: ['APM'],
-  blackOuterMm: 59.5,
-  // 10…1 outer diameters (mm)
-  ringOuterMm: [11.5, 27.5, 43.5, 59.5, 75.5, 91.5, 107.5, 123.5, 139.5, 155.5],
-  innerTenMm: 5.0,
+  blackOuterMm: ISSF_AP10.blackOuterMm,
+  ringOuterMm: [...ISSF_AP10.ringOuterMm],
+  innerTenMm: ISSF_AP10.innerTenMm,
+  pelletDiameterMm: ISSF_AP10.pelletDiameterMm,
   scoreMin: 1,
-  note: 'Dùng cho form APM (10m Air Pistol).',
+  note: 'APM · Air Pistol Men · GTR 6.3.4.6 · thẻ 170 mm · đen Ø59,5 mm (vòng 7–10).',
 };
 
-/** ISSF 25m Precision target — Sport Pistol & Standard Pistol (black ≈ 200 mm). */
+
+
+/** GTR 6.3.4.5 — 25m Precision (Sport / Standard Pistol) */
+
 export const TARGET_PP25: SimulatedTargetDef = {
+
   id: 'issf-pp25',
+
   kind: 'pp25',
+
   code: 'PP25',
+
   name: 'ISSF 25m Precision Pistol',
+
   nameVi: 'Bia chính xác 25m (SP / STP)',
+
   distance_m: 25,
+
+  issfSection: ISSF_PP25.section,
+
   templates: ['SPP', 'STP'],
-  blackOuterMm: 200,
-  ringOuterMm: [50, 100, 150, 200, 250, 300, 350, 400, 450, 500],
-  innerTenMm: 25,
+
+  blackOuterMm: ISSF_PP25.blackOuterMm,
+
+  ringOuterMm: [...ISSF_PP25.ringOuterMm],
+
+  innerTenMm: ISSF_PP25.innerTenMm,
+
+  pelletDiameterMm: ISSF_PP25.pelletDiameterMm,
+
   scoreMin: 1,
-  note: 'Dùng cho form SPP (Sport Pistol) và STP (Standard Pistol).',
+
+  note: 'SPP / STP · GTR 6.3.4.5 · thẻ 550 mm · đen Ø200 mm (vòng 7–10).',
+
 };
 
-/** ISSF 25m Rapid Fire — black ≈ 500 mm (rings 5–10). */
+
+
+/** GTR 6.3.4.4 — 25m Rapid Fire Pistol */
+
 export const TARGET_RFP25: SimulatedTargetDef = {
+
   id: 'issf-rfp25',
+
   kind: 'rfp25',
+
   code: 'RFP25',
-  name: 'ISSF 25m Rapid Fire Pistol',
-  nameVi: 'Bia bắn nhanh 25m (RFP)',
+
+  name: 'ISSF 25m Rapid Fire Pistol Men',
+
+  nameVi: 'Bia bắn nhanh 25m Nam (RFP)',
+
   distance_m: 25,
+
+  issfSection: ISSF_RFP25.section,
+
   templates: ['RFP'],
-  blackOuterMm: 500,
-  // 10…5 only
-  ringOuterMm: [100, 180, 260, 340, 420, 500],
-  scoreMin: 5,
-  note: 'Dùng cho form RFP. Năm bia trên hàng, khoảng tâm ~75 cm (mô phỏng 1 mặt).',
+
+  blackOuterMm: ISSF_RFP25.blackOuterMm,
+
+  ringOuterMm: [...ISSF_RFP25.ringOuterMm],
+
+  innerTenMm: ISSF_RFP25.innerTenMm,
+
+  pelletDiameterMm: ISSF_RFP25.pelletDiameterMm,
+
+  scoreMin: ISSF_RFP25.scoreMin,
+
+  note: 'RFP · GTR 6.3.4.4. Số in dọc: 5–9. Vùng đen 5–10.',
+
 };
 
-/** Catalog of standard simulated targets (seed — not user-editable yet). */
+
+
 export const SIMULATED_TARGETS: SimulatedTargetDef[] = [
+
   TARGET_AP10,
+
   TARGET_PP25,
+
   TARGET_RFP25,
+
 ];
 
+
+
 export function getSimulatedTarget(id: string): SimulatedTargetDef | null {
+
   return SIMULATED_TARGETS.find((t) => t.id === id) ?? null;
+
 }
+
+
 
 export function defaultTargetForTemplate(templateId: ScoringTemplateId): SimulatedTargetDef {
+
   const hit = SIMULATED_TARGETS.find((t) => t.templates.includes(templateId));
+
   return hit ?? TARGET_AP10;
+
 }
 
-/** Max face diameter (outermost ring). */
+
+
 export function targetFaceMm(t: SimulatedTargetDef): number {
+
   return Math.max(...t.ringOuterMm, t.blackOuterMm);
+
 }
+
+
+
+/** ISSF: score by shot-hole inner edge touching ring boundary. */
+
+function ringTouchEpsMm(_t: SimulatedTargetDef): number {
+
+  return 0;
+
+}
+
+
+
+function shotTouchesRing(distMm: number, pelletR: number, boundaryR: number, eps: number): boolean {
+
+  return distMm - pelletR <= boundaryR + eps;
+
+}
+
+
 
 /**
- * Score a hit given distance from center in millimetres (pellet centre).
- * Returns integer ring score, optional inner-10 flag, or 0 if miss.
+
+ * ISSF ring scoring — pellet edge rule, inner ten when full hole inside X ring.
+
+ * Higher ring touch → higher score.
+
  */
+
 export function scoreHitMm(
+
   t: SimulatedTargetDef,
+
   distMm: number,
+
 ): { score: number; innerTen: boolean } {
+
   if (!(distMm >= 0) || !Number.isFinite(distMm)) return { score: 0, innerTen: false };
 
+
+
+  const pelletR = t.pelletDiameterMm / 2;
+
+  const eps = ringTouchEpsMm(t);
+
   const rings = t.ringOuterMm;
-  // rings[0] = 10, rings[1] = 9, …
+
+
+
   for (let i = 0; i < rings.length; i++) {
-    const outerR = rings[i] / 2;
-    if (distMm <= outerR + 1e-9) {
-      const score = 10 - i;
-      if (score < t.scoreMin) return { score: 0, innerTen: false };
-      const innerTen = t.innerTenMm != null && distMm <= t.innerTenMm / 2 + 1e-9 && score === 10;
+
+    const score = 10 - i;
+
+    if (score < t.scoreMin) break;
+
+    const boundaryR = rings[i] / 2;
+
+    if (shotTouchesRing(distMm, pelletR, boundaryR, eps)) {
+
+      const innerTenR = t.innerTenMm != null ? t.innerTenMm / 2 : null;
+
+      const innerTen = innerTenR != null
+
+        && score === 10
+
+        && distMm + pelletR <= innerTenR + eps;
+
       return { score, innerTen };
+
     }
+
   }
+
   return { score: 0, innerTen: false };
+
 }
 
-/** Map SVG viewBox unit distance → mm (viewBox is square 0..size, center at size/2). */
+
+
+export function tenZoneOuterRadiusMm(t: SimulatedTargetDef): number {
+
+  return t.ringOuterMm[0] / 2;
+
+}
+
+
+
+export function pelletRadiusSvg(t: SimulatedTargetDef, scale: number): number {
+
+  return (t.pelletDiameterMm / 2) * scale;
+
+}
+
+
+
 export function distMmFromSvg(
+
   t: SimulatedTargetDef,
+
   svgX: number,
+
   svgY: number,
+
   viewSize: number,
+
 ): number {
+
   const face = targetFaceMm(t);
+
   const cx = viewSize / 2;
+
   const cy = viewSize / 2;
+
   const px = Math.hypot(svgX - cx, svgY - cy);
+
   return (px / (viewSize / 2)) * (face / 2);
+
 }
 
-/** Distance from face center (mm) for a normalized shot (-1..1 over face radius). */
+
+
 export function distMmFromNorm(t: SimulatedTargetDef, nx: number, ny: number): number {
-  const faceR = targetFaceMm(t) / 2;
+  const faceMm =
+    t.kind === 'ap10'
+      ? ISSF_AP10.scoringFaceMm
+      : t.kind === 'pp25'
+        ? ISSF_PP25.scoringFaceMm
+        : t.kind === 'rfp25'
+          ? ISSF_RFP25.scoringFaceMm
+          : targetFaceMm(t);
+  const faceR = faceMm / 2;
   return Math.hypot(nx, ny) * faceR;
 }
 
-export function scoreFromNorm(
-  t: SimulatedTargetDef,
-  nx: number,
-  ny: number,
-): { score: number; innerTen: boolean } {
-  return scoreHitMm(t, distMmFromNorm(t, nx, ny));
-}
 
-export function normalizeSimShots(raw: unknown): SimShotMark[] | null {
-  if (!Array.isArray(raw) || raw.length === 0) return null;
-  const out: SimShotMark[] = [];
-  for (const item of raw) {
-    if (!item || typeof item !== 'object') continue;
-    const r = item as Partial<SimShotMark>;
-    const nx = Number(r.nx);
-    const ny = Number(r.ny);
-    if (!Number.isFinite(nx) || !Number.isFinite(ny)) continue;
-    const score = Number(r.score);
-    out.push({
-      id: typeof r.id === 'string' && r.id ? r.id : `s${out.length}`,
-      nx: Math.max(-1.5, Math.min(1.5, nx)),
-      ny: Math.max(-1.5, Math.min(1.5, ny)),
-      score: Number.isFinite(score) ? score : 0,
-      innerTen: r.innerTen === true,
-    });
+
+/** Training decimal score 0.0–10.9 from center distance (pellet center). */
+export function scoreDecimalFromNorm(t: SimulatedTargetDef, nx: number, ny: number): number {
+  const distMm = distMmFromNorm(t, nx, ny);
+  const rings = t.ringOuterMm;
+  const maxR = rings[rings.length - 1] / 2;
+  if (distMm >= maxR) return 0;
+
+  const innerTenR = t.innerTenMm != null ? t.innerTenMm / 2 : 0;
+  if (innerTenR > 0 && distMm <= innerTenR) {
+    return 10 + 0.9 * (1 - distMm / innerTenR);
   }
-  return out.length ? out : null;
+
+  for (let i = 0; i < rings.length; i++) {
+    const outerR = rings[i] / 2;
+    const innerR = i === 0 ? innerTenR : rings[i - 1] / 2;
+    if (distMm <= outerR) {
+      const scoreInt = 10 - i;
+      const span = outerR - innerR;
+      if (span <= 0) return scoreInt;
+      const frac = (outerR - distMm) / span;
+      return Math.round((scoreInt + frac * 0.9) * 10) / 10;
+    }
+  }
+  return 0;
 }
 
-/** Sum of ring scores from simulated shots (null if no shots). */
-export function sumSimShotScores(shots: SimShotMark[] | null | undefined): number | null {
-  if (!shots?.length) return null;
-  return shots.reduce((s, sh) => s + (sh.score ?? 0), 0);
+
+
+export function scoreFromNorm(
+
+  t: SimulatedTargetDef,
+
+  nx: number,
+
+  ny: number,
+
+): { score: number; innerTen: boolean } {
+
+  return scoreHitMm(t, distMmFromNorm(t, nx, ny));
+
 }
+
+
+
+export function rescoreSimShots(
+
+  t: SimulatedTargetDef,
+
+  shots: SimShotMark[] | null | undefined,
+
+): SimShotMark[] | null {
+
+  if (!shots?.length) return null;
+
+  return shots.map((s) => {
+
+    const { score, innerTen } = scoreFromNorm(t, s.nx, s.ny);
+
+    return { ...s, score, innerTen };
+
+  });
+
+}
+
+
+
+export function normalizeSimShots(
+
+  raw: unknown,
+
+  target?: SimulatedTargetDef,
+
+): SimShotMark[] | null {
+
+  if (!Array.isArray(raw) || raw.length === 0) return null;
+
+  const out: SimShotMark[] = [];
+
+  for (const item of raw) {
+
+    if (!item || typeof item !== 'object') continue;
+
+    const r = item as Partial<SimShotMark>;
+
+    const nx = Number(r.nx);
+
+    const ny = Number(r.ny);
+
+    if (!Number.isFinite(nx) || !Number.isFinite(ny)) continue;
+
+    const base: SimShotMark = {
+
+      id: typeof r.id === 'string' && r.id ? r.id : `s${out.length}`,
+
+      nx: Math.max(-1.5, Math.min(1.5, nx)),
+
+      ny: Math.max(-1.5, Math.min(1.5, ny)),
+
+      score: 0,
+
+      innerTen: false,
+
+    };
+
+    if (target) {
+
+      const scored = scoreFromNorm(target, base.nx, base.ny);
+
+      out.push({ ...base, score: scored.score, innerTen: scored.innerTen });
+
+    } else {
+
+      const score = Number(r.score);
+
+      out.push({
+
+        ...base,
+
+        score: Number.isFinite(score) ? score : 0,
+
+        innerTen: r.innerTen === true,
+
+      });
+
+    }
+
+  }
+
+  return out.length ? out : null;
+
+}
+
+
+
+export function sumSimShotScores(shots: SimShotMark[] | null | undefined): number | null {
+
+  if (!shots?.length) return null;
+
+  return shots.reduce((s, sh) => s + (sh.score ?? 0), 0);
+
+}
+
+
 
 export function countSimInnerTens(shots: SimShotMark[] | null | undefined): number | null {
+
   if (!shots?.length) return null;
+
   return shots.filter((sh) => sh.innerTen).length;
+
 }
 
-/** Apply auto score fields from sim_shots when present. */
+
+
 export function withScoresFromShots<T extends { score?: number | null; sim_shots?: SimShotMark[] | null; inner_tens?: number | null }>(
+
   row: T,
+
   opts?: { withInnerTens?: boolean },
+
 ): T {
+
   const shots = row.sim_shots;
+
   if (!shots?.length) return row;
+
   const score = sumSimShotScores(shots);
+
   const next = { ...row, score };
+
   if (opts?.withInnerTens) {
+
     next.inner_tens = countSimInnerTens(shots);
+
   }
+
   return next;
+
 }
+
+

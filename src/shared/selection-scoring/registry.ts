@@ -6,6 +6,7 @@ import {
   parseApmConfig,
   APM_SERIES_COUNT,
 } from './templates/apm';
+import { compareApmIssfTieBreak } from './apm-ranking';
 import {
   computeSpp,
   emptySppPayload,
@@ -36,6 +37,10 @@ export interface TemplateDefinition {
   compute: (payload: unknown, configJson: string | null | undefined) => Record<string, unknown>;
   rankValue: (computed: Record<string, unknown>) => number;
   rankTieBreak: (computed: Record<string, unknown>) => number;
+  /** Optional multi-level tie-breaks (higher = better). Checked in order after rankValue. */
+  rankTieBreaks?: ((computed: Record<string, unknown>) => number)[];
+  /** Custom ISSF-style tie-break; overrides rankTieBreak(s) when total score is equal. */
+  rankCompare?: (a: Record<string, unknown>, b: Record<string, unknown>) => number;
 }
 
 export const SCORING_TEMPLATES: Record<ScoringTemplateId, TemplateDefinition> = {
@@ -57,6 +62,7 @@ export const SCORING_TEMPLATES: Record<ScoringTemplateId, TemplateDefinition> = 
     },
     rankValue: (c) => Number(c.total_score ?? 0),
     rankTieBreak: (c) => Number(c.total_inner_tens ?? 0),
+    rankCompare: compareApmIssfTieBreak,
   },
   SPP: {
     id: 'SPP',
@@ -110,10 +116,7 @@ export const SCORING_TEMPLATES: Record<ScoringTemplateId, TemplateDefinition> = 
       return computeRfp(normalizeRfpPayload(payload), cfg) as unknown as Record<string, unknown>;
     },
     rankValue: (c) => Number(c.grand_total ?? 0),
-    rankTieBreak: (c) => {
-      const rounds = c.round_totals as number[] | undefined;
-      return Number(rounds?.[1] ?? 0);
-    },
+    rankTieBreak: () => 0,
   },
 };
 

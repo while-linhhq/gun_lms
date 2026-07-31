@@ -29,7 +29,7 @@ export function SelectionTargetsTab() {
         Bia chuẩn dùng khi chấm điểm (thay upload ảnh). Trong form phiếu: mở ô Bia → click phát → điểm tự điền.
       </p>
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_520px]">
         <div className="space-y-3">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-[var(--text-muted)]">
             Danh mục bia chuẩn ({SIMULATED_TARGETS.length})
@@ -72,9 +72,9 @@ export function SelectionTargetsTab() {
             <h3 className="mb-2 text-sm font-semibold">Form → bia</h3>
             <table className="w-full text-sm">
               <tbody className="divide-y divide-[var(--border)]">
-                <tr><td className="py-2 font-medium">APM</td><td className="py-2 text-[var(--text-muted)]">AP10</td></tr>
-                <tr><td className="py-2 font-medium">SPP / STP</td><td className="py-2 text-[var(--text-muted)]">PP25</td></tr>
-                <tr><td className="py-2 font-medium">RFP</td><td className="py-2 text-[var(--text-muted)]">RFP25</td></tr>
+                <tr><td className="py-2 font-medium">APM</td><td className="py-2 text-[var(--text-muted)]">AP10 · GTR 6.3.4.6</td></tr>
+                <tr><td className="py-2 font-medium">SPP / STP</td><td className="py-2 text-[var(--text-muted)]">PP25 · GTR 6.3.4.5</td></tr>
+                <tr><td className="py-2 font-medium">RFP</td><td className="py-2 text-[var(--text-muted)]">RFP25 · GTR 6.3.4.4</td></tr>
               </tbody>
             </table>
           </Card>
@@ -86,7 +86,7 @@ export function SelectionTargetsTab() {
               <div className="mb-3">
                 <h2 className="font-semibold">{active.nameVi}</h2>
                 <p className="text-xs text-[var(--text-muted)]">
-                  {active.name} · đen {active.blackOuterMm} mm
+                  ISSF {active.issfSection} · {active.name} · đen {active.blackOuterMm} mm
                 </p>
               </div>
               <SimulatedTargetFace
@@ -95,7 +95,6 @@ export function SelectionTargetsTab() {
                 shots={practice}
                 onShotsChange={setPractice}
                 interactive
-                size={300}
               />
             </>
           ) : null}

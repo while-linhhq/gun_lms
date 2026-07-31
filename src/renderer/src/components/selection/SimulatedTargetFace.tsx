@@ -1,58 +1,91 @@
 // SVG face for ISSF-style simulated targets.
-// Fit face to frame; keep ring/black ratios. Controlled shots for scoring forms.
 import { useMemo, useRef, type MouseEvent } from 'react';
 import {
   type SimulatedTargetDef,
-  targetFaceMm,
   scoreFromNorm,
+  pelletRadiusSvg,
 } from '@shared/selection-scoring/simulated-targets';
 import type { SimShotMark } from '@shared/selection-scoring/types';
 import { cn } from '@/components/ui';
-
-const VIEW = 320;
-const PAD = 18;
+import { IssfAp10TargetLayers } from './IssfAp10TargetLayers';
+import { IssfPp25TargetLayers } from './IssfPp25TargetLayers';
+import { IssfRfp25TargetLayers } from './IssfRfp25TargetLayers';
+import {
+  resolveTargetViewport,
+  TARGET_DISPLAY_SIZE,
+  TARGET_PAD,
+  TARGET_SCORING_SIZE,
+  TARGET_VIEW,
+} from './target-face-layout';
 
 interface SimulatedTargetFaceProps {
   target: SimulatedTargetDef;
-  /** Controlled shots (normalized). */
   shots?: SimShotMark[];
   onShotsChange?: (shots: SimShotMark[]) => void;
-  /** Allow placing/removing shots. */
+  /** When set, intercepts click placement (e.g. live match engine). Return false to reject. */
+  onShotPlaced?: (nx: number, ny: number) => boolean;
   interactive?: boolean;
   readOnly?: boolean;
   className?: string;
   size?: number;
-  /** Max shots (0 = unlimited). */
   maxShots?: number;
+}
+
+function rescoreShots(target: SimulatedTargetDef, shots: SimShotMark[]): SimShotMark[] {
+  return shots.map((s) => {
+    const { score, innerTen } = scoreFromNorm(target, s.nx, s.ny);
+    return { ...s, score, innerTen };
+  });
+}
+
+function shotHoleStyle(score: number): { fill: string; stroke: string } {
+  if (score >= 10) return { fill: '#14532d', stroke: '#bbf7d0' };
+  if (score >= 9) return { fill: '#166534', stroke: '#dcfce7' };
+  if (score >= 7) return { fill: '#854d0e', stroke: '#fef08a' };
+  if (score > 0) return { fill: '#7f1d1d', stroke: '#fecaca' };
+  return { fill: '#3f3f46', stroke: '#d4d4d8' };
 }
 
 export function SimulatedTargetFace({
   target,
   shots = [],
   onShotsChange,
+  onShotPlaced,
   interactive = false,
   readOnly = false,
   className,
-  size = VIEW,
+  size,
   maxShots = 0,
 }: SimulatedTargetFaceProps) {
   const svgRef = useRef<SVGSVGElement>(null);
-  const faceMm = targetFaceMm(target);
-  const cx = VIEW / 2;
-  const cy = VIEW / 2;
-  const faceRSvg = (VIEW - PAD * 2) / 2;
-  const scale = (VIEW - PAD * 2) / faceMm; // svg units per mm
-  const blackR = (target.blackOuterMm / 2) * scale;
-  const faceR = faceRSvg;
+  const canEdit = interactive && !readOnly && (!!onShotsChange || !!onShotPlaced);
+  const viewport = resolveTargetViewport(target, TARGET_VIEW, TARGET_PAD, false);
+  const { cx, cy, faceRSvg, scale, normScale } = viewport;
+  const innerTenR = target.innerTenMm != null ? (target.innerTenMm / 2) * scale : 0;
+  const holeR = pelletRadiusSvg(target, scale);
+  const issfPrecision = target.kind === 'pp25';
+  const issfAp10 = target.kind === 'ap10';
+  const issfRfp = target.kind === 'rfp25';
+  const displaySize = size ?? (canEdit ? TARGET_SCORING_SIZE : TARGET_DISPLAY_SIZE);
 
-  const rings = useMemo(() => {
-    return target.ringOuterMm
-      .map((d, i) => ({ score: 10 - i, r: (d / 2) * scale }))
-      .filter((r) => r.score >= target.scoreMin)
-      .sort((a, b) => b.r - a.r);
-  }, [target, scale]);
+  const liveSum = useMemo(
+    () => shots.reduce((a, s) => a + scoreFromNorm(target, s.nx, s.ny).score, 0),
+    [shots, target],
+  );
 
-  const canEdit = interactive && !readOnly && !!onShotsChange;
+  const pushShots = (next: SimShotMark[]) => {
+    onShotsChange?.(rescoreShots(target, next));
+  };
+
+  const svgToNorm = (x: number, y: number) => ({
+    nx: ((x - cx) / faceRSvg) * normScale,
+    ny: ((y - cy) / faceRSvg) * normScale,
+  });
+
+  const normToSvg = (nx: number, ny: number) => ({
+    x: cx + (nx / normScale) * faceRSvg,
+    y: cy + (ny / normScale) * faceRSvg,
+  });
 
   const onSvgClick = (e: MouseEvent<SVGSVGElement>) => {
     if (!canEdit) return;
@@ -60,149 +93,148 @@ export function SimulatedTargetFace({
     const svg = svgRef.current;
     if (!svg) return;
     const rect = svg.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * VIEW;
-    const y = ((e.clientY - rect.top) / rect.height) * VIEW;
-    const nx = (x - cx) / faceRSvg;
-    const ny = (y - cy) / faceRSvg;
+    const x = ((e.clientX - rect.left) / rect.width) * TARGET_VIEW;
+    const y = ((e.clientY - rect.top) / rect.height) * TARGET_VIEW;
+    const { nx, ny } = svgToNorm(x, y);
+    if (onShotPlaced) {
+      onShotPlaced(nx, ny);
+      return;
+    }
+    if (!onShotsChange) return;
     const { score, innerTen } = scoreFromNorm(target, nx, ny);
-    const next: SimShotMark = {
+    pushShots([...shots, {
       id: `${Date.now()}-${shots.length}`,
       nx,
       ny,
       score,
       innerTen,
-    };
-    onShotsChange!([...shots, next]);
+    }]);
   };
 
-  const removeLast = () => {
-    if (!canEdit || !shots.length) return;
-    onShotsChange!(shots.slice(0, -1));
-  };
+  const drawn = shots.map((s) => {
+    const scored = scoreFromNorm(target, s.nx, s.ny);
+    const pt = normToSvg(s.nx, s.ny);
+    return { ...s, ...pt, score: scored.score, innerTen: scored.innerTen };
+  });
 
-  const clearAll = () => {
-    if (!canEdit) return;
-    onShotsChange!([]);
-  };
-
-  // Convert norm shots → svg for render
-  const drawn = shots.map((s) => ({
-    ...s,
-    x: cx + s.nx * faceRSvg,
-    y: cy + s.ny * faceRSvg,
-  }));
+  const holeLabelFs = holeR >= 4.5 ? 7 : holeR >= 3 ? 5.5 : 0;
 
   return (
-    <div className={cn('space-y-2', className)}>
-      <svg
-        ref={svgRef}
-        viewBox={`0 0 ${VIEW} ${VIEW}`}
-        width={size}
-        height={size}
-        className={cn(
-          'mx-auto block rounded-lg border border-[var(--border)] bg-[#f4f1e8] shadow-inner',
-          canEdit && 'cursor-crosshair',
-        )}
-        onClick={onSvgClick}
-        role={canEdit ? 'img' : 'presentation'}
-        aria-label={target.nameVi}
-      >
-        <rect x={0} y={0} width={VIEW} height={VIEW} fill="#f3efe4" />
-        <circle cx={cx} cy={cy} r={faceR + 3} fill="#faf8f2" stroke="#d4cfc0" strokeWidth={1} />
-        <circle cx={cx} cy={cy} r={blackR} fill="#141414" />
-
-        {rings.map((ring) => {
-          const onBlack = ring.r <= blackR + 0.3;
-          return (
-            <circle
-              key={ring.score}
-              cx={cx}
-              cy={cy}
-              r={ring.r}
-              fill="none"
-              stroke={onBlack ? '#f0ebe0' : '#1a1a1a'}
-              strokeWidth={onBlack ? 1.1 : 1.2}
+    <div className={cn('space-y-3', className)}>
+      <div className="overflow-hidden rounded-xl border border-zinc-700/80 bg-zinc-900 shadow-lg">
+        <svg
+          ref={svgRef}
+          viewBox={`0 0 ${TARGET_VIEW} ${TARGET_VIEW}`}
+          width={displaySize}
+          height={displaySize}
+          className={cn(
+            'mx-auto block max-w-[min(680px,92vw)]',
+            canEdit && 'cursor-crosshair',
+          )}
+          onClick={onSvgClick}
+          role={canEdit ? 'img' : 'presentation'}
+          aria-label={target.nameVi}
+        >
+          {issfAp10 ? (
+            <IssfAp10TargetLayers
+              viewport={viewport}
+              viewSize={TARGET_VIEW}
+              innerTenR={innerTenR}
             />
-          );
-        })}
+          ) : issfPrecision ? (
+            <IssfPp25TargetLayers
+              viewport={viewport}
+              viewSize={TARGET_VIEW}
+              innerTenR={innerTenR}
+            />
+          ) : issfRfp ? (
+            <IssfRfp25TargetLayers
+              viewport={viewport}
+              viewSize={TARGET_VIEW}
+              innerTenR={innerTenR}
+            />
+          ) : (
+            <IssfPp25TargetLayers
+              viewport={viewport}
+              viewSize={TARGET_VIEW}
+              innerTenR={innerTenR}
+            />
+          )}
 
-        {rings.map((ring) => {
-          const onBlack = ring.r <= blackR + 0.3;
-          const next = rings.find((r) => r.score === ring.score - 1);
-          const innerR = next ? next.r : 0;
-          const labelR = (ring.r + innerR) / 2;
-          if (labelR < 10) return null;
-          return (
-            <text
-              key={`lbl-${ring.score}`}
-              x={cx}
-              y={cy - labelR}
-              textAnchor="middle"
-              dominantBaseline="middle"
-              fontSize={ring.score >= 8 ? 11 : 10}
-              fontWeight={700}
-              fill={onBlack ? '#f5f0e6' : '#222'}
-              className="select-none"
-            >
-              {ring.score}
-            </text>
-          );
-        })}
+          {drawn.map((s, i) => {
+            const style = shotHoleStyle(s.score);
+            return (
+              <g key={s.id}>
+                <circle
+                  cx={s.x}
+                  cy={s.y}
+                  r={holeR + 0.6}
+                  fill="none"
+                  stroke={style.stroke}
+                  strokeWidth={0.5}
+                  opacity={0.55}
+                />
+                <circle
+                  cx={s.x}
+                  cy={s.y}
+                  r={holeR}
+                  fill={style.fill}
+                  stroke="#fafafa"
+                  strokeWidth={0.45}
+                />
+                {holeLabelFs > 0 && (
+                  <text
+                    x={s.x}
+                    y={s.y}
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    fontSize={holeLabelFs}
+                    fontWeight={700}
+                    fill="#fff"
+                    className="select-none pointer-events-none"
+                  >
+                    {i + 1}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+        </svg>
 
-        {target.innerTenMm != null && (
-          <circle
-            cx={cx}
-            cy={cy}
-            r={(target.innerTenMm / 2) * scale}
-            fill="none"
-            stroke="#d4a017"
-            strokeWidth={1.5}
-          />
-        )}
-
-        <line x1={cx - 6} y1={cy} x2={cx + 6} y2={cy} stroke="#d4a017" strokeWidth={1.3} />
-        <line x1={cx} y1={cy - 6} x2={cx} y2={cy + 6} stroke="#d4a017" strokeWidth={1.3} />
-
-        {drawn.map((s) => (
-          <circle
-            key={s.id}
-            cx={s.x}
-            cy={s.y}
-            r={3.6}
-            fill={s.score >= 9 ? '#22c55e' : s.score >= 7 ? '#eab308' : s.score > 0 ? '#ef4444' : '#64748b'}
-            stroke="#fff"
-            strokeWidth={0.9}
-          />
-        ))}
-
-        <text x={12} y={VIEW - 12} fontSize={10} fontWeight={600} fill="#555">
-          {target.code}
-        </text>
-        <text x={VIEW - 12} y={VIEW - 12} textAnchor="end" fontSize={9} fill="#666">
-          {shots.length} phát · Σ {shots.reduce((a, s) => a + s.score, 0)}
-        </text>
-      </svg>
+        <div className="flex items-center justify-between border-t border-zinc-700/60 bg-zinc-900/90 px-3 py-2 text-[11px] text-zinc-400">
+          <span className="font-medium tracking-wide text-zinc-300">
+            {target.code}
+            <span className="ml-1.5 font-normal text-zinc-500">ISSF {target.issfSection}</span>
+          </span>
+          <span className="tabular-nums">
+            {shots.length} phát · Σ {liveSum}
+            {shots.some((s) => scoreFromNorm(target, s.nx, s.ny).innerTen)
+              ? ` · X ${shots.filter((s) => scoreFromNorm(target, s.nx, s.ny).innerTen).length}`
+              : ''}
+          </span>
+        </div>
+      </div>
 
       {canEdit && (
-        <div className="flex justify-center gap-2 text-xs">
+        <div className="flex items-center justify-center gap-2 text-xs">
           <button
             type="button"
-            className="rounded border border-[var(--border)] px-2 py-1 text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] disabled:opacity-40"
+            className="rounded-md border border-[var(--border)] px-3 py-1.5 text-[var(--text-muted)] transition hover:bg-[var(--bg-subtle)] disabled:opacity-40"
             disabled={!shots.length}
-            onClick={removeLast}
+            onClick={() => pushShots(shots.slice(0, -1))}
           >
             Xóa phát cuối
           </button>
           <button
             type="button"
-            className="rounded border border-[var(--border)] px-2 py-1 text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] disabled:opacity-40"
+            className="rounded-md border border-[var(--border)] px-3 py-1.5 text-[var(--text-muted)] transition hover:bg-[var(--bg-subtle)] disabled:opacity-40"
             disabled={!shots.length}
-            onClick={clearAll}
+            onClick={() => pushShots([])}
           >
             Xóa hết
           </button>
           {maxShots > 0 && (
-            <span className="self-center text-[var(--text-faint)]">
+            <span className="tabular-nums text-[var(--text-faint)]">
               {shots.length}/{maxShots}
             </span>
           )}
