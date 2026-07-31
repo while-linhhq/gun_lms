@@ -22,6 +22,13 @@ import {
 } from './equipment-inventory';
 import { athleteMatchesEventGender, isAthleteGenderKnown } from './selection-scoring/gender';
 import { computeRanks, computeScoreSheet } from './selection-scoring/compute';
+import {
+  aggregateContentResults,
+  maxScoreHintForTemplate,
+  passThresholdForTemplate,
+  type RawParticipantResultRow,
+} from './selection-scoring/aggregate-results';
+import { buildAthleteResultProfile, getLeaderboardRowForAthlete } from './selection-scoring/athlete-result-profile';
 import { getTemplate } from './selection-scoring/registry';
 import { seedCompetitionEventsIfEmpty } from './selection-scoring/seed-events';
 import { seedSelectionHierarchyIfEmpty } from './selection-scoring/seed-hierarchy';
@@ -548,6 +555,18 @@ export function createHandlers(db: DbLike): HandlerMap {
     } | undefined;
   }
 
+  /** Avoid duplicate exam names on same content — append (2), (3), … when needed. */
+  function resolveUniqueSelectionExamName(contentId: number, baseName: string): string {
+    const taken = new Set(
+      (db.prepare(`SELECT name FROM selection_exams WHERE content_id = ?`).all(contentId) as { name: string }[])
+        .map((r) => r.name),
+    );
+    if (!taken.has(baseName)) return baseName;
+    let n = 2;
+    while (taken.has(`${baseName} (${n})`)) n += 1;
+    return `${baseName} (${n})`;
+  }
+
   function listPoolAthleteIds(gender: 'male' | 'female'): number[] {
     return (db.prepare(`
       SELECT sp.athlete_id
@@ -561,19 +580,27 @@ export function createHandlers(db: DbLike): HandlerMap {
   function recalculateExamRanks(examId: number) {
     const meta = getExamEvent(examId);
     if (!meta) return;
+    const tpl = getTemplate(meta.scoring_template);
     const rows = db.prepare(`
-      SELECT id, attendance_status, score_computed_json, pass_override
+      SELECT id, attendance_status, score_payload_json, score_computed_json, pass_override
       FROM selection_exam_participants WHERE exam_id = ?
     `).all(examId) as {
       id: number;
       attendance_status: string;
+      score_payload_json: string | null;
       score_computed_json: string | null;
       pass_override: number | null;
     }[];
 
     const candidates = rows.map((r) => {
       let computed: Record<string, unknown> = {};
-      if (r.score_computed_json) {
+      if (tpl && r.score_payload_json) {
+        try {
+          const raw = JSON.parse(r.score_payload_json);
+          computed = computeScoreSheet(meta.scoring_template, raw, meta.config_json);
+        } catch { /* fall back */ }
+      }
+      if (!Object.keys(computed).length && r.score_computed_json) {
         try { computed = JSON.parse(r.score_computed_json); } catch { /* ignore */ }
       }
       return { participantId: r.id, attendance_status: r.attendance_status, computed };
@@ -881,6 +908,99 @@ export function createHandlers(db: DbLike): HandlerMap {
     return db.prepare(sql).all(...params);
   };
 
+  h['selectionResults:aggregateByContent'] = (contentId: number) => {
+    if (!contentId) throw new Error('content_id là bắt buộc');
+    const content = getContentMeta(contentId);
+    if (!content) throw new Error('Nội dung thi không tồn tại');
+
+    const examCount = db.prepare(`
+      SELECT COUNT(*) AS n FROM selection_exams WHERE content_id = ?
+    `).get(contentId) as { n: number };
+
+    const rows = db.prepare(`
+      SELECT
+        sep.id AS participant_id,
+        sep.exam_id,
+        se.name AS exam_name,
+        se.exam_date,
+        sep.athlete_id,
+        a.full_name,
+        a.gender,
+        a.athlete_code,
+        a.avatar_path,
+        sep.rank,
+        sep.attendance_status,
+        sep.score_payload_json,
+        sep.score_computed_json
+      FROM selection_exam_participants sep
+      JOIN selection_exams se ON se.id = sep.exam_id
+      JOIN athletes a ON a.id = sep.athlete_id
+      WHERE se.content_id = ?
+      ORDER BY se.exam_date DESC, a.full_name ASC
+    `).all(contentId);
+
+    return aggregateContentResults(
+      content.scoring_template,
+      content.config_json,
+      { id: content.id, name: content.name },
+      examCount.n,
+      rows as RawParticipantResultRow[],
+    );
+  };
+
+  h['selectionResults:getAthleteProfile'] = (contentId: number, athleteId: number) => {
+    if (!contentId || !athleteId) throw new Error('content_id và athlete_id là bắt buộc');
+    const content = getContentMeta(contentId);
+    if (!content) throw new Error('Nội dung thi không tồn tại');
+
+    const examCount = db.prepare(`
+      SELECT COUNT(*) AS n FROM selection_exams WHERE content_id = ?
+    `).get(contentId) as { n: number };
+
+    const allRows = db.prepare(`
+      SELECT
+        sep.id AS participant_id,
+        sep.exam_id,
+        se.name AS exam_name,
+        se.exam_date,
+        sep.athlete_id,
+        a.full_name,
+        a.gender,
+        a.athlete_code,
+        a.avatar_path,
+        sep.rank,
+        sep.attendance_status,
+        sep.score_payload_json,
+        sep.score_computed_json
+      FROM selection_exam_participants sep
+      JOIN selection_exams se ON se.id = sep.exam_id
+      JOIN athletes a ON a.id = sep.athlete_id
+      WHERE se.content_id = ?
+      ORDER BY se.exam_date DESC
+    `).all(contentId) as RawParticipantResultRow[];
+
+    const athleteRows = allRows.filter((r) => r.athlete_id === athleteId);
+    const passThreshold = passThresholdForTemplate(content.scoring_template, content.config_json);
+    const maxHint = maxScoreHintForTemplate(content.scoring_template, content.config_json);
+    const lbRow = getLeaderboardRowForAthlete(
+      contentId,
+      content.scoring_template,
+      content.config_json,
+      content.name,
+      examCount.n,
+      allRows,
+      athleteId,
+    );
+
+    return buildAthleteResultProfile(
+      content.scoring_template,
+      content.config_json,
+      { id: content.id, name: content.name, pass_threshold: passThreshold, max_score_hint: maxHint },
+      athleteRows,
+      lbRow,
+    );
+  };
+
   h['selectionExams:getDetail'] = (examId: number) => {
     const exam = db.prepare(`
       SELECT se.*,
@@ -933,7 +1053,8 @@ export function createHandlers(db: DbLike): HandlerMap {
     const tpl = getTemplate(content.scoring_template);
     const emptyPayload = tpl ? tpl.emptyPayload(content.config_json) : {};
     const defaultName = `${content.competition_name} · ${content.name} · ${payload.exam_date}`;
-    const examName = payload.name?.trim() || defaultName;
+    const baseName = payload.name?.trim() || defaultName;
+    const examName = resolveUniqueSelectionExamName(payload.content_id, baseName);
 
     return db.transaction(() => {
       const info = db.prepare(`

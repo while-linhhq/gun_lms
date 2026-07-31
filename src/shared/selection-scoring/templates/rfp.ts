@@ -1,5 +1,13 @@
-import type { RfpComputed, RfpEventConfig, RfpPhasePair, RfpRoundInput, RfpScorePayload } from '../types';
-import { normalizeSimShots } from '../simulated-targets';
+import type {
+  RfpComputed,
+  RfpEventConfig,
+  RfpRoundInput,
+  RfpScorePayload,
+  RfpStringSlot,
+} from '../types';
+import { normalizeSimShots, defaultTargetForTemplate, sumSimShotScores } from '../simulated-targets';
+
+const RFP_SIM_TARGET = defaultTargetForTemplate('RFP');
 
 export const RFP_MAX_GRAND_TOTAL = 600;
 
@@ -23,17 +31,20 @@ export function parseRfpConfig(raw: string | null | undefined): RfpEventConfig {
   }
 }
 
-function emptyPair(): RfpPhasePair {
-  return { l1: null, l2: null };
+function emptySlot(): RfpStringSlot {
+  return { score: null, sim_shots: null };
+}
+
+function emptyPhaseSlots() {
+  return { l1: emptySlot(), l2: emptySlot() };
 }
 
 function emptyRound(): RfpRoundInput {
   return {
-    trial: { score: null },
-    s8: emptyPair(),
-    s6: emptyPair(),
-    s4: emptyPair(),
-    target_image: null,
+    trial: emptySlot(),
+    s8: emptyPhaseSlots(),
+    s6: emptyPhaseSlots(),
+    s4: emptyPhaseSlots(),
   };
 }
 
@@ -41,30 +52,72 @@ export function emptyRfpPayload(): RfpScorePayload {
   return { rounds: [emptyRound(), emptyRound()], note: null };
 }
 
-function normPair(src: unknown): RfpPhasePair {
-  const base = emptyPair();
+function isStringSlot(v: unknown): v is RfpStringSlot {
+  return !!v && typeof v === 'object' && 'score' in (v as object);
+}
+
+function normSlotFromLegacy(score: unknown, sim?: unknown): RfpStringSlot {
+  const s = score != null && !Number.isNaN(Number(score)) ? Number(score) : null;
+  const sim_shots = normalizeSimShots(sim, RFP_SIM_TARGET);
+  if (sim_shots?.length) {
+    return { score: sumSimShotScores(sim_shots), sim_shots };
+  }
+  return { score: s, sim_shots: null };
+}
+
+function normSlot(src: unknown): RfpStringSlot {
+  if (!isStringSlot(src)) {
+    return normSlotFromLegacy(src, undefined);
+  }
+  const sim_shots = normalizeSimShots(src.sim_shots, RFP_SIM_TARGET);
+  const score = src.score != null && !Number.isNaN(Number(src.score)) ? Number(src.score) : null;
+  if (sim_shots?.length) {
+    return { score: sumSimShotScores(sim_shots), sim_shots };
+  }
+  return { score, sim_shots: null };
+}
+
+function normPhaseSlots(src: unknown): RfpRoundInput['s8'] {
+  const base = emptyPhaseSlots();
   if (!src || typeof src !== 'object') return base;
-  const r = src as Partial<RfpPhasePair>;
+  const p = src as { l1?: unknown; l2?: unknown };
+  if (isStringSlot(p.l1) || isStringSlot(p.l2)) {
+    return { l1: normSlot(p.l1), l2: normSlot(p.l2) };
+  }
+  const legacy = p as { l1?: number | null; l2?: number | null };
   return {
-    l1: r.l1 != null && !Number.isNaN(Number(r.l1)) ? Number(r.l1) : null,
-    l2: r.l2 != null && !Number.isNaN(Number(r.l2)) ? Number(r.l2) : null,
+    l1: normSlotFromLegacy(legacy.l1),
+    l2: normSlotFromLegacy(legacy.l2),
   };
 }
 
 function normRound(src: unknown): RfpRoundInput {
   const base = emptyRound();
   if (!src || typeof src !== 'object') return base;
-  const r = src as Partial<RfpRoundInput>;
+  const r = src as Partial<RfpRoundInput> & {
+    trial?: { score?: number | null } | RfpStringSlot;
+    s8?: unknown;
+    s6?: unknown;
+    s4?: unknown;
+  };
+
+  const legacyRoundSim = normalizeSimShots(r.sim_shots, RFP_SIM_TARGET);
+
+  let trial: RfpStringSlot;
+  if (isStringSlot(r.trial)) {
+    trial = normSlot(r.trial);
+  } else {
+    const trialScore = r.trial && typeof r.trial === 'object' && 'score' in r.trial
+      ? (r.trial as { score?: number | null }).score
+      : null;
+    trial = normSlotFromLegacy(trialScore, legacyRoundSim);
+  }
+
   return {
-    trial: r.trial && typeof r.trial === 'object'
-      ? { score: r.trial.score != null ? Number(r.trial.score) : null }
-      : base.trial,
-    s8: normPair(r.s8),
-    s6: normPair(r.s6),
-    s4: normPair(r.s4),
-    target_image: typeof r.target_image === 'string' ? r.target_image : null,
-    target_image_crop: typeof r.target_image_crop === 'string' ? r.target_image_crop : null,
-    sim_shots: normalizeSimShots(r.sim_shots),
+    trial,
+    s8: normPhaseSlots(r.s8),
+    s6: normPhaseSlots(r.s6),
+    s4: normPhaseSlots(r.s4),
   };
 }
 
@@ -78,9 +131,21 @@ export function normalizeRfpPayload(raw: unknown): RfpScorePayload {
   };
 }
 
+export function rfpSlotScore(slot: RfpStringSlot): number {
+  const fromSim = sumSimShotScores(slot.sim_shots);
+  if (fromSim != null) return fromSim;
+  return slot.score ?? 0;
+}
+
 function roundTotal(round: RfpRoundInput): number {
-  const pairs = [round.s8, round.s6, round.s4];
-  return pairs.reduce((sum, p) => sum + (p.l1 ?? 0) + (p.l2 ?? 0), 0);
+  return (
+    rfpSlotScore(round.s8.l1)
+    + rfpSlotScore(round.s8.l2)
+    + rfpSlotScore(round.s6.l1)
+    + rfpSlotScore(round.s6.l2)
+    + rfpSlotScore(round.s4.l1)
+    + rfpSlotScore(round.s4.l2)
+  );
 }
 
 export function computeRfp(payload: RfpScorePayload, config: RfpEventConfig): RfpComputed {

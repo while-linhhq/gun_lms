@@ -1,5 +1,8 @@
 import type { SppComputed, SppEventConfig, SppScorePayload, SppSeriesInput, SppStageInput } from '../types';
-import { normalizeSimShots } from '../simulated-targets';
+import { seriesElapsedSecondsFromNotation, sumSeriesElapsedSeconds } from '../format-time';
+import { normalizeSimShots, defaultTargetForTemplate, sumSimShotScores } from '../simulated-targets';
+
+const SPP_SIM_TARGET = defaultTargetForTemplate('SPP');
 
 export const SPP_SERIES_PER_STAGE = 6;
 export const SPP_MAX_SERIES_SCORE = 50;
@@ -30,6 +33,7 @@ function emptySeries(n: number): SppSeriesInput[] {
   return Array.from({ length: n }, () => ({
     score: null,
     target_image: null,
+    shot_times: null,
     elapsed_seconds: null,
   }));
 }
@@ -45,6 +49,13 @@ export function emptySppPayload(seriesPerStage = SPP_SERIES_PER_STAGE): SppScore
   };
 }
 
+function normShotTimes(row: Partial<SppSeriesInput>): string | null {
+  if (typeof row.shot_times === 'string' && row.shot_times.trim()) {
+    return row.shot_times.trim();
+  }
+  return null;
+}
+
 function normSeries(src: unknown, n: number): SppSeriesInput[] {
   const base = emptySeries(n);
   if (!Array.isArray(src)) return base;
@@ -52,14 +63,16 @@ function normSeries(src: unknown, n: number): SppSeriesInput[] {
     const row = src[i];
     if (!row || typeof row !== 'object') return b;
     const r = row as Partial<SppSeriesInput>;
+    const shot_times = normShotTimes(r);
+    const sim_shots = normalizeSimShots(r.sim_shots, SPP_SIM_TARGET);
+    const fromSimScore = sumSimShotScores(sim_shots);
     return {
-      score: r.score != null && !Number.isNaN(Number(r.score)) ? Number(r.score) : null,
+      score: fromSimScore ?? (r.score != null && !Number.isNaN(Number(r.score)) ? Number(r.score) : null),
       target_image: typeof r.target_image === 'string' ? r.target_image : null,
       target_image_crop: typeof r.target_image_crop === 'string' ? r.target_image_crop : null,
-      sim_shots: normalizeSimShots(r.sim_shots),
-      elapsed_seconds: r.elapsed_seconds != null && !Number.isNaN(Number(r.elapsed_seconds))
-        ? Number(r.elapsed_seconds)
-        : null,
+      sim_shots,
+      shot_times,
+      elapsed_seconds: shot_times ? seriesElapsedSecondsFromNotation(shot_times) : null,
     };
   });
 }
@@ -84,9 +97,20 @@ export function computeSpp(payload: SppScorePayload, config: SppEventConfig): Sp
     payload.stages[1].series.reduce((s, r) => s + (r.score ?? 0), 0),
   ];
   const total_score = stage_totals[0] + stage_totals[1];
+
+  const stage_elapsed_seconds: [number | null, number | null] = [
+    sumSeriesElapsedSeconds(payload.stages[0].series.map((s) => s.shot_times)),
+    sumSeriesElapsedSeconds(payload.stages[1].series.map((s) => s.shot_times)),
+  ];
+  const total_elapsed_seconds = sumSeriesElapsedSeconds(
+    payload.stages.flatMap((st) => st.series.map((s) => s.shot_times)),
+  );
+
   return {
     stage_totals,
     total_score,
+    stage_elapsed_seconds,
+    total_elapsed_seconds,
     passed: total_score >= config.pass_threshold,
   };
 }

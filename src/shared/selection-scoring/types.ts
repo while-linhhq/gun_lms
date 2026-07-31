@@ -30,6 +30,9 @@ export interface ApmSeriesInput {
   target_image_crop?: string | null;
   /** Shots on simulated target; drives score/inner_tens when present. */
   sim_shots?: SimShotMark[] | null;
+  /** HLV notation: viên đầu / viên cuối — e.g. "211/744" = viên 1 @ 2,11s, viên 10 @ 7,44s. */
+  shot_times: string | null;
+  /** @deprecated Derived from shot_times; kept for legacy payloads. */
   elapsed_seconds: number | null;
 }
 
@@ -57,6 +60,12 @@ export interface ApmEventConfig {
 export interface ApmComputed {
   total_score: number;
   total_inner_tens: number;
+  /** Per-series totals C1…Cn — used for ISSF series count-back. */
+  series_scores: number[];
+  /** Flattened shot scores #1…#60 — used for ISSF shot count-back. */
+  shot_scores: number[];
+  /** @deprecated Use series_scores count-back instead. */
+  last_series_score: number;
   last_elapsed_seconds: number | null;
   remaining_seconds: number | null;
   passed: boolean;
@@ -68,6 +77,9 @@ export interface SppSeriesInput {
   target_image: string | null;
   target_image_crop?: string | null;
   sim_shots?: SimShotMark[] | null;
+  /** HLV notation per shot — e.g. "211/744". */
+  shot_times: string | null;
+  /** @deprecated Derived from shot_times; kept for legacy payloads. */
   elapsed_seconds: number | null;
 }
 
@@ -90,6 +102,8 @@ export interface SppEventConfig {
 export interface SppComputed {
   stage_totals: [number, number];
   total_score: number;
+  stage_elapsed_seconds: [number | null, number | null];
+  total_elapsed_seconds: number | null;
   passed: boolean;
 }
 
@@ -97,10 +111,22 @@ export interface SppComputed {
 export interface StpSeriesInput {
   score: number | null;
   inner_tens: number | null;
+  sim_shots?: SimShotMark[] | null;
+  /** HLV notation for series elapsed time. */
+  shot_times?: string | null;
+  elapsed_seconds?: number | null;
+  /** Training analysis — sum of decimal scores for sim shots. */
+  decimal_total?: number | null;
+}
+
+export interface StpTrialInput {
+  score: number | null;
+  sim_shots?: SimShotMark[] | null;
+  decimal_total?: number | null;
 }
 
 export interface StpScorePayload {
-  trial: { score: number | null };
+  trial: StpTrialInput;
   phase1: StpSeriesInput[];
   phase2: StpSeriesInput[];
   phase3: StpSeriesInput[];
@@ -113,6 +139,14 @@ export interface StpEventConfig {
   series_per_phase: number;
   max_series_score: number;
   display_name?: string;
+  /** Seconds per scored series in each phase (precision / 20s / 10s). */
+  phase_limits_seconds?: [number, number, number];
+  /** Preparation time before rapid series (LOAD). */
+  load_seconds?: number;
+  /** ATTENTION → target turn delay (± jitter). */
+  attention_countdown_seconds?: number;
+  attention_countdown_jitter_seconds?: number;
+  shots_per_series?: number;
 }
 
 export interface StpComputed {
@@ -122,17 +156,29 @@ export interface StpComputed {
 }
 
 // ---- RFP ----
+export interface RfpStringSlot {
+  score: number | null;
+  sim_shots?: SimShotMark[] | null;
+}
+
 export interface RfpPhasePair {
   l1: number | null;
   l2: number | null;
 }
 
+export interface RfpPhaseSlots {
+  l1: RfpStringSlot;
+  l2: RfpStringSlot;
+}
+
 export interface RfpRoundInput {
-  trial: { score: number | null };
-  s8: RfpPhasePair;
-  s6: RfpPhasePair;
-  s4: RfpPhasePair;
-  target_image: string | null;
+  /** 8s sighting/practice string — scored, not counted in round total. */
+  trial: RfpStringSlot;
+  s8: RfpPhaseSlots;
+  s6: RfpPhaseSlots;
+  s4: RfpPhaseSlots;
+  /** @deprecated round-level sim — migrated to trial on load */
+  target_image?: string | null;
   target_image_crop?: string | null;
   sim_shots?: SimShotMark[] | null;
 }

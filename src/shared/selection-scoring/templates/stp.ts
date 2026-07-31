@@ -1,8 +1,19 @@
 import type { StpComputed, StpEventConfig, StpScorePayload, StpSeriesInput } from '../types';
+import { seriesElapsedSecondsFromNotation } from '../format-time';
+import {
+  countSimInnerTens,
+  defaultTargetForTemplate,
+  normalizeSimShots,
+  sumSimShotScores,
+  scoreDecimalFromNorm,
+} from '../simulated-targets';
+
+const STP_SIM_TARGET = defaultTargetForTemplate('STP');
 
 export const STP_SERIES_PER_PHASE = 4;
 export const STP_MAX_SERIES_SCORE = 50;
 export const STP_MAX_TOTAL = 600;
+export const STP_SHOTS_PER_SERIES = 5;
 
 export const DEFAULT_STP_CONFIG: StpEventConfig = {
   pass_threshold: 560,
@@ -10,18 +21,36 @@ export const DEFAULT_STP_CONFIG: StpEventConfig = {
   series_per_phase: STP_SERIES_PER_PHASE,
   max_series_score: STP_MAX_SERIES_SCORE,
   display_name: '25m Standard Pistol',
+  phase_limits_seconds: [150, 20, 10],
+  load_seconds: 60,
+  attention_countdown_seconds: 7,
+  attention_countdown_jitter_seconds: 0.5,
+  shots_per_series: STP_SHOTS_PER_SERIES,
 };
 
 export function parseStpConfig(raw: string | null | undefined): StpEventConfig {
   if (!raw?.trim()) return { ...DEFAULT_STP_CONFIG };
   try {
     const p = JSON.parse(raw) as Partial<StpEventConfig>;
+    const limits = p.phase_limits_seconds ?? DEFAULT_STP_CONFIG.phase_limits_seconds!;
     return {
       pass_threshold: Number(p.pass_threshold) || DEFAULT_STP_CONFIG.pass_threshold,
       max_total: Number(p.max_total) || STP_MAX_TOTAL,
       series_per_phase: Number(p.series_per_phase) || STP_SERIES_PER_PHASE,
       max_series_score: Number(p.max_series_score) || STP_MAX_SERIES_SCORE,
       display_name: p.display_name ?? DEFAULT_STP_CONFIG.display_name,
+      phase_limits_seconds: [
+        Number(limits[0]) || 150,
+        Number(limits[1]) || 20,
+        Number(limits[2]) || 10,
+      ],
+      load_seconds: Number(p.load_seconds) || DEFAULT_STP_CONFIG.load_seconds,
+      attention_countdown_seconds:
+        Number(p.attention_countdown_seconds) || DEFAULT_STP_CONFIG.attention_countdown_seconds,
+      attention_countdown_jitter_seconds:
+        Number(p.attention_countdown_jitter_seconds)
+        || DEFAULT_STP_CONFIG.attention_countdown_jitter_seconds,
+      shots_per_series: Number(p.shots_per_series) || STP_SHOTS_PER_SERIES,
     };
   } catch {
     return { ...DEFAULT_STP_CONFIG };
@@ -29,16 +58,57 @@ export function parseStpConfig(raw: string | null | undefined): StpEventConfig {
 }
 
 function emptyPhase(n: number): StpSeriesInput[] {
-  return Array.from({ length: n }, () => ({ score: null, inner_tens: null }));
+  return Array.from({ length: n }, () => ({
+    score: null,
+    inner_tens: null,
+    sim_shots: null,
+    shot_times: null,
+    elapsed_seconds: null,
+    decimal_total: null,
+  }));
 }
 
 export function emptyStpPayload(n = STP_SERIES_PER_PHASE): StpScorePayload {
   return {
-    trial: { score: null },
+    trial: { score: null, sim_shots: null, decimal_total: null },
     phase1: emptyPhase(n),
     phase2: emptyPhase(n),
     phase3: emptyPhase(n),
     note: null,
+  };
+}
+
+function decimalTotalFromShots(raw: unknown): number | null {
+  const shots = normalizeSimShots(raw, STP_SIM_TARGET);
+  if (!shots?.length) return null;
+  const sum = shots.reduce(
+    (acc, s) => acc + scoreDecimalFromNorm(STP_SIM_TARGET, s.nx, s.ny),
+    0,
+  );
+  return Math.round(sum * 10) / 10;
+}
+
+function normSeriesRow(row: Partial<StpSeriesInput>): StpSeriesInput {
+  const sim_shots = normalizeSimShots(row.sim_shots, STP_SIM_TARGET);
+  const fromSimScore = sumSimShotScores(sim_shots);
+  const fromSimTens = countSimInnerTens(sim_shots);
+  const shot_times = typeof row.shot_times === 'string' && row.shot_times.trim()
+    ? row.shot_times.trim()
+    : null;
+  const decimal_total = decimalTotalFromShots(sim_shots)
+    ?? (row.decimal_total != null && !Number.isNaN(Number(row.decimal_total))
+      ? Number(row.decimal_total)
+      : null);
+
+  return {
+    score: fromSimScore ?? (row.score != null && !Number.isNaN(Number(row.score)) ? Number(row.score) : null),
+    inner_tens: fromSimTens ?? (row.inner_tens != null && !Number.isNaN(Number(row.inner_tens))
+      ? Number(row.inner_tens)
+      : null),
+    sim_shots,
+    shot_times,
+    elapsed_seconds: shot_times ? seriesElapsedSecondsFromNotation(shot_times) : null,
+    decimal_total,
   };
 }
 
@@ -48,13 +118,7 @@ function normPhase(src: unknown, n: number): StpSeriesInput[] {
   return base.map((b, i) => {
     const row = src[i];
     if (!row || typeof row !== 'object') return b;
-    const r = row as Partial<StpSeriesInput>;
-    return {
-      score: r.score != null && !Number.isNaN(Number(r.score)) ? Number(r.score) : null,
-      inner_tens: r.inner_tens != null && !Number.isNaN(Number(r.inner_tens))
-        ? Number(r.inner_tens)
-        : null,
-    };
+    return normSeriesRow(row as Partial<StpSeriesInput>);
   });
 }
 
@@ -62,9 +126,17 @@ export function normalizeStpPayload(raw: unknown, n = STP_SERIES_PER_PHASE): Stp
   const base = emptyStpPayload(n);
   if (!raw || typeof raw !== 'object') return base;
   const obj = raw as Partial<StpScorePayload>;
-  const trial = obj.trial && typeof obj.trial === 'object'
-    ? { score: obj.trial.score != null ? Number(obj.trial.score) : null }
-    : base.trial;
+  const trialRaw = obj.trial && typeof obj.trial === 'object' ? obj.trial : null;
+  const trialShots = trialRaw ? normalizeSimShots(trialRaw.sim_shots, STP_SIM_TARGET) : null;
+  const trialScore = trialShots
+    ? sumSimShotScores(trialShots)
+    : (trialRaw?.score != null ? Number(trialRaw.score) : null);
+  const trial = {
+    score: trialScore != null && !Number.isNaN(trialScore) ? trialScore : null,
+    sim_shots: trialShots,
+    decimal_total: decimalTotalFromShots(trialShots)
+      ?? (trialRaw?.decimal_total != null ? Number(trialRaw.decimal_total) : null),
+  };
   return {
     trial,
     phase1: normPhase(obj.phase1, n),
@@ -74,10 +146,20 @@ export function normalizeStpPayload(raw: unknown, n = STP_SERIES_PER_PHASE): Stp
   };
 }
 
-function sumPhase(phase: StpSeriesInput[]): { score: number; tens: number } {
+function effectiveStpInnerTens(s: StpSeriesInput): number {
+  if (s.inner_tens != null && !Number.isNaN(s.inner_tens)) return s.inner_tens;
+  if (s.score != null && s.score > 0) return 1;
+  return 0;
+}
+
+function sumPhase(phase: StpSeriesInput[]): { score: number; tens: number; decimal: number } {
   return phase.reduce(
-    (acc, s) => ({ score: acc.score + (s.score ?? 0), tens: acc.tens + (s.inner_tens ?? 0) }),
-    { score: 0, tens: 0 },
+    (acc, s) => ({
+      score: acc.score + (s.score ?? 0),
+      tens: acc.tens + effectiveStpInnerTens(s),
+      decimal: acc.decimal + (s.decimal_total ?? 0),
+    }),
+    { score: 0, tens: 0, decimal: 0 },
   );
 }
 
@@ -92,4 +174,8 @@ export function computeStp(payload: StpScorePayload, config: StpEventConfig): St
     total_inner_tens,
     passed: total_score >= config.pass_threshold,
   };
+}
+
+export function withScoresFromSimShots(row: StpSeriesInput): StpSeriesInput {
+  return normSeriesRow(row);
 }

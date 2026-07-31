@@ -1,5 +1,13 @@
 import type { ApmComputed, ApmEventConfig, ApmScorePayload, ApmSeriesInput } from '../types';
-import { normalizeSimShots } from '../simulated-targets';
+import {
+  seriesElapsedSecondsFromNotation,
+  sumSeriesElapsedSeconds,
+  elapsedSecondsToShotTimes,
+} from '../format-time';
+import { buildApmShotScores } from '../apm-ranking';
+import { normalizeSimShots, defaultTargetForTemplate, sumSimShotScores, countSimInnerTens } from '../simulated-targets';
+
+const APM_SIM_TARGET = defaultTargetForTemplate('APM');
 
 export const APM_SERIES_COUNT = 6;
 export const APM_MAX_SERIES_SCORE = 100;
@@ -29,14 +37,29 @@ export function parseApmConfig(raw: string | null | undefined): ApmEventConfig {
   }
 }
 
-export function emptyApmPayload(seriesCount = APM_SERIES_COUNT): ApmScorePayload {
-  const series: ApmSeriesInput[] = Array.from({ length: seriesCount }, () => ({
+function emptySeriesRow(): ApmSeriesInput {
+  return {
     score: null,
     inner_tens: null,
     target_image: null,
+    shot_times: null,
     elapsed_seconds: null,
-  }));
+  };
+}
+
+export function emptyApmPayload(seriesCount = APM_SERIES_COUNT): ApmScorePayload {
+  const series: ApmSeriesInput[] = Array.from({ length: seriesCount }, () => emptySeriesRow());
   return { trial: { target_image: null }, series, note: null };
+}
+
+function normShotTimes(row: Partial<ApmSeriesInput>): string | null {
+  if (typeof row.shot_times === 'string' && row.shot_times.trim()) {
+    return row.shot_times.trim();
+  }
+  if (row.elapsed_seconds != null && !Number.isNaN(Number(row.elapsed_seconds))) {
+    return elapsedSecondsToShotTimes(Number(row.elapsed_seconds));
+  }
+  return null;
 }
 
 export function normalizeApmPayload(
@@ -50,7 +73,7 @@ export function normalizeApmPayload(
     ? {
         target_image: typeof obj.trial.target_image === 'string' ? obj.trial.target_image : null,
         target_image_crop: typeof obj.trial.target_image_crop === 'string' ? obj.trial.target_image_crop : null,
-        sim_shots: normalizeSimShots((obj.trial as { sim_shots?: unknown }).sim_shots),
+        sim_shots: normalizeSimShots((obj.trial as { sim_shots?: unknown }).sim_shots, APM_SIM_TARGET),
         note: typeof obj.trial.note === 'string' ? obj.trial.note : null,
       }
     : base.trial;
@@ -59,17 +82,20 @@ export function normalizeApmPayload(
     const src = Array.isArray(obj.series) ? obj.series[i] : undefined;
     if (!src || typeof src !== 'object') return base.series[i];
     const row = src as Partial<ApmSeriesInput>;
+    const shot_times = normShotTimes(row);
+    const sim_shots = normalizeSimShots(row.sim_shots, APM_SIM_TARGET);
+    const fromSimScore = sumSimShotScores(sim_shots);
+    const fromSimInner = countSimInnerTens(sim_shots);
     return {
-      score: row.score != null && !Number.isNaN(Number(row.score)) ? Number(row.score) : null,
-      inner_tens: row.inner_tens != null && !Number.isNaN(Number(row.inner_tens))
+      score: fromSimScore ?? (row.score != null && !Number.isNaN(Number(row.score)) ? Number(row.score) : null),
+      inner_tens: fromSimInner ?? (row.inner_tens != null && !Number.isNaN(Number(row.inner_tens))
         ? Number(row.inner_tens)
-        : null,
+        : null),
       target_image: typeof row.target_image === 'string' ? row.target_image : null,
       target_image_crop: typeof row.target_image_crop === 'string' ? row.target_image_crop : null,
-      sim_shots: normalizeSimShots(row.sim_shots),
-      elapsed_seconds: row.elapsed_seconds != null && !Number.isNaN(Number(row.elapsed_seconds))
-        ? Number(row.elapsed_seconds)
-        : null,
+      sim_shots,
+      shot_times,
+      elapsed_seconds: shot_times ? seriesElapsedSecondsFromNotation(shot_times) : null,
     };
   });
 
@@ -80,13 +106,37 @@ export function normalizeApmPayload(
   };
 }
 
+/** Inner 10s: explicit value, else 1 when series has score, else 0. */
+export function effectiveApmInnerTens(s: ApmSeriesInput): number {
+  if (s.inner_tens != null && !Number.isNaN(s.inner_tens)) return s.inner_tens;
+  if (s.score != null && s.score > 0) return 1;
+  return 0;
+}
+
+export function seriesElapsedSeconds(s: ApmSeriesInput): number | null {
+  if (s.shot_times?.trim()) return seriesElapsedSecondsFromNotation(s.shot_times);
+  return s.elapsed_seconds;
+}
+
 export function computeApm(payload: ApmScorePayload, config: ApmEventConfig): ApmComputed {
+  const seriesCount = config.series_count ?? APM_SERIES_COUNT;
   const total_score = payload.series.reduce((sum, s) => sum + (s.score ?? 0), 0);
-  const total_inner_tens = payload.series.reduce((sum, s) => sum + (s.inner_tens ?? 0), 0);
-  const elapsedList = payload.series
-    .map((s) => s.elapsed_seconds)
-    .filter((v): v is number => v != null && !Number.isNaN(v));
-  const last_elapsed_seconds = elapsedList.length ? Math.max(...elapsedList) : null;
+  const total_inner_tens = payload.series.reduce((sum, s) => sum + effectiveApmInnerTens(s), 0);
+  const series_scores = payload.series.map((s) => s.score ?? 0);
+  const shot_scores = buildApmShotScores(payload.series, seriesCount);
+
+  let last_series_score = 0;
+  for (let i = payload.series.length - 1; i >= 0; i--) {
+    const sc = payload.series[i].score;
+    if (sc != null && sc > 0) {
+      last_series_score = sc;
+      break;
+    }
+  }
+
+  const last_elapsed_seconds = sumSeriesElapsedSeconds(
+    payload.series.map((s) => s.shot_times),
+  );
   const remaining_seconds = last_elapsed_seconds != null
     ? config.time_limit_seconds - last_elapsed_seconds
     : null;
@@ -95,6 +145,9 @@ export function computeApm(payload: ApmScorePayload, config: ApmEventConfig): Ap
   return {
     total_score,
     total_inner_tens,
+    series_scores,
+    shot_scores,
+    last_series_score,
     last_elapsed_seconds,
     remaining_seconds,
     passed,

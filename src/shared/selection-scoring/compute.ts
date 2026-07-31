@@ -27,6 +27,42 @@ export interface RankCandidate {
   computed: Record<string, unknown>;
 }
 
+function compareTieBreaks(
+  tieBreaks: ((computed: Record<string, unknown>) => number)[],
+  a: Record<string, unknown>,
+  b: Record<string, unknown>,
+): number {
+  for (const fn of tieBreaks) {
+    const diff = fn(b) - fn(a);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+function tieBreakFns(tpl: {
+  rankTieBreaks?: ((c: Record<string, unknown>) => number)[];
+  rankTieBreak: (c: Record<string, unknown>) => number;
+}) {
+  return tpl.rankTieBreaks?.length ? tpl.rankTieBreaks : [tpl.rankTieBreak];
+}
+
+/** Positive → b ranks above a. */
+export function compareRankComputed(
+  tpl: {
+    rankValue: (c: Record<string, unknown>) => number;
+    rankTieBreak: (c: Record<string, unknown>) => number;
+    rankTieBreaks?: ((c: Record<string, unknown>) => number)[];
+    rankCompare?: (a: Record<string, unknown>, b: Record<string, unknown>) => number;
+  },
+  a: Record<string, unknown>,
+  b: Record<string, unknown>,
+): number {
+  const scoreDiff = tpl.rankValue(b) - tpl.rankValue(a);
+  if (scoreDiff !== 0) return scoreDiff;
+  if (tpl.rankCompare) return tpl.rankCompare(a, b);
+  return compareTieBreaks(tieBreakFns(tpl), a, b);
+}
+
 export function computeRanks(
   templateId: string,
   candidates: RankCandidate[],
@@ -40,20 +76,14 @@ export function computeRanks(
 
   const eligible = candidates
     .filter((c) => c.attendance_status === 'present')
-    .sort((a, b) => {
-      const diff = tpl.rankValue(b.computed) - tpl.rankValue(a.computed);
-      if (diff !== 0) return diff;
-      return tpl.rankTieBreak(b.computed) - tpl.rankTieBreak(a.computed);
-    });
+    .sort((a, b) => compareRankComputed(tpl, a.computed, b.computed));
 
   let rank = 1;
   for (let i = 0; i < eligible.length; i++) {
     if (i > 0) {
       const prev = eligible[i - 1];
       const cur = eligible[i];
-      const tied =
-        tpl.rankValue(prev.computed) === tpl.rankValue(cur.computed)
-        && tpl.rankTieBreak(prev.computed) === tpl.rankTieBreak(cur.computed);
+      const tied = compareRankComputed(tpl, prev.computed, cur.computed) === 0;
       if (!tied) rank = i + 1;
     }
     ranks.set(eligible[i].participantId, rank);

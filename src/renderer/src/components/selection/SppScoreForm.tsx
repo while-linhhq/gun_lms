@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import type { SppScorePayload } from '@shared/selection-scoring/types';
 import { parseSppConfig } from '@shared/selection-scoring/templates/spp';
-import { formatDurationSeconds, parseTimeInputToSeconds } from '@shared/selection-scoring/format-time';
+import { formatDurationSeconds } from '@shared/selection-scoring/format-time';
 import { SimTargetCell } from '@/components/selection/SimTargetCell';
 import {
   ScoreSheet,
@@ -12,7 +12,6 @@ import {
   ScoreSheetCell,
   ScoreSheetComputed,
   ScoreSheetBodyRow,
-  scoreTimeInputValue,
 } from '@/components/selection/score-sheet-ui';
 import { Input, Textarea } from '@/components/ui';
 
@@ -21,7 +20,6 @@ interface Props {
   configJson: string | null | undefined;
   computed: Record<string, unknown> | null;
   onChange: (payload: SppScorePayload) => void;
-  onImageSaved?: () => void;
   readOnly?: boolean;
 }
 
@@ -32,22 +30,22 @@ function SppStageTable({
   stageIdx,
   series,
   stageTotal,
+  stageElapsed,
   maxSeriesScore,
   onUpdate,
-  onImageSaved,
   readOnly,
 }: {
   stageLabel: string;
   stageIdx: 0 | 1;
   series: SppScorePayload['stages'][0]['series'];
   stageTotal: number;
+  stageElapsed: number | null;
   maxSeriesScore: number;
   onUpdate: (seriesIdx: number, patch: Partial<SppScorePayload['stages'][0]['series'][0]>) => void;
-  onImageSaved?: () => void;
   readOnly?: boolean;
 }) {
   return (
-    <ScoreSheet title={`SPP — ${stageLabel}`} subtitle="25m Sport Pistol · chấm trên bia giả lập">
+    <ScoreSheet title={`SPP — ${stageLabel}`} subtitle="25m Sport Pistol · 5 viên/loạt · chấm trên bia giả lập">
       <ScoreSheetTable>
         <ScoreSheetHead>
           <ScoreSheetHeadCell className="text-left w-24" />
@@ -99,7 +97,6 @@ function SppStageTable({
                     target_image: null,
                     target_image_crop: null,
                   })}
-                  onSaved={onImageSaved}
                 />
               </ScoreSheetCell>
             ))}
@@ -112,17 +109,20 @@ function SppStageTable({
               <ScoreSheetCell key={i}>
                 <Input
                   disabled={readOnly}
-                  className="h-8 w-full max-w-[4rem] mx-auto text-center text-xs tabular-nums"
-                  placeholder="phút"
-                  value={scoreTimeInputValue(s.elapsed_seconds)}
-                  onChange={(e) => onUpdate(i, { elapsed_seconds: parseTimeInputToSeconds(e.target.value) })}
+                  className="h-8 w-full min-w-[4.5rem] max-w-[5.5rem] mx-auto text-center text-xs tabular-nums font-mono"
+                  placeholder="211/744"
+                  title="211 = viên 1 · 744 = viên 5 (cộng dồn vào cột tổng)"
+                  value={s.shot_times ?? ''}
+                  onChange={(e) => {
+                    const raw = e.target.value.trim();
+                    onUpdate(i, { shot_times: raw || null, elapsed_seconds: null });
+                  }}
                 />
-                <div className="mt-0.5 text-[10px] text-[var(--text-faint)]">
-                  {s.elapsed_seconds != null ? formatDurationSeconds(s.elapsed_seconds) : '—'}
-                </div>
               </ScoreSheetCell>
             ))}
-            <ScoreSheetCell><span className="text-xs text-[var(--text-faint)]">—</span></ScoreSheetCell>
+            <ScoreSheetComputed sub="tổng stage">
+              {stageElapsed != null ? formatDurationSeconds(stageElapsed) : '—'}
+            </ScoreSheetComputed>
           </ScoreSheetBodyRow>
         </tbody>
       </ScoreSheetTable>
@@ -130,9 +130,12 @@ function SppStageTable({
   );
 }
 
-export function SppScoreForm({ payload, configJson, computed, onChange, onImageSaved, readOnly }: Props) {
+export function SppScoreForm({ payload, configJson, computed, onChange, readOnly }: Props) {
   const config = useMemo(() => parseSppConfig(configJson), [configJson]);
   const stageTotals = (computed?.stage_totals as number[] | undefined) ?? [0, 0];
+  const stageElapsed = (computed?.stage_elapsed_seconds as [number | null, number | null] | undefined)
+    ?? [null, null];
+  const totalElapsed = computed?.total_elapsed_seconds as number | null | undefined;
 
   const updateSeries = (stageIdx: 0 | 1, seriesIdx: number, patch: Partial<SppScorePayload['stages'][0]['series'][0]>) => {
     const stages = payload.stages.map((st, si) => {
@@ -150,6 +153,12 @@ export function SppScoreForm({ payload, configJson, computed, onChange, onImageS
           <div className="text-xl font-bold tabular-nums text-[var(--accent)]">{String(computed?.total_score ?? '—')}</div>
         </div>
         <div>
+          <span className="text-xs text-[var(--text-muted)]">Tổng thời gian</span>
+          <div className="text-xl font-bold tabular-nums">
+            {totalElapsed != null ? formatDurationSeconds(totalElapsed) : '—'}
+          </div>
+        </div>
+        <div>
           <span className="text-xs text-[var(--text-muted)]">Ngưỡng đạt</span>
           <div className="text-xl font-bold tabular-nums">{config.pass_threshold}</div>
         </div>
@@ -162,9 +171,9 @@ export function SppScoreForm({ payload, configJson, computed, onChange, onImageS
           stageLabel={`Stage ${stageIdx + 1}`}
           series={payload.stages[stageIdx].series}
           stageTotal={stageTotals[stageIdx]}
+          stageElapsed={stageElapsed[stageIdx]}
           maxSeriesScore={config.max_series_score}
           onUpdate={(i, patch) => updateSeries(stageIdx, i, patch)}
-          onImageSaved={onImageSaved}
           readOnly={readOnly}
         />
       ))}

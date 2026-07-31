@@ -314,6 +314,7 @@ export function Modal({
   children,
   wide,
   xl,
+  xl2,
 }: {
   open: boolean;
   onClose: () => void;
@@ -321,6 +322,7 @@ export function Modal({
   children: React.ReactNode;
   wide?: boolean;
   xl?: boolean;
+  xl2?: boolean;
 }) {
   if (!open) return null;
   return (
@@ -331,7 +333,7 @@ export function Modal({
       <div
         className={cn(
           'max-h-[90vh] w-full overflow-auto rounded-lg border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-lg)]',
-          xl ? 'max-w-4xl' : wide ? 'max-w-3xl' : 'max-w-lg',
+          xl2 ? 'max-w-5xl' : xl ? 'max-w-4xl' : wide ? 'max-w-3xl' : 'max-w-lg',
         )}
         onClick={(e) => e.stopPropagation()}
       >

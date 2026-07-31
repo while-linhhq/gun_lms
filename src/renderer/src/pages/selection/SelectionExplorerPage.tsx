@@ -43,9 +43,9 @@ function SelectionExplorerPanel({ mode }: { mode: SelectionExplorerMode }) {
 
 export function SelectionExplorerPage({ mode = 'setup' }: { mode?: SelectionExplorerMode }) {
   return (
-    <div className="grid min-h-[520px] grid-cols-1 gap-4 lg:grid-cols-[260px_minmax(0,1fr)]">
+    <div className="grid h-[calc(100vh-13.5rem)] min-h-[520px] grid-cols-1 gap-4 overflow-hidden lg:grid-cols-[260px_minmax(0,1fr)]">
       <SelectionTree />
-      <div className="min-w-0 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-4">
+      <div className="selection-scroll min-h-0 min-w-0 overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--bg)] p-4">
         <SelectionExplorerPanel mode={mode} />
       </div>
     </div>

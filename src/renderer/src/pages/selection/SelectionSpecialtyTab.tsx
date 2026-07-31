@@ -133,12 +133,12 @@ export function SelectionSpecialtyTab() {
           </p>
         </div>
         <Button size="sm" onClick={() => { setOpen(true); setErr(null); }}>
-          <Plus size={14} /> Thêm năm
+          <Plus size={14} /> Thêm nhóm Môn/Năm
         </Button>
       </div>
 
       {allSeasons.length === 0 ? (
-        <EmptyState title="Chưa có năm nào" hint="Thêm năm dương lịch cho Nam hoặc Nữ." />
+        <EmptyState title="Chưa có nhóm nào" hint="Thêm nhóm Môn/Năm cho Nam hoặc Nữ." />
       ) : (
         <div className="grid gap-6 lg:grid-cols-2">
           <YearGrid
@@ -160,7 +160,7 @@ export function SelectionSpecialtyTab() {
         Nam: {counts.male} năm · Nữ: {counts.female} năm
       </p>
 
-      <Modal open={open} onClose={() => setOpen(false)} title="Thêm năm dương lịch">
+      <Modal open={open} onClose={() => setOpen(false)} title="Thêm nhóm Môn/Năm">
         <div className="space-y-3">
           {err && <p className="text-sm text-red-500">{err}</p>}
           <div>

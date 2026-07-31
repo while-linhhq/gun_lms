@@ -6,6 +6,8 @@ import {
   defaultTargetForTemplate,
   sumSimShotScores,
   countSimInnerTens,
+  scoreFromNorm,
+  rescoreSimShots,
 } from '@shared/selection-scoring/simulated-targets';
 import { SimulatedTargetFace } from '@/components/selection/SimulatedTargetFace';
 import { Badge, Button, Modal, cn } from '@/components/ui';
@@ -45,12 +47,18 @@ export function SimTargetCell({
   const has = list.length > 0;
 
   const openModal = () => {
-    setDraft(list.map((s) => ({ ...s })));
+    setDraft(rescoreSimShots(target, list) ?? []);
     setOpen(true);
   };
 
+  const draftSum = draft.reduce(
+    (a, s) => a + scoreFromNorm(target, s.nx, s.ny).score,
+    0,
+  );
+
   const apply = () => {
-    const next = draft.length ? draft : null;
+    const rescored = rescoreSimShots(target, draft) ?? [];
+    const next = rescored.length ? rescored : null;
     onChange(next, {
       score: trial ? null : sumSimShotScores(next),
       innerTens: withInnerTens ? countSimInnerTens(next) : null,
@@ -93,30 +101,29 @@ export function SimTargetCell({
         open={open}
         onClose={() => setOpen(false)}
         title={`${target.nameVi} — ${label ?? 'Chấm trên bia'}`}
-        xl
+        xl2
       >
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <Badge color="gold">{target.code}</Badge>
             <span className="text-[var(--text-muted)]">{target.name}</span>
             <span className="tabular-nums font-semibold">
-              {draft.length} phát · Σ {draft.reduce((a, s) => a + s.score, 0)}
-              {withInnerTens ? ` · X ${draft.filter((s) => s.innerTen).length}` : ''}
+              {draft.length} phát · Σ {draftSum}
+              {withInnerTens ? ` · X ${draft.filter((s) => scoreFromNorm(target, s.nx, s.ny).innerTen).length}` : ''}
             </span>
           </div>
           <p className="text-xs text-[var(--text-muted)]">
             {readOnly
               ? 'Chỉ xem các phát đã chấm.'
-              : 'Click trên bia để đặt phát. Điểm loạt = tổng điểm các phát (tự điền vào form).'}
+              : 'Click trên bia để đặt phát. Chấm theo ISSF: viên chạm vòng cao hơn được điểm cao hơn (tính đường kính đạn).'}
           </p>
           <SimulatedTargetFace
             target={target}
             shots={draft}
-            onShotsChange={readOnly ? undefined : setDraft}
+            onShotsChange={readOnly ? undefined : (next) => setDraft(rescoreSimShots(target, next) ?? [])}
             interactive={!readOnly}
             readOnly={readOnly}
             maxShots={maxShots}
-            size={360}
           />
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setOpen(false)}>
@@ -124,7 +131,7 @@ export function SimTargetCell({
             </Button>
             {!readOnly && (
               <Button onClick={apply}>
-                Áp dụng{!trial ? ` · ${draft.reduce((a, s) => a + s.score, 0)} đ` : ''}
+                Áp dụng{!trial ? ` · ${draftSum} đ` : ''}
               </Button>
             )}
           </div>
