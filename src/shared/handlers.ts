@@ -21,7 +21,7 @@ import {
   updateSessionShootingDefaults,
 } from './equipment-inventory';
 import { athleteMatchesEventGender, isAthleteGenderKnown } from './selection-scoring/gender';
-import { computeRanks, computeScoreSheet } from './selection-scoring/compute';
+import { computeRanks, computeScoreSheet, effectivePass } from './selection-scoring/compute';
 import {
   aggregateContentResults,
   maxScoreHintForTemplate,
@@ -32,6 +32,8 @@ import { buildAthleteResultProfile, getLeaderboardRowForAthlete } from './select
 import { getTemplate } from './selection-scoring/registry';
 import { seedCompetitionEventsIfEmpty } from './selection-scoring/seed-events';
 import { seedSelectionHierarchyIfEmpty } from './selection-scoring/seed-hierarchy';
+import { normalizeSelectionAttempt } from './selection-scoring/analytics';
+import { buildAnalyticsAlerts, median, validateAlertSettings, type AnalyticsAlert, type AnalyticsSkillGroup, type AlertSettingsInput } from './athlete-analytics';
 
 export interface RunResult {
   lastInsertRowid: number;
@@ -1248,19 +1250,41 @@ export function createHandlers(db: DbLike): HandlerMap {
     const normalized = tpl.normalizePayload(payload, meta.config_json);
     const computed = computeScoreSheet(meta.scoring_template, normalized, meta.config_json);
 
-    const passEffective = Boolean(computed.passed);
-
+    if (passOverride?.pass_override !== undefined
+      && passOverride.pass_override !== null
+      && typeof passOverride.pass_override !== 'boolean') {
+      throw new Error('pass_override phải là boolean hoặc null');
+    }
+    const nextOverride = passOverride?.pass_override !== undefined
+      ? passOverride.pass_override
+      : row.pass_override === null
+        ? null
+        : row.pass_override === 1;
+    const nextReason = nextOverride === null
+      ? null
+      : passOverride?.pass_override_reason !== undefined
+        ? String(passOverride.pass_override_reason ?? '').trim()
+        : row.pass_override_reason;
+    if (nextOverride !== null && !nextReason) {
+      throw new Error('Lý do điều chỉnh là bắt buộc');
+    }
+    const passEffective = effectivePass(computed, {
+      pass_override: nextOverride,
+      pass_override_reason: nextReason,
+    });
     const computedOut = { ...computed, pass_effective: passEffective };
 
     db.prepare(`
       UPDATE selection_exam_participants
       SET score_payload_json = ?, score_computed_json = ?,
-          pass_override = NULL, pass_override_reason = NULL,
+          pass_override = ?, pass_override_reason = ?,
           updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
     `).run(
       JSON.stringify(normalized),
       JSON.stringify(computedOut),
+      nextOverride === null ? null : nextOverride ? 1 : 0,
+      nextReason,
       participantId,
     );
 
@@ -1539,7 +1563,9 @@ export function createHandlers(db: DbLike): HandlerMap {
         sep.rank,
         sep.attendance_status,
         sep.score_payload_json,
-        sep.score_computed_json
+        sep.score_computed_json,
+        sep.pass_override,
+        sep.pass_override_reason
       FROM selection_exam_participants sep
       JOIN selection_exams se ON se.id = sep.exam_id
       JOIN athletes a ON a.id = sep.athlete_id
@@ -1579,7 +1605,9 @@ export function createHandlers(db: DbLike): HandlerMap {
         sep.rank,
         sep.attendance_status,
         sep.score_payload_json,
-        sep.score_computed_json
+        sep.score_computed_json,
+        sep.pass_override,
+        sep.pass_override_reason
       FROM selection_exam_participants sep
       JOIN selection_exams se ON se.id = sep.exam_id
       JOIN athletes a ON a.id = sep.athlete_id
@@ -2796,6 +2824,175 @@ export function createHandlers(db: DbLike): HandlerMap {
       athleteCount, sessionCount, attendanceRate,
       ammoThisMonth: ammoRow.ammo,
       topImproved, topDeclined, lowStock,
+    };
+  };
+
+  // Coach athlete analytics: normalized selection attempts and linked training data.
+  type AnalyticsRow = {
+    participant_id: number; exam_id: number; exam_name: string; exam_date: string;
+    athlete_id: number; pass_override: number | null; score_payload_json: string | null;
+    score_computed_json: string | null; content_id: number; content_name: string;
+    scoring_template: string; config_json: string | null; legacy_event_id: number | null;
+    discipline_id: number | null; competition_name: string; full_name: string;
+    gender: string | null; skill_group: AnalyticsSkillGroup | null; status: string | null; avatar_path: string | null;
+  };
+  type Attempt = AnalyticsRow & ReturnType<typeof normalizeSelectionAttempt>;
+  const ANALYTICS_GROUPS: AnalyticsSkillGroup[] = ['group_1', 'group_2', 'group_3', 'unclassified'];
+  const roundAnalytics = (value: number | null): number | null => value == null || !Number.isFinite(value) ? null : Math.round(value * 10) / 10;
+  const groupOf = (value: unknown): AnalyticsSkillGroup => ANALYTICS_GROUPS.includes(value as AnalyticsSkillGroup) ? value as AnalyticsSkillGroup : 'unclassified';
+  const selectionAnalyticsRows = (): AnalyticsRow[] => db.prepare(`
+    SELECT sep.id AS participant_id, sep.exam_id, se.name AS exam_name, se.exam_date,
+      sep.athlete_id, sep.pass_override, sep.score_payload_json, sep.score_computed_json,
+      sc.id AS content_id, sc.name AS content_name, sc.scoring_template, sc.config_json,
+      sc.legacy_event_id, ce.discipline_id, a.full_name, a.gender, a.skill_group,
+      a.status, a.avatar_path, scomp.name AS competition_name
+    FROM selection_exam_participants sep
+    JOIN selection_exams se ON se.id = sep.exam_id
+    JOIN selection_contents sc ON sc.id = se.content_id
+    JOIN selection_competitions scomp ON scomp.id = sc.competition_id
+    JOIN athletes a ON a.id = sep.athlete_id
+    LEFT JOIN competition_events ce ON ce.id = sc.legacy_event_id
+  `).all() as AnalyticsRow[];
+  const normalizedAttempts = () => selectionAnalyticsRows().flatMap((row) => {
+    const attempt = normalizeSelectionAttempt(row);
+    return attempt ? [{ ...row, ...attempt }] : [];
+  });
+  const athleteOption = (row: Pick<AnalyticsRow, 'athlete_id' | 'full_name' | 'gender' | 'skill_group' | 'avatar_path'>) => ({
+    id: row.athlete_id, full_name: row.full_name, gender: row.gender, skill_group: groupOf(row.skill_group), avatar_path: row.avatar_path,
+  });
+  const ANALYTICS_DEFAULTS: Record<AnalyticsSkillGroup, AlertSettingsInput> = {
+    group_1: { skill_group: 'group_1', decline_streak_count: 3, below_group_median_percentage: 10, attendance_threshold_percentage: 80 },
+    group_2: { skill_group: 'group_2', decline_streak_count: 3, below_group_median_percentage: 10, attendance_threshold_percentage: 80 },
+    group_3: { skill_group: 'group_3', decline_streak_count: 3, below_group_median_percentage: 10, attendance_threshold_percentage: 80 },
+    unclassified: { skill_group: 'unclassified', decline_streak_count: 3, below_group_median_percentage: 10, attendance_threshold_percentage: 80 },
+  };
+  const analyticsGroupOrder = (group: string) => ANALYTICS_GROUPS.indexOf(group as AnalyticsSkillGroup);
+  const getSettings = (): AlertSettingsInput[] => {
+    const rows = db.prepare(`
+      SELECT skill_group, decline_streak_count, below_group_median_percentage, attendance_threshold_percentage
+      FROM analytics_alert_settings
+    `).all() as AlertSettingsInput[];
+    const byGroup = new Map(rows.map((row) => [row.skill_group, row]));
+    return ANALYTICS_GROUPS.map((group) => ({ ...ANALYTICS_DEFAULTS[group], ...(byGroup.get(group) ?? {}) }));
+  };
+  const settingsWithUpdatedAt = () => {
+    const rows = db.prepare(`
+      SELECT skill_group, decline_streak_count, below_group_median_percentage, attendance_threshold_percentage, updated_at
+      FROM analytics_alert_settings
+    `).all() as Array<AlertSettingsInput & { updated_at: string }>;
+    const byGroup = new Map(rows.map((row) => [row.skill_group, row]));
+    return ANALYTICS_GROUPS.map((group) => ({ ...ANALYTICS_DEFAULTS[group], updated_at: byGroup.get(group)?.updated_at ?? '', ...(byGroup.get(group) ?? {}) }));
+  };
+  const attendanceFor = (athleteId: number, disciplineId: number | null) => {
+    if (disciplineId == null) return null;
+    const rows = db.prepare(`SELECT sr.attendance_status FROM session_records sr JOIN sessions s ON s.id = sr.session_id WHERE sr.athlete_id = ? AND s.discipline_id = ?`).all(athleteId, disciplineId) as { attendance_status: string }[];
+    const counted = rows.filter((r) => ['present', 'late', 'absent', 'excused'].includes(r.attendance_status));
+    return counted.length ? counted.filter((r) => ['present', 'late'].includes(r.attendance_status)).length / counted.length * 100 : null;
+  };
+
+  h['analytics:selectionDashboard'] = () => {
+    const rows = normalizedAttempts();
+    const passRate = rows.length ? rows.filter((r) => r.passed).length / rows.length * 100 : null;
+    const average = rows.length ? rows.reduce((sum, r) => sum + r.percentage, 0) / rows.length : null;
+    return {
+      scored_exam_count: new Set(rows.map((r) => r.exam_id)).size,
+      scored_attempt_count: rows.length,
+      pass_rate: roundAnalytics(passRate),
+      average_percentage: roundAnalytics(average),
+    };
+  };
+
+  h['analytics:athleteOptions'] = (athleteId: number, contentId?: number) => {
+    if (!Number.isInteger(athleteId) || athleteId <= 0) throw new Error('athlete_id không hợp lệ');
+    const athlete = db.prepare(`SELECT id, full_name, gender, skill_group, avatar_path, status FROM athletes WHERE id = ?`).get(athleteId) as (Pick<AnalyticsRow, 'athlete_id' | 'full_name' | 'gender' | 'skill_group' | 'avatar_path'> & { id: number; status: string | null }) | undefined;
+    if (!athlete) throw new Error('Không tìm thấy VĐV');
+    const rows = normalizedAttempts();
+    const own = rows.filter((r) => r.athlete_id === athleteId);
+    const contents = [...new Set(own.map((r) => r.content_id))].map((id) => {
+      const row = own.find((r) => r.content_id === id)!;
+      return { id, name: row.content_name, scoring_template: row.template, valid_attempt_count: own.filter((r) => r.content_id === id).length };
+    }).sort((a, b) => a.name.localeCompare(b.name, 'vi') || a.id - b.id);
+    if (contentId != null && !contents.some((c) => c.id === contentId)) throw new Error('Nội dung không thuộc VĐV');
+    const selectedContent = contentId ?? contents[0]?.id;
+    const peers = selectedContent == null ? [] : [...new Map(rows.filter((r) => r.content_id === selectedContent && r.athlete_id !== athleteId && r.gender === athlete.gender && groupOf(r.skill_group) === groupOf(athlete.skill_group)).map((r) => [r.athlete_id, athleteOption(r)])).values()]
+      .filter((peer) => (db.prepare(`SELECT status FROM athletes WHERE id = ?`).get(peer.id) as { status: string | null } | undefined)?.status === 'active')
+      .sort((a, b) => a.full_name.localeCompare(b.full_name, 'vi') || a.id - b.id);
+    return { athlete: athleteOption({ athlete_id: athlete.id, full_name: athlete.full_name, gender: athlete.gender, skill_group: athlete.skill_group, avatar_path: athlete.avatar_path }), contents, compare_athletes: peers };
+  };
+
+  h['analytics:alertSettings:get'] = settingsWithUpdatedAt;
+  h['analytics:alertSettings:update'] = (raw: unknown) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !Array.isArray((raw as { settings?: unknown }).settings)) throw new Error('Payload cấu hình không hợp lệ');
+    const settings = (raw as { settings: unknown[] }).settings;
+    if (settings.length !== 4 || new Set(settings.map((x) => (x as AlertSettingsInput)?.skill_group)).size !== 4 || ANALYTICS_GROUPS.some((group) => !settings.some((x) => (x as AlertSettingsInput)?.skill_group === group))) throw new Error('Cấu hình phải gồm đúng bốn nhóm duy nhất');
+    const entries = settings.map((value) => {
+      const input = value as AlertSettingsInput;
+      const numeric = (rawValue: unknown, label: string) => {
+        if (typeof rawValue !== 'number' || !Number.isFinite(rawValue)) throw new Error(`${label} không hợp lệ`);
+        return rawValue;
+      };
+      return validateAlertSettings({
+        skill_group: input.skill_group,
+        decline_streak_count: numeric(input.decline_streak_count, 'Số lượt sa sút'),
+        below_group_median_percentage: numeric(input.below_group_median_percentage, 'Ngưỡng phần trăm'),
+        attendance_threshold_percentage: numeric(input.attendance_threshold_percentage, 'Ngưỡng phần trăm'),
+      });
+    });
+    db.transaction(() => {
+      const statement = db.prepare(`INSERT INTO analytics_alert_settings (skill_group, decline_streak_count, below_group_median_percentage, attendance_threshold_percentage, updated_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP) ON CONFLICT(skill_group) DO UPDATE SET decline_streak_count = excluded.decline_streak_count, below_group_median_percentage = excluded.below_group_median_percentage, attendance_threshold_percentage = excluded.attendance_threshold_percentage, updated_at = CURRENT_TIMESTAMP`);
+      entries.forEach((entry) => statement.run(entry.skill_group, entry.decline_streak_count, entry.below_group_median_percentage, entry.attendance_threshold_percentage));
+    })();
+    return settingsWithUpdatedAt();
+  };
+
+  h['analytics:athleteProfile'] = (payload: { athlete_id: number; content_id: number; compare_athlete_ids?: number[] }) => {
+    const athleteId = Number(payload?.athlete_id); const contentId = Number(payload?.content_id); const compareIds = payload?.compare_athlete_ids ?? [];
+    if (!Number.isInteger(athleteId) || athleteId <= 0 || !Number.isInteger(contentId) || contentId <= 0) throw new Error('ID không hợp lệ');
+    if (!Array.isArray(compareIds) || compareIds.some((id) => !Number.isInteger(id) || id <= 0)) throw new Error('ID VĐV đối chiếu không hợp lệ');
+    if (compareIds.length > 5) throw new Error('Tối đa 5 VĐV đối chiếu');
+    if (new Set(compareIds).size !== compareIds.length || compareIds.includes(athleteId)) throw new Error('Danh sách VĐV đối chiếu không hợp lệ');
+    const rows = normalizedAttempts();
+    const targetRows = rows.filter((r) => r.athlete_id === athleteId && r.content_id === contentId);
+    if (!targetRows.length) throw new Error('VĐV chưa có dữ liệu hợp lệ cho nội dung');
+    const target = targetRows[0];
+    const athlete = db.prepare(`SELECT id, full_name, gender, skill_group, avatar_path, status FROM athletes WHERE id = ?`).get(athleteId) as Pick<AnalyticsRow, 'full_name' | 'gender' | 'skill_group' | 'avatar_path'> & { id: number; status: string | null };
+    const peers = compareIds.map((id) => {
+      const peer = db.prepare(`SELECT id, full_name, gender, skill_group, avatar_path, status FROM athletes WHERE id = ?`).get(id) as (Pick<AnalyticsRow, 'full_name' | 'gender' | 'skill_group' | 'avatar_path'> & { id: number; status: string | null }) | undefined;
+      if (!peer || String(peer.status) !== 'active' || peer.gender !== athlete.gender || groupOf(peer.skill_group) !== groupOf(athlete.skill_group) || !rows.some((r) => r.athlete_id === id && r.content_id === contentId)) throw new Error('VĐV không đủ điều kiện đối chiếu');
+      return peer;
+    });
+    const eligibleIds = [...new Set(rows.filter((r) => r.content_id === contentId && r.status === 'active' && r.gender === athlete.gender && groupOf(r.skill_group) === groupOf(athlete.skill_group)).map((r) => r.athlete_id))];
+    const averages = eligibleIds.map((id) => { const attempts = rows.filter((r) => r.content_id === contentId && r.athlete_id === id); return attempts.reduce((sum, r) => sum + r.percentage, 0) / attempts.length; });
+    const groupMedian = averages.length >= 2 ? median(averages) : null;
+    const settings = getSettings().find((entry) => entry.skill_group === groupOf(athlete.skill_group))!;
+    const training = target.discipline_id == null ? [] : db.prepare(`SELECT s.id AS session_id, s.session_date, sr.performance_score AS score, sr.attendance_status FROM session_records sr JOIN sessions s ON s.id = sr.session_id WHERE sr.athlete_id = ? AND s.discipline_id = ? ORDER BY s.session_date ASC, s.id ASC, sr.id ASC`).all(athleteId, target.discipline_id) as { session_id: number; session_date: string; score: number | null; attendance_status: string }[];
+    const trainingScores = training.filter((r) => r.score != null && Number.isFinite(Number(r.score))).map((r) => Number(r.score));
+    const attendanceRate = attendanceFor(athleteId, target.discipline_id);
+    const orderedSelection = [...targetRows].sort((a, b) => a.exam_date.localeCompare(b.exam_date) || a.exam_id - b.exam_id || a.participant_id - b.participant_id);
+    const selectionPercentages = orderedSelection.map((r) => r.percentage);
+    const alerts = buildAnalyticsAlerts({ training_scores: trainingScores, selection_percentages: selectionPercentages, average_percentage: averages[eligibleIds.indexOf(athleteId)] ?? null, group_median_percentage: groupMedian, attendance_rate: attendanceRate, settings }).map((alert) => ({
+      ...alert,
+      actual: roundAnalytics(alert.actual),
+      threshold: roundAnalytics(alert.threshold),
+    }));
+    const alertCount = alerts.length;
+    const comparison = (id: number): any => {
+      const attempts = rows.filter((r) => r.athlete_id === id && r.content_id === contentId).sort((a, b) => a.exam_date.localeCompare(b.exam_date) || a.exam_id - b.exam_id || a.participant_id - b.participant_id);
+      const average = attempts.length ? attempts.reduce((sum, r) => sum + r.percentage, 0) / attempts.length : null;
+      const comparisonAthlete = id === athleteId ? athlete : peers.find((peer) => peer.id === id)!;
+      const ownAttendance = attendanceFor(id, target.discipline_id);
+      const ownTraining = target.discipline_id == null ? [] : db.prepare(`SELECT sr.performance_score AS score FROM session_records sr JOIN sessions s ON s.id = sr.session_id WHERE sr.athlete_id = ? AND s.discipline_id = ? ORDER BY s.session_date ASC, s.id ASC, sr.id ASC`).all(id, target.discipline_id) as { score: number | null }[];
+      const ownAlerts = buildAnalyticsAlerts({ training_scores: ownTraining.flatMap((r) => r.score != null && Number.isFinite(Number(r.score)) ? [Number(r.score)] : []), selection_percentages: attempts.map((r) => r.percentage), average_percentage: average, group_median_percentage: groupMedian, attendance_rate: ownAttendance, settings });
+      return { athlete_id: id, full_name: comparisonAthlete.full_name, average_percentage: roundAnalytics(average), latest_raw_score: attempts.at(-1)?.score ?? null, latest_max_score: attempts.at(-1)?.max_score ?? null, trend: attempts.length < 2 ? 'none' : attempts.at(-1)!.percentage > attempts[0].percentage ? 'up' : attempts.at(-1)!.percentage < attempts[0].percentage ? 'down' : 'flat', attendance_rate: roundAnalytics(ownAttendance), active_alert_count: ownAlerts.length };
+    };
+    return {
+      athlete: athleteOption({ athlete_id: athlete.id, full_name: athlete.full_name, gender: athlete.gender, skill_group: athlete.skill_group, avatar_path: athlete.avatar_path }),
+      content: { id: target.content_id, name: target.content_name, scoring_template: target.template, valid_attempt_count: targetRows.length, competition_name: target.competition_name, legacy_event_id: target.legacy_event_id, discipline_id: target.discipline_id },
+      metrics: { average_percentage: roundAnalytics(averages[eligibleIds.indexOf(athleteId)] ?? null), latest_raw_score: orderedSelection.at(-1)?.score ?? null, latest_max_score: orderedSelection.at(-1)?.max_score ?? null, pass_rate: roundAnalytics(targetRows.filter((r) => r.passed).length / targetRows.length * 100), attendance_rate: roundAnalytics(attendanceRate), active_alert_count: alertCount },
+      training_trend: training.filter((r) => r.score != null && Number.isFinite(Number(r.score))).map((r) => ({ session_id: r.session_id, session_date: r.session_date, score: Number(r.score) })),
+      selection_trend: orderedSelection.map((r) => ({ participant_id: r.participant_id, exam_id: r.exam_id, exam_name: r.exam_name, exam_date: r.exam_date, score: r.score, max_score: r.max_score, percentage: roundAnalytics(r.percentage)!, passed: r.passed })),
+      group_median_percentage: roundAnalytics(groupMedian), group_size: eligibleIds.length, alerts,
+      comparisons: [athleteId, ...compareIds].map(comparison), training_state: target.legacy_event_id == null || target.discipline_id == null ? 'unlinked_content' : training.length ? 'linked' : 'no_training_data',
     };
   };
 

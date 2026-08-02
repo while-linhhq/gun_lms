@@ -3,7 +3,7 @@ import {
   type ContentLeaderboardRow,
   type RawParticipantResultRow,
 } from './aggregate-results';
-import { compareRankComputed, computeScoreSheet } from './compute';
+import { compareRankComputed, computeScoreSheet, effectivePass } from './compute';
 import { getTemplate } from './registry';
 import { extractChartDataFromPayload, type TemplateChartData } from './result-charts';
 
@@ -63,7 +63,10 @@ function buildAttemptDetail(
     exam_date: row.exam_date,
     score,
     rank: row.rank,
-    passed: computed.passed === true,
+    passed: effectivePass(computed, {
+      pass_override: row.pass_override === null ? null : row.pass_override === 1,
+      pass_override_reason: row.pass_override_reason,
+    }),
     attendance_status: row.attendance_status,
     computed,
     chart: extractChartDataFromPayload(templateId, payloadRaw, configJson),

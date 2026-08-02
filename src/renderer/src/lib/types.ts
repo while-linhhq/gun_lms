@@ -662,6 +662,104 @@ export interface TeamCompareAthlete {
   main_discipline: string | null;
 }
 
+export type AnalyticsSkillGroup = 'group_1' | 'group_2' | 'group_3' | 'unclassified';
+
+export interface SelectionDashboardStats {
+  scored_exam_count: number;
+  scored_attempt_count: number;
+  pass_rate: number | null;
+  average_percentage: number | null;
+}
+
+export interface AnalyticsAthleteOption {
+  id: number;
+  full_name: string;
+  gender: string | null;
+  skill_group: AnalyticsSkillGroup;
+  avatar_path: string | null;
+}
+
+export interface AnalyticsContentOption {
+  id: number;
+  name: string;
+  scoring_template: 'APM' | 'SPP' | 'STP' | 'RFP';
+  valid_attempt_count: number;
+}
+
+export interface AthleteOptionsResponse {
+  athlete: AnalyticsAthleteOption;
+  contents: AnalyticsContentOption[];
+  compare_athletes: AnalyticsAthleteOption[];
+}
+
+export interface TrainingTrendPoint {
+  session_id: number;
+  session_date: string;
+  score: number;
+}
+
+export interface SelectionTrendPoint {
+  participant_id: number;
+  exam_id: number;
+  exam_name: string;
+  exam_date: string;
+  score: number;
+  max_score: number;
+  percentage: number;
+  passed: boolean;
+}
+
+export interface AthleteComparisonRow {
+  athlete_id: number;
+  full_name: string;
+  average_percentage: number | null;
+  latest_raw_score: number | null;
+  latest_max_score: number | null;
+  trend: 'up' | 'down' | 'flat' | 'none';
+  attendance_rate: number | null;
+  active_alert_count: number;
+}
+
+export interface AnalyticsAlert {
+  code: 'training_decline' | 'selection_decline' | 'below_group_median' | 'low_attendance';
+  message: string;
+  actual: number | null;
+  threshold: number | null;
+  streak_count?: number;
+}
+
+export interface AthleteAnalyticsProfile {
+  athlete: AnalyticsAthleteOption;
+  content: AnalyticsContentOption & {
+    competition_name: string;
+    legacy_event_id: number | null;
+    discipline_id: number | null;
+  };
+  metrics: {
+    average_percentage: number | null;
+    latest_raw_score: number | null;
+    latest_max_score: number | null;
+    pass_rate: number | null;
+    attendance_rate: number | null;
+    active_alert_count: number;
+  };
+  training_trend: TrainingTrendPoint[];
+  selection_trend: SelectionTrendPoint[];
+  group_median_percentage: number | null;
+  group_size: number;
+  alerts: AnalyticsAlert[];
+  comparisons: AthleteComparisonRow[];
+  training_state: 'linked' | 'unlinked_content' | 'no_training_data';
+}
+
+export interface AnalyticsAlertSettings {
+  skill_group: AnalyticsSkillGroup;
+  decline_streak_count: number;
+  below_group_median_percentage: number;
+  attendance_threshold_percentage: number;
+  updated_at: string;
+}
+
 export interface TeamReportData {
   team: TeamDetailed;
   members: TeamMemberRow[];

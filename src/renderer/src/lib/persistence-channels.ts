@@ -29,6 +29,7 @@ const SPECIAL_MUTATING_CHANNELS = new Set([
   'selectionExamParticipants:remove',
   'selectionExams:createForContent',
   'selectionExams:createWithParticipants',
+  'analytics:alertSettings:update',
 ]);
 
 export function isPersistedMutation(channel: string): boolean {

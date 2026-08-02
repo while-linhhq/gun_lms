@@ -12,7 +12,13 @@ import {
 } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
 import { useAppDialog } from '@/lib/app-dialog';
-import type { DashboardStats, AttendanceWeek, AmmoMonth, ScoreDiscipline } from '@/lib/types';
+import type {
+  DashboardStats,
+  AttendanceWeek,
+  AmmoMonth,
+  ScoreDiscipline,
+  SelectionDashboardStats,
+} from '@/lib/types';
 import {
   Card, HeroCard, PageHeader, Spinner, Badge, Button, ProgressBar,
 } from '@/components/ui';
@@ -170,6 +176,17 @@ export function DashboardPage() {
     enabled,
   });
 
+  const {
+    data: selectionStats,
+    isLoading: selectionLoading,
+    isError: selectionError,
+    refetch: refetchSelection,
+  } = useQuery({
+    queryKey: ['analytics', 'selectionDashboard'],
+    queryFn: () => ipc<SelectionDashboardStats>('analytics:selectionDashboard'),
+    enabled,
+  });
+
   if (isLoading && !data) return <Spinner />;
 
   if (!data) {
@@ -254,6 +271,56 @@ export function DashboardPage() {
           iconBg="bg-[var(--ring-red)]/12" iconColor="text-[var(--ring-red)]"
         />
       </div>
+
+      {/* ── Selection analytics ── */}
+      <section>
+        <ChartTitle sub="Tổng hợp kết quả các kỳ thi tuyển">Thi tuyển</ChartTitle>
+        {selectionLoading ? (
+          <Card className="min-h-36">
+            <Spinner />
+          </Card>
+        ) : selectionError || !selectionStats ? (
+          <Card className="flex min-h-36 flex-col items-center justify-center gap-3 p-5 text-center">
+            <p className="text-sm font-semibold text-[var(--text-muted)]">Không thể tải dữ liệu thi tuyển</p>
+            <Button variant="default" size="sm" onClick={() => void refetchSelection()}>
+              Thử lại
+            </Button>
+          </Card>
+        ) : (
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <StatCard
+              icon={Medal}
+              label="Số kỳ thi có điểm"
+              value={selectionStats.scored_exam_count}
+              iconBg="bg-[var(--ring-blue)]/12"
+              iconColor="text-[var(--ring-blue)]"
+            />
+            <StatCard
+              icon={Users}
+              label="Lượt VĐV đã chấm"
+              value={selectionStats.scored_attempt_count}
+              iconBg="bg-[var(--ring-green)]/12"
+              iconColor="text-[var(--ring-green)]"
+            />
+            <StatCard
+              icon={Target}
+              label="Tỷ lệ đạt"
+              value={selectionStats.pass_rate === null ? '—' : selectionStats.pass_rate}
+              suffix={selectionStats.pass_rate === null ? undefined : "%"}
+              iconBg="bg-[var(--gold)]/12"
+              iconColor="text-[var(--gold-deep)]"
+            />
+            <StatCard
+              icon={Percent}
+              label="Điểm trung bình"
+              value={selectionStats.average_percentage === null ? '—' : selectionStats.average_percentage}
+              suffix={selectionStats.average_percentage === null ? undefined : "%"}
+              iconBg="bg-[var(--ring-red)]/12"
+              iconColor="text-[var(--ring-red)]"
+            />
+          </div>
+        )}
+      </section>
 
       {/* ── Low stock alert ── */}
       {data.lowStock.length > 0 && (

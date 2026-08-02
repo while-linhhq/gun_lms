@@ -347,6 +347,25 @@ CREATE INDEX IF NOT EXISTS idx_sel_exams_date ON selection_exams(exam_date);
 CREATE INDEX IF NOT EXISTS idx_sel_part_exam ON selection_exam_participants(exam_id);
 CREATE INDEX IF NOT EXISTS idx_sel_part_athlete ON selection_exam_participants(athlete_id);
 
+CREATE TABLE IF NOT EXISTS analytics_alert_settings (
+  skill_group TEXT PRIMARY KEY,
+  decline_streak_count INTEGER NOT NULL DEFAULT 3,
+  below_group_median_percentage REAL NOT NULL DEFAULT 10,
+  attendance_threshold_percentage REAL NOT NULL DEFAULT 80,
+  updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+  CHECK (skill_group IN ('group_1', 'group_2', 'group_3', 'unclassified')),
+  CHECK (decline_streak_count >= 2),
+  CHECK (below_group_median_percentage BETWEEN 0 AND 100),
+  CHECK (attendance_threshold_percentage BETWEEN 0 AND 100)
+);
+INSERT OR IGNORE INTO analytics_alert_settings
+  (skill_group, decline_streak_count, below_group_median_percentage, attendance_threshold_percentage)
+VALUES
+  ('group_1', 3, 10, 80),
+  ('group_2', 3, 10, 80),
+  ('group_3', 3, 10, 80),
+  ('unclassified', 3, 10, 80);
+
 -- Plan board: skill group → competition (giải) → stage (giai đoạn) → training plans
 CREATE TABLE IF NOT EXISTS plan_competitions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

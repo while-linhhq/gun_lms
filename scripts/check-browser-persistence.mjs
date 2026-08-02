@@ -20,5 +20,7 @@ for (const channel of selectionMutations) {
 
 assert.equal(isPersistedMutation('selectionPool:listDetailed'), false);
 assert.equal(isPersistedMutation('selectionExams:getDetail'), false);
+assert.equal(isPersistedMutation('analytics:alertSettings:update'), true);
+assert.equal(isPersistedMutation('analytics:alertSettings:get'), false);
 
 console.log('Browser persistence channel check passed');

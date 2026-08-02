@@ -68,6 +68,8 @@ export interface RawParticipantResultRow {
   attendance_status: string;
   score_payload_json: string | null;
   score_computed_json: string | null;
+  pass_override: number | null;
+  pass_override_reason: string | null;
 }
 
 export function passThresholdForTemplate(
@@ -122,6 +124,12 @@ function resolveComputed(
   return {};
 }
 
+function effectivePassed(computed: Record<string, unknown>, row: RawParticipantResultRow): boolean {
+  if (row.pass_override !== null) return row.pass_override === 1;
+  if (typeof computed.pass_effective === 'boolean') return computed.pass_effective;
+  return computed.passed === true;
+}
+
 function isScoredAttempt(computed: Record<string, unknown>, templateId: string): boolean {
   const tpl = getTemplate(templateId);
   if (!tpl) return false;
@@ -151,7 +159,7 @@ export function aggregateContentResults(
   for (const row of rows) {
     const computed = resolveComputed(templateId, configJson, row);
     const score = tpl ? tpl.rankValue(computed) : 0;
-    const passed = computed.passed === true;
+    const passed = effectivePassed(computed, row);
     const attempt: ResultAttemptRow = {
       participant_id: row.participant_id,
       exam_id: row.exam_id,
