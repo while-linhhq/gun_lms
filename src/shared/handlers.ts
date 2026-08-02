@@ -35,7 +35,7 @@ import { seedSelectionHierarchyIfEmpty } from './selection-scoring/seed-hierarch
 import { normalizeSelectionAttempt } from './selection-scoring/analytics';
 import { buildAnalyticsAlerts, median, validateAlertSettings, type AnalyticsAlert, type AnalyticsSkillGroup, type AlertSettingsInput } from './athlete-analytics';
 import { normalizeAthleteTagName, validateAthleteTagColor, validateAthleteTagName, validateTagIds } from './athlete-tags';
-import type { SelectionParticipantUpdateInput } from './api-types';
+import type { SelectionParticipantUpdateInput, SessionRecordRow } from './api-types';
 
 export interface RunResult {
   lastInsertRowid: number;
@@ -94,10 +94,10 @@ export function createHandlers(db: DbLike): HandlerMap {
     }
     return map;
   };
-  const assertAttachableOwnedTagIds = (athleteId: number, raw: unknown, currentLinkedIds: number[]) => {
+  const assertAttachableOwnedTagIds = (athleteId: number, raw: unknown, currentLinkedIds: number[], tx: DbLike = db) => {
     const ids = validateTagIds(raw);
     if (!ids.length) return ids;
-    const rows = db.prepare(`SELECT id, athlete_id, is_active FROM athlete_tags WHERE id IN (${ids.map(() => '?').join(',')})`).all(...ids) as Array<{ id: number; athlete_id: number; is_active: number }>;
+    const rows = tx.prepare(`SELECT id, athlete_id, is_active FROM athlete_tags WHERE id IN (${ids.map(() => '?').join(',')})`).all(...ids) as Array<{ id: number; athlete_id: number; is_active: number }>;
     const byId = new Map(rows.map((row) => [row.id, row]));
     const current = new Set(currentLinkedIds);
     for (const id of ids) {
@@ -107,21 +107,24 @@ export function createHandlers(db: DbLike): HandlerMap {
     }
     return ids;
   };
-  const replaceTagIds = (table: 'selection_participant_tags' | 'session_record_tags', sourceColumn: 'participant_id' | 'session_record_id', sourceId: number, ids: number[]) => {
-    db.prepare(`DELETE FROM ${table} WHERE ${sourceColumn} = ?`).run(sourceId);
-    const insert = db.prepare(`INSERT INTO ${table} (${sourceColumn}, tag_id) VALUES (?, ?)`);
+  const replaceTagIds = (tx: DbLike, table: 'selection_participant_tags' | 'session_record_tags', sourceColumn: 'participant_id' | 'session_record_id', sourceId: number, ids: number[]) => {
+    tx.prepare(`DELETE FROM ${table} WHERE ${sourceColumn} = ?`).run(sourceId);
+    const insert = tx.prepare(`INSERT INTO ${table} (${sourceColumn}, tag_id) VALUES (?, ?)`);
     for (const tagId of ids) insert.run(sourceId, tagId);
     return ids;
   };
   const replaceTags = (table: 'selection_participant_tags' | 'session_record_tags', sourceColumn: 'participant_id' | 'session_record_id', sourceId: number, athleteId: number, raw: unknown) => {
     const current = db.prepare(`SELECT tag_id FROM ${table} WHERE ${sourceColumn} = ?`).all(sourceId) as Array<{ tag_id: number }>;
     const ids = assertAttachableOwnedTagIds(athleteId, raw, current.map((row) => row.tag_id));
-    return replaceTagIds(table, sourceColumn, sourceId, ids);
+    return replaceTagIds(db, table, sourceColumn, sourceId, ids);
   };
   const replaceSelectionParticipantTags = (participantId: number, athleteId: number, raw: unknown) =>
     replaceTags('selection_participant_tags', 'participant_id', participantId, athleteId, raw);
-  const replaceSessionRecordTags = (recordId: number, athleteId: number, raw: unknown) =>
-    replaceTags('session_record_tags', 'session_record_id', recordId, athleteId, raw);
+  const replaceSessionRecordTags = (tx: DbLike, recordId: number, athleteId: number, raw: unknown) => {
+    const current = tx.prepare(`SELECT tag_id FROM session_record_tags WHERE session_record_id = ?`).all(recordId) as Array<{ tag_id: number }>;
+    const ids = assertAttachableOwnedTagIds(athleteId, raw, current.map((row) => row.tag_id), tx);
+    return replaceTagIds(tx, 'session_record_tags', 'session_record_id', recordId, ids);
+  };
 
   // ---- Generic CRUD builder ----
   function crud(entity: string, table: string, columns: string[]) {
@@ -2164,8 +2167,8 @@ export function createHandlers(db: DbLike): HandlerMap {
       throw new Error('Trạng thái điểm danh không hợp lệ');
     }
     const lateMinutes = validateNonNegativeInteger(p.late_minutes, 'Số phút đi trễ', 0);
-    const performanceScore = p.performance_score == null ? null : Number(p.performance_score);
-    if (performanceScore != null && !Number.isFinite(performanceScore)) throw new Error('Điểm đánh giá không hợp lệ');
+    const performanceScore = p.performance_score == null ? null : p.performance_score;
+    if (performanceScore !== null && (typeof performanceScore !== 'number' || !Number.isFinite(performanceScore))) throw new Error('Điểm đánh giá không hợp lệ');
     const liveAmmo = validateNonNegativeInteger(p.live_ammo, 'Đạn thật', 0);
     const dryFire = validateNonNegativeInteger(p.dry_fire, 'Bắn khô', 0);
     const scoreDetailJson = validateNullableString(p.score_detail_json, 'Chi tiết điểm');
@@ -2222,7 +2225,7 @@ export function createHandlers(db: DbLike): HandlerMap {
     };
   };
 
-  const saveValidatedSessionRecord = (tx: DbLike, payload: ValidatedSessionRecord): Record<string, unknown> => {
+  const saveValidatedSessionRecord = (tx: DbLike, payload: ValidatedSessionRecord): SessionRecordRow => {
     let recordId = payload.id;
     if (recordId !== null) {
       tx.prepare(`
@@ -2255,8 +2258,8 @@ export function createHandlers(db: DbLike): HandlerMap {
       const ins = tx.prepare(`INSERT INTO record_errors (session_record_id, error_id, severity, note) VALUES (?, ?, ?, ?)`);
       for (const error of payload.errors) ins.run(recordId, error.error_id, error.severity, error.note);
     }
-    if (payload.tag_ids !== undefined) replaceTagIds('session_record_tags', 'session_record_id', recordId, payload.tag_ids);
-    return tx.prepare(`SELECT * FROM session_records WHERE id = ?`).get(recordId) as Record<string, unknown>;
+    if (payload.tag_ids !== undefined) replaceSessionRecordTags(tx, recordId, payload.athlete_id, payload.tag_ids);
+    return tx.prepare(`SELECT * FROM session_records WHERE id = ?`).get(recordId) as SessionRecordRow;
   };
 
   h['sessionRecords:saveBatch'] = (raw: unknown) => {
