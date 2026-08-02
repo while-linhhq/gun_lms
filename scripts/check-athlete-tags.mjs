@@ -89,6 +89,23 @@ try {
   const fixture = seedAthleteTagFixtures(db, handlers);
   const { athleteA, athleteB, examId, participantId, sessionId, recordId, validPayload, changedPayload } = fixture;
   const first = handlers['athleteTags:create']({ athlete_id: athleteA, name: ' Phong  độ tốt ', color: 'green' });
+  const recordB = Number(db.prepare("INSERT INTO session_records (session_id, athlete_id, attendance_status, performance_score) VALUES (?, ?, 'present', 70)").run(sessionId, athleteB).lastInsertRowid);
+  const batchRows = handlers['sessionRecords:saveBatch']([
+    { id: recordId, session_id: sessionId, athlete_id: athleteA, attendance_status: 'present', performance_score: 80, coach_comment: 'Tốt', tag_ids: [first.id] },
+    { id: recordB, session_id: sessionId, athlete_id: athleteB, attendance_status: 'present', performance_score: 70, coach_comment: 'Ổn', tag_ids: [] },
+  ]);
+  assert.equal(batchRows.length, 2);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM session_records WHERE session_id = ?').get(sessionId).n, 2);
+  const beforeA = db.prepare('SELECT performance_score, coach_comment FROM session_records WHERE id = ?').get(recordId);
+  assert.throws(() => handlers['sessionRecords:saveBatch']([
+    { id: recordId, session_id: sessionId, athlete_id: athleteA, attendance_status: 'present', performance_score: 10, coach_comment: 'Rollback', tag_ids: [first.id] },
+    { id: recordB, session_id: sessionId, athlete_id: athleteB, attendance_status: 'present', performance_score: 20, coach_comment: 'Sai tag', tag_ids: [first.id] },
+  ]), /không thuộc VĐV/);
+  assert.deepEqual(db.prepare('SELECT performance_score, coach_comment FROM session_records WHERE id = ?').get(recordId), beforeA);
+  assert.throws(() => handlers['sessionRecords:save']({ id: recordId, session_id: sessionId, athlete_id: athleteB }), /athlete_id không khớp/);
+  assert.throws(() => handlers['sessionRecords:save']({ id: recordId, session_id: sessionId + 1, athlete_id: athleteA }), /session_id không khớp/);
+  assert.doesNotThrow(() => handlers['sessionRecords:save']({ id: recordId, session_id: sessionId, athlete_id: athleteA, coach_comment: 'Giữ tag' }));
+  assert.deepEqual(handlers['sessionRecords:listBySession'](sessionId).find((row) => row.id === recordId).tags.map((tag) => tag.id), [first.id]);
   const same = handlers['athleteTags:create']({ athlete_id: athleteA, name: 'phong độ tốt', color: 'red' });
   assert.equal(same.id, first.id);
   assert.equal(same.color, 'green');
@@ -137,8 +154,8 @@ try {
   const participantB = Number(db.prepare('INSERT INTO selection_exam_participants (exam_id, athlete_id, score_payload_json) VALUES (?, ?, ?)').run(examId, athleteB, JSON.stringify(validPayload)).lastInsertRowid);
   assert.throws(() => handlers['selectionExamParticipants:update'](participantB, { tag_ids: [archived.id] }), /không thuộc VĐV/);
   db.prepare('INSERT INTO selection_participant_tags (participant_id, tag_id) VALUES (?, ?)').run(participantB, first.id);
-  const recordB = Number(db.prepare('INSERT INTO session_records (session_id, athlete_id, attendance_status, performance_score) VALUES (?, ?, \'present\', 70)').run(sessionId, athleteB).lastInsertRowid);
-  db.prepare('INSERT INTO session_record_tags (session_record_id, tag_id) VALUES (?, ?)').run(recordB, trainingTag.id);
+  const secondRecordB = Number(db.prepare('INSERT INTO session_records (session_id, athlete_id, attendance_status, performance_score) VALUES (?, ?, \'present\', 70)').run(sessionId, athleteB).lastInsertRowid);
+  db.prepare('INSERT INTO session_record_tags (session_record_id, tag_id) VALUES (?, ?)').run(secondRecordB, trainingTag.id);
   assert.equal(handlers['athleteTags:list']({ athlete_id: athleteA }).find((tag) => tag.id === first.id).usage_count, 1);
   assert.equal(handlers['athleteTags:list']({ athlete_id: athleteA }).find((tag) => tag.id === trainingTag.id).usage_count, 1);
   const summary = handlers['athleteTags:summary']({ athlete_id: athleteA });

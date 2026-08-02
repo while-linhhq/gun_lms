@@ -102,6 +102,9 @@ export interface SessionRecordSaveInput {
   errors?: Array<{ error_id: number; severity?: string; note?: string | null }>;
   tag_ids?: number[];
 }
+export type SessionRecordSaveBatchInput = SessionRecordSaveInput[];
+export type SessionRecordSaveOutput = SessionRecordDetailRow;
+export type SessionRecordSaveBatchOutput = SessionRecordDetailRow[];
 
 export interface TeamRow {
   id: number;

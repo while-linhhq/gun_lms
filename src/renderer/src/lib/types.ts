@@ -175,6 +175,25 @@ export interface SessionRecordRow {
   tags: EvaluationTag[];
 }
 
+export interface SessionRecordSaveInput {
+  id?: number;
+  session_id: number;
+  athlete_id: number;
+  attendance_status?: string;
+  late_minutes?: number;
+  performance_score?: number | null;
+  score_detail_json?: string | null;
+  live_ammo?: number;
+  dry_fire?: number;
+  confirm_photo_path?: string | null;
+  coach_comment?: string | null;
+  errors?: Array<{ error_id: number; severity?: string; note?: string | null }>;
+  tag_ids?: number[];
+}
+export type SessionRecordSaveBatchInput = SessionRecordSaveInput[];
+export type SessionRecordSaveOutput = SessionRecordDetailRow;
+export type SessionRecordSaveBatchOutput = SessionRecordDetailRow[];
+
 export interface TrainingYearRow {
   id: number;
   year: number;
