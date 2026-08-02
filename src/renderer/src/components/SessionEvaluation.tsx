@@ -35,6 +35,7 @@ interface RecordDraft {
   athlete_name: string;
   avatar_path: string | null;
   attendance_status: string;
+  late_minutes: number;
   score_values: Record<string, string>;
   live_ammo: string;
   dry_fire: string;
@@ -139,6 +140,7 @@ export function SessionEvaluation({
         athlete_name: a.full_name || 'VĐV',
         avatar_path: a.avatar_path ?? null,
         attendance_status: rec?.attendance_status ?? 'present',
+        late_minutes: rec?.late_minutes ?? 0,
         score_values: scoreValues,
         live_ammo: rec?.live_ammo != null ? String(rec.live_ammo) : '',
         dry_fire: rec?.dry_fire != null ? String(rec.dry_fire) : '',
@@ -160,6 +162,7 @@ export function SessionEvaluation({
         }
         const draftDirty =
           p.attendance_status !== out[id].attendance_status
+          || p.late_minutes !== out[id].late_minutes
           || p.coach_comment !== out[id].coach_comment
           || p.live_ammo !== out[id].live_ammo
           || p.dry_fire !== out[id].dry_fire
@@ -170,6 +173,7 @@ export function SessionEvaluation({
             ...out[id],
             id: p.id ?? out[id].id,
             attendance_status: p.attendance_status,
+            late_minutes: p.late_minutes,
             score_values: p.score_values,
             live_ammo: p.live_ammo,
             dry_fire: p.dry_fire,
@@ -244,6 +248,7 @@ export function SessionEvaluation({
       session_id: sessionId,
       athlete_id: d.athlete_id,
       attendance_status: d.attendance_status,
+      late_minutes: d.late_minutes,
       performance_score: absent ? null : calcPerformanceScore(d.score_values),
       score_detail_json: absent ? null : stringifyScoreValues(d.score_values),
       live_ammo: absent ? 0 : (d.live_ammo === '' ? 0 : Number(d.live_ammo)),
@@ -273,6 +278,7 @@ export function SessionEvaluation({
           session_id: sessionId,
           athlete_id: d.athlete_id,
           attendance_status: d.attendance_status,
+          late_minutes: d.late_minutes,
           performance_score: absent ? null : calcPerformanceScore(d.score_values),
           score_detail_json: absent ? null : stringifyScoreValues(d.score_values),
           live_ammo: absent ? 0 : (d.live_ammo === '' ? 0 : Number(d.live_ammo)),
@@ -304,7 +310,11 @@ export function SessionEvaluation({
       onAfterSave?.();
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : 'Không lưu được đánh giá';
-      setSaveError(message);
+      const rowMatch = message.match(/(?:row|index|dòng)\s*(\d+)/i);
+      const rowIndex = rowMatch ? Number(rowMatch[1]) : -1;
+      const athleteName = rowIndex >= 0 ? snapshot[rowIndex]?.athlete_name : undefined;
+      const context = athleteName ? `${athleteName}: ` : snapshot.length === 1 ? `${snapshot[0].athlete_name}: ` : '';
+      setSaveError(`${context}${message}`);
       if (/đã bị ẩn|tag.*ẩn|tag.*inactive|tag.*archiv/i.test(message)) {
         await Promise.all(snapshot.map((d) => qc.invalidateQueries({ queryKey: ['athleteTags', 'list', d.athlete_id] })));
       }

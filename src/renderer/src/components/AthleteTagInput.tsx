@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ATHLETE_TAG_COLORS } from '@shared/athlete-tags';
 import type { AthleteTagColor } from '@shared/athlete-tags';
@@ -82,6 +82,13 @@ export function AthleteTagInput({
   const activeTag = activeIndex == null ? null : suggestions[activeIndex] ?? null;
   const describedBy = error || localError ? `${descriptionId} ${errorId}` : descriptionId;
 
+  useEffect(() => {
+    if (!disabled) return;
+    setOpen(false);
+    setPendingName(null);
+    setActiveIndex(null);
+  }, [disabled]);
+
   const create = useMutation({
     mutationFn: (color: AthleteTagColor) => ipc<AthleteTag>('athleteTags:create', {
       athlete_id: athleteId,
@@ -109,6 +116,7 @@ export function AthleteTagInput({
   };
 
   const addTag = (tag: EvaluationTag) => {
+    if (disabled) return;
     if (selectedIds.has(tag.id)) {
       setInput('');
       setOpen(false);
@@ -128,6 +136,7 @@ export function AthleteTagInput({
   };
 
   const handleEnter = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (disabled) return;
     const result = resolveAthleteTagEnterAction({
       isComposing: event.nativeEvent.isComposing,
       exactMatch: findExactAthleteTag(catalog, input),
@@ -205,7 +214,7 @@ export function AthleteTagInput({
           aria-describedby={describedBy}
           aria-activedescendant={activeTag ? `${listId}-${activeTag.id}` : undefined}
           placeholder="Thêm tag đánh giá"
-          onFocus={() => { setOpen(true); setLocalError(''); }}
+          onFocus={() => { if (!disabled) { setOpen(true); setLocalError(''); } }}
           onChange={(event) => {
             setInput(event.target.value);
             setOpen(true);
@@ -222,10 +231,11 @@ export function AthleteTagInput({
                 id={`${listId}-${tag.id}`}
                 type="button"
                 role="option"
+                disabled={disabled}
                 aria-selected={activeIndex === index}
                 className={cn('flex w-full items-center rounded px-2 py-1.5 text-left text-sm hover:bg-[var(--bg-hover)]', activeIndex === index && 'bg-[var(--bg-hover)]')}
                 onMouseDown={(event) => event.preventDefault()}
-                onClick={() => addTag(tag)}
+                onClick={() => { if (!disabled) addTag(tag); }}
               >
                 <span className={cn('mr-2 h-2.5 w-2.5 rounded-full', COLOR_CLASSES[tag.color].split(' ')[0])} aria-hidden="true" />
                 <span>{tag.name}</span>
@@ -253,9 +263,9 @@ export function AthleteTagInput({
                 key={color}
                 type="button"
                 size="sm"
-                disabled={create.isPending}
+                disabled={disabled || create.isPending}
                 className={cn('justify-start', COLOR_CLASSES[color])}
-                onClick={() => create.mutate(color)}
+                onClick={() => { if (!disabled) create.mutate(color); }}
               >
                 <span className={cn('h-2.5 w-2.5 rounded-full', COLOR_CLASSES[color].split(' ')[0])} aria-hidden="true" />
                 {COLOR_LABELS[color]}
