@@ -1,5 +1,57 @@
 // Renderer-side domain types mirroring DB rows (snake_case as returned by better-sqlite3).
 
+export const ATHLETE_TAG_COLORS = [
+  'red', 'orange', 'yellow', 'green',
+  'blue', 'purple', 'pink', 'teal',
+] as const;
+
+export type AthleteTagColor = (typeof ATHLETE_TAG_COLORS)[number];
+
+export interface EvaluationTag {
+  id: number;
+  name: string;
+  color: AthleteTagColor;
+  is_active: boolean;
+}
+
+export interface AthleteTag extends EvaluationTag {
+  athlete_id: number;
+  usage_count: number;
+  last_used_at: string | null;
+}
+
+export interface AthleteTagSummary {
+  id: number;
+  name: string;
+  color: AthleteTagColor;
+  usage_count: number;
+  selection_usage_count: number;
+  training_usage_count: number;
+  last_used_at: string | null;
+}
+
+export interface TaggedSelectionHistoryItem {
+  participant_id: number;
+  exam_id: number;
+  exam_date: string;
+  exam_name: string;
+  content_name: string;
+  score_computed_json: string | null;
+  note: string | null;
+  tags: EvaluationTag[];
+}
+
+export interface TaggedTrainingHistoryItem {
+  session_record_id: number;
+  session_id: number;
+  session_date: string;
+  discipline_name: string;
+  performance_score: number | null;
+  coach_comment: string | null;
+  tags: EvaluationTag[];
+}
+
+
 export interface TeamRow {
   id: number;
   name: string;
@@ -99,6 +151,7 @@ export interface SessionRecordRow {
   dry_fire: number | null;
   confirm_photo_path: string | null;
   coach_comment: string | null;
+  tags: EvaluationTag[];
 }
 
 export interface TrainingYearRow {
@@ -610,6 +663,7 @@ export interface SelectionExamSummary {
   score_payload_json: string;
   pass_override: number | null;
   participant_note: string | null;
+  tags: EvaluationTag[];
 }
 
 export interface AthleteProfile {
