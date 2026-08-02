@@ -117,6 +117,12 @@ try {
   assert.throws(() => handlers['selectionExamParticipants:update'](participantId, { score_payload: changedPayload, tag_ids: [otherOwner.id] }), /không thuộc/);
   assert.deepEqual(db.prepare('SELECT score_payload_json, note FROM selection_exam_participants WHERE id = ?').get(participantId), beforeAtomic);
   assert.throws(() => handlers['selectionExamParticipants:update'](participantId, { tag_ids: [first.id, first.id] }), /không được trùng/);
+  assert.deepEqual(db.prepare('SELECT score_payload_json, note FROM selection_exam_participants WHERE id = ?').get(participantId), beforeAtomic);
+  assert.throws(() => handlers['selectionExamParticipants:update'](participantId, {
+    score_payload: changedPayload,
+    tag_ids: Array.from({ length: 11 }, (_, i) => i + 1),
+  }), /Tối đa 10/);
+  assert.deepEqual(db.prepare('SELECT score_payload_json, note FROM selection_exam_participants WHERE id = ?').get(participantId), beforeAtomic);
   const archived = handlers['athleteTags:create']({ athlete_id: athleteA, name: 'Đã ẩn', color: 'orange' });
   assert.doesNotThrow(() => handlers['selectionExamParticipants:update'](participantId, { tag_ids: [first.id, archived.id] }));
   handlers['athleteTags:archive']({ tag_id: archived.id });
@@ -124,7 +130,10 @@ try {
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM selection_participant_tags WHERE participant_id = ?').get(participantId).n, 2);
   assert.doesNotThrow(() => handlers['selectionExamParticipants:update'](participantId, { tag_ids: [] }));
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM selection_participant_tags WHERE participant_id = ?').get(participantId).n, 0);
+  assert.throws(() => handlers['selectionExamParticipants:update'](participantId, { tag_ids: [archived.id] }), /đã bị ẩn/);
   handlers['selectionExamParticipants:update'](participantId, { tag_ids: [first.id] });
+  assert.doesNotThrow(() => handlers['selectionExamParticipants:update'](participantId, { note: 'Giữ tag' }));
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM selection_participant_tags WHERE participant_id = ?').get(participantId).n, 1);
   const participantB = Number(db.prepare('INSERT INTO selection_exam_participants (exam_id, athlete_id, score_payload_json) VALUES (?, ?, ?)').run(examId, athleteB, JSON.stringify(validPayload)).lastInsertRowid);
   assert.throws(() => handlers['selectionExamParticipants:update'](participantB, { tag_ids: [archived.id] }), /không thuộc VĐV/);
   db.prepare('INSERT INTO selection_participant_tags (participant_id, tag_id) VALUES (?, ?)').run(participantB, first.id);

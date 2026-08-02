@@ -35,6 +35,7 @@ import { seedSelectionHierarchyIfEmpty } from './selection-scoring/seed-hierarch
 import { normalizeSelectionAttempt } from './selection-scoring/analytics';
 import { buildAnalyticsAlerts, median, validateAlertSettings, type AnalyticsAlert, type AnalyticsSkillGroup, type AlertSettingsInput } from './athlete-analytics';
 import { normalizeAthleteTagName, validateAthleteTagColor, validateAthleteTagName, validateTagIds } from './athlete-tags';
+import type { SelectionParticipantUpdateInput } from './api-types';
 
 export interface RunResult {
   lastInsertRowid: number;
@@ -1976,15 +1977,14 @@ export function createHandlers(db: DbLike): HandlerMap {
     return { id: examId };
   };
 
-  h['selectionExamParticipants:update'] = (participantId: number, payload: Record<string, unknown>) => {
+  h['selectionExamParticipants:update'] = (participantId: number, payload: SelectionParticipantUpdateInput) => {
     const existing = db.prepare(`SELECT * FROM selection_exam_participants WHERE id = ?`).get(participantId) as
       (Record<string, unknown> & { athlete_id: number; exam_id: number; pass_override: number | null; pass_override_reason: string | null; score_payload_json: string }) | undefined;
     if (!existing) throw new Error('Không tìm thấy phiếu');
 
-    const affectsRanking = 'attendance_status' in payload || 'score_payload' in payload
-      || 'score_payload_json' in payload || 'pass_override' in payload;
+    const affectsRanking = 'attendance_status' in payload || 'score_payload' in payload || 'pass_override' in payload;
     return db.transaction(() => {
-      if ('tag_ids' in payload) replaceSelectionParticipantTags(participantId, existing.athlete_id, payload.tag_ids);
+      if (Object.prototype.hasOwnProperty.call(payload, 'tag_ids')) replaceSelectionParticipantTags(participantId, existing.athlete_id, payload.tag_ids);
       if ('attendance_status' in payload) {
         const status = payload.attendance_status;
         if (typeof status !== 'string' || !['pending', 'present', 'absent', 'excused', 'incomplete', 'disqualified'].includes(status)) {
