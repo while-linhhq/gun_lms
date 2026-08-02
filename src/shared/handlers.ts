@@ -1581,15 +1581,17 @@ export function createHandlers(db: DbLike): HandlerMap {
           SELECT spt.tag_id, se.exam_date AS used_at
           FROM selection_participant_tags spt JOIN selection_exam_participants sep ON sep.id = spt.participant_id
           JOIN selection_exams se ON se.id = sep.exam_id
+          WHERE sep.athlete_id = ?
           UNION ALL
           SELECT srt.tag_id, s.session_date AS used_at
           FROM session_record_tags srt JOIN session_records sr ON sr.id = srt.session_record_id
           JOIN sessions s ON s.id = sr.session_id
+          WHERE sr.athlete_id = ?
         ) usage GROUP BY tag_id
       ) u ON u.tag_id = t.id
       WHERE t.athlete_id = ? ${includeInactive ? '' : 'AND t.is_active = 1'}
       ORDER BY (u.last_used_at IS NULL), u.last_used_at DESC, t.id ASC
-    `).all(athleteId) as Array<Record<string, unknown>>;
+    `).all(athleteId, athleteId, athleteId) as Array<Record<string, unknown>>;
     return rows.map((row) => ({ ...row, is_active: Boolean(row.is_active) }));
   };
 
@@ -1655,17 +1657,22 @@ export function createHandlers(db: DbLike): HandlerMap {
       LEFT JOIN (
         SELECT spt.tag_id, COUNT(*) AS selection_usage_count, MAX(se.exam_date) AS last_selection_date
         FROM selection_participant_tags spt JOIN selection_exam_participants sep ON sep.id = spt.participant_id
-        JOIN selection_exams se ON se.id = sep.exam_id WHERE sep.athlete_id = ? GROUP BY spt.tag_id
+        JOIN selection_exams se ON se.id = sep.exam_id
+        WHERE sep.athlete_id = ? AND (? IS NULL OR spt.tag_id = ?)
+        GROUP BY spt.tag_id
       ) s ON s.tag_id = t.id
       LEFT JOIN (
         SELECT srt.tag_id, COUNT(*) AS training_usage_count, MAX(s.session_date) AS last_training_date
         FROM session_record_tags srt JOIN session_records sr ON sr.id = srt.session_record_id
-        JOIN sessions s ON s.id = sr.session_id WHERE sr.athlete_id = ? GROUP BY srt.tag_id
+        JOIN sessions s ON s.id = sr.session_id
+        WHERE sr.athlete_id = ? AND (? IS NULL OR srt.tag_id = ?)
+        GROUP BY srt.tag_id
       ) tr ON tr.tag_id = t.id
+
       WHERE t.athlete_id = ? AND t.is_active = 1 ${filter}
         AND (COALESCE(s.selection_usage_count, 0) + COALESCE(tr.training_usage_count, 0)) > 0
       ORDER BY last_used_at DESC, t.id ASC
-    `).all(athleteId, athleteId, ...params);
+    `).all(athleteId, tagId, tagId, athleteId, tagId, tagId, ...params);
   };
 
   h['selectionExams:listDetailed'] = (filter?: { team_id?: number; content_id?: number }) => {
@@ -1990,11 +1997,10 @@ export function createHandlers(db: DbLike): HandlerMap {
       (Record<string, unknown> & { athlete_id: number }) | undefined;
     if (!existing) throw new Error('Không tìm thấy phiếu');
 
-    if ('tag_ids' in payload) {
-      db.transaction(() => {
-        replaceTags('selection_participant_tags', 'participant_id', participantId, existing.athlete_id, payload.tag_ids);
-      })();
-    }
+    return db.transaction(() => {
+      if ('tag_ids' in payload) {
+        replaceSelectionParticipantTags(participantId, existing.athlete_id, payload.tag_ids);
+      }
 
     if ('attendance_status' in payload) {
       db.prepare(`
@@ -2041,7 +2047,8 @@ export function createHandlers(db: DbLike): HandlerMap {
       });
     }
 
-    return db.prepare(`SELECT * FROM selection_exam_participants WHERE id = ?`).get(participantId);
+      return db.prepare(`SELECT * FROM selection_exam_participants WHERE id = ?`).get(participantId);
+    })();
   };
 
   h['selectionExamParticipants:addAthletes'] = (examId: number, athleteIds: number[]) => {

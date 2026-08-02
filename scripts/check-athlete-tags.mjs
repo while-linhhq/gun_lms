@@ -111,12 +111,25 @@ try {
   handlers['sessionRecords:save']({ id: recordId, session_id: sessionId, athlete_id: athleteA, tag_ids: [trainingTag.id] });
   assert.deepEqual(handlers['selectionExams:getDetail'](examId).participants[0].tags.map((tag) => tag.id), [first.id]);
   assert.deepEqual(handlers['sessionRecords:listBySession'](sessionId)[0].tags.map((tag) => tag.id), [trainingTag.id]);
+  assert.throws(() => handlers['selectionExamParticipants:update'](participantId, { score_payload: changedPayload, pass_override: true, tag_ids: [trainingTag.id] }), /Lý do điều chỉnh là bắt buộc/);
+  assert.deepEqual(handlers['selectionExams:getDetail'](examId).participants[0].tags.map((tag) => tag.id), [first.id]);
   assert.throws(() => handlers['selectionExamParticipants:update'](participantId, { score_payload: changedPayload, tag_ids: [otherOwner.id] }), /không thuộc/);
+  const participantB = Number(db.prepare('INSERT INTO selection_exam_participants (exam_id, athlete_id, score_payload_json) VALUES (?, ?, ?)').run(examId, athleteB, JSON.stringify(validPayload)).lastInsertRowid);
+  db.prepare('INSERT INTO selection_participant_tags (participant_id, tag_id) VALUES (?, ?)').run(participantB, first.id);
+  const recordB = Number(db.prepare('INSERT INTO session_records (session_id, athlete_id, attendance_status, performance_score) VALUES (?, ?, \'present\', 70)').run(sessionId, athleteB).lastInsertRowid);
+  db.prepare('INSERT INTO session_record_tags (session_record_id, tag_id) VALUES (?, ?)').run(recordB, trainingTag.id);
+  assert.equal(handlers['athleteTags:list']({ athlete_id: athleteA }).find((tag) => tag.id === first.id).usage_count, 1);
+  assert.equal(handlers['athleteTags:list']({ athlete_id: athleteA }).find((tag) => tag.id === trainingTag.id).usage_count, 1);
   const summary = handlers['athleteTags:summary']({ athlete_id: athleteA });
   assert.equal(summary.length, 2);
   assert.equal(summary.find((tag) => tag.id === first.id).selection_usage_count, 1);
+  assert.equal(summary.find((tag) => tag.id === first.id).training_usage_count, 0);
+  assert.equal(summary.find((tag) => tag.id === trainingTag.id).selection_usage_count, 0);
   assert.equal(summary.find((tag) => tag.id === trainingTag.id).training_usage_count, 1);
   assert.deepEqual(handlers['athleteTags:summary']({ athlete_id: athleteA, tag_id: first.id }).map((tag) => tag.id), [first.id]);
+  assert.deepEqual(handlers['athleteTags:summary']({ athlete_id: athleteA, tag_id: first.id }).map((tag) => tag.training_usage_count), [0]);
+  assert.deepEqual(handlers['athleteTags:summary']({ athlete_id: athleteA, tag_id: trainingTag.id }).map((tag) => tag.selection_usage_count), [0]);
+  assert.throws(() => handlers['athleteTags:summary']({ athlete_id: athleteA, tag_id: otherOwner.id }), /không thuộc/);
   db.close();
 
   console.log('athlete tags check: PASS');
