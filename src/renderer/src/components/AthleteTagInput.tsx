@@ -237,7 +237,15 @@ export function AthleteTagInput({
       <p id={descriptionId} className="text-xs text-[var(--text-muted)]">Nhấn Enter để tạo hoặc chọn tag</p>
       {(error || localError) && <p id={errorId} className="text-sm text-red-600" role="alert">{error || localError}</p>}
       {pendingName && (
-        <div className="fixed inset-x-4 bottom-4 z-50 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4 shadow-2xl sm:inset-x-auto sm:right-6 sm:w-80">
+        <div
+          className="fixed inset-x-4 bottom-4 z-50 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4 shadow-2xl sm:inset-x-auto sm:right-6 sm:w-80"
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              clearInteraction();
+            }
+          }}
+        >
           <p className="mb-3 text-sm font-semibold">Chọn màu cho “{pendingName}”</p>
           <div className="grid grid-cols-2 gap-2">
             {ATHLETE_TAG_COLORS.map((color) => (
