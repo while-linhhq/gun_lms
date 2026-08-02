@@ -627,7 +627,7 @@ function ResultPhotoGallery({
     try {
       await onPersist(next);
     } catch (err: unknown) {
-      setPhotoError(err instanceof Error ? err.message : 'Không lưu được ảnh');
+      setPhotoError(`${athleteName}: ${err instanceof Error ? err.message : 'Không lưu được ảnh'}`);
     }
   };
 

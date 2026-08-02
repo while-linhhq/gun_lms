@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ATHLETE_TAG_COLORS } from '@shared/athlete-tags';
 import type { AthleteTagColor } from '@shared/athlete-tags';
@@ -61,6 +61,7 @@ export function AthleteTagInput({
   const descriptionId = `${inputId}-description`;
   const errorId = `${inputId}-error`;
   const queryClient = useQueryClient();
+  const disabledRef = useRef(disabled);
   const [input, setInput] = useState('');
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
@@ -83,6 +84,7 @@ export function AthleteTagInput({
   const describedBy = error || localError ? `${descriptionId} ${errorId}` : descriptionId;
 
   useEffect(() => {
+    disabledRef.current = disabled;
     if (!disabled) return;
     setOpen(false);
     setPendingName(null);
@@ -96,6 +98,7 @@ export function AthleteTagInput({
       color,
     }),
     onSuccess: (tag) => {
+      if (disabledRef.current) return;
       onChange([...value, tag]);
       setInput('');
       setPendingName(null);
