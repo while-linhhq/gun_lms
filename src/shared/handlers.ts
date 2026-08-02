@@ -34,6 +34,7 @@ import { seedCompetitionEventsIfEmpty } from './selection-scoring/seed-events';
 import { seedSelectionHierarchyIfEmpty } from './selection-scoring/seed-hierarchy';
 import { normalizeSelectionAttempt } from './selection-scoring/analytics';
 import { buildAnalyticsAlerts, median, validateAlertSettings, type AnalyticsAlert, type AnalyticsSkillGroup, type AlertSettingsInput } from './athlete-analytics';
+import { normalizeAthleteTagName, validateAthleteTagColor, validateAthleteTagName, validateTagIds } from './athlete-tags';
 
 export interface RunResult {
   lastInsertRowid: number;
@@ -59,6 +60,64 @@ export type HandlerMap = Record<string, (...args: any[]) => any>;
 // ------------------------------------------------------------------
 export function createHandlers(db: DbLike): HandlerMap {
   const h: HandlerMap = {};
+
+  type TagRow = { id: number; athlete_id: number; name: string; color: string; is_active: number };
+  type EvaluationTagRow = { id: number; name: string; color: string; is_active: boolean };
+  const positiveId = (raw: unknown, label: string) => {
+    const id = Number(raw);
+    if (!Number.isInteger(id) || id <= 0) throw new Error(`${label} không hợp lệ`);
+    return id;
+  };
+  const tagOutput = (row: EvaluationTagRow): EvaluationTagRow => ({
+    id: row.id,
+    name: row.name,
+    color: row.color,
+    is_active: Boolean(row.is_active),
+  });
+  const loadTags = (source: 'selection' | 'training', sourceIds: number[]) => {
+    const map = new Map<number, EvaluationTagRow[]>();
+    if (!sourceIds.length) return map;
+    const placeholders = sourceIds.map(() => '?').join(',');
+    const table = source === 'selection' ? 'selection_participant_tags' : 'session_record_tags';
+    const sourceColumn = source === 'selection' ? 'participant_id' : 'session_record_id';
+    const rows = db.prepare(`
+      SELECT l.${sourceColumn} AS source_id, t.id, t.name, t.color, t.is_active
+      FROM ${table} l JOIN athlete_tags t ON t.id = l.tag_id
+      WHERE l.${sourceColumn} IN (${placeholders})
+      ORDER BY l.${sourceColumn}, t.id
+    `).all(...sourceIds) as Array<{ source_id: number } & EvaluationTagRow>;
+    for (const row of rows) {
+      const tags = map.get(row.source_id) ?? [];
+      tags.push(tagOutput(row));
+      map.set(row.source_id, tags);
+    }
+    return map;
+  };
+  const assertAttachableOwnedTagIds = (athleteId: number, raw: unknown, currentLinkedIds: number[]) => {
+    const ids = validateTagIds(raw);
+    if (!ids.length) return ids;
+    const rows = db.prepare(`SELECT id, athlete_id, is_active FROM athlete_tags WHERE id IN (${ids.map(() => '?').join(',')})`).all(...ids) as Array<{ id: number; athlete_id: number; is_active: number }>;
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const current = new Set(currentLinkedIds);
+    for (const id of ids) {
+      const row = byId.get(id);
+      if (!row || row.athlete_id !== athleteId) throw new Error('Tag không thuộc VĐV');
+      if (!row.is_active && !current.has(id)) throw new Error('Tag đã bị ẩn');
+    }
+    return ids;
+  };
+  const replaceTags = (table: 'selection_participant_tags' | 'session_record_tags', sourceColumn: 'participant_id' | 'session_record_id', sourceId: number, athleteId: number, raw: unknown) => {
+    const current = db.prepare(`SELECT tag_id FROM ${table} WHERE ${sourceColumn} = ?`).all(sourceId) as Array<{ tag_id: number }>;
+    const ids = assertAttachableOwnedTagIds(athleteId, raw, current.map((row) => row.tag_id));
+    db.prepare(`DELETE FROM ${table} WHERE ${sourceColumn} = ?`).run(sourceId);
+    const insert = db.prepare(`INSERT INTO ${table} (${sourceColumn}, tag_id) VALUES (?, ?)`);
+    for (const tagId of ids) insert.run(sourceId, tagId);
+    return ids;
+  };
+  const replaceSelectionParticipantTags = (participantId: number, athleteId: number, raw: unknown) =>
+    replaceTags('selection_participant_tags', 'participant_id', participantId, athleteId, raw);
+  const replaceSessionRecordTags = (recordId: number, athleteId: number, raw: unknown) =>
+    replaceTags('session_record_tags', 'session_record_id', recordId, athleteId, raw);
 
   // ---- Generic CRUD builder ----
   function crud(entity: string, table: string, columns: string[]) {
@@ -1508,6 +1567,107 @@ export function createHandlers(db: DbLike): HandlerMap {
     })();
   };
 
+  h['athleteTags:list'] = (payload: { athlete_id: number; include_inactive?: boolean }) => {
+    const athleteId = positiveId(payload?.athlete_id, 'athlete_id');
+    const includeInactive = payload?.include_inactive === true;
+    if (!db.prepare(`SELECT id FROM athletes WHERE id = ?`).get(athleteId)) throw new Error('Không tìm thấy VĐV');
+    const rows = db.prepare(`
+      SELECT t.id, t.athlete_id, t.name, t.color, t.is_active,
+        COALESCE(u.usage_count, 0) AS usage_count, u.last_used_at
+      FROM athlete_tags t
+      LEFT JOIN (
+        SELECT tag_id, COUNT(*) AS usage_count, MAX(used_at) AS last_used_at
+        FROM (
+          SELECT spt.tag_id, se.exam_date AS used_at
+          FROM selection_participant_tags spt JOIN selection_exam_participants sep ON sep.id = spt.participant_id
+          JOIN selection_exams se ON se.id = sep.exam_id
+          UNION ALL
+          SELECT srt.tag_id, s.session_date AS used_at
+          FROM session_record_tags srt JOIN session_records sr ON sr.id = srt.session_record_id
+          JOIN sessions s ON s.id = sr.session_id
+        ) usage GROUP BY tag_id
+      ) u ON u.tag_id = t.id
+      WHERE t.athlete_id = ? ${includeInactive ? '' : 'AND t.is_active = 1'}
+      ORDER BY (u.last_used_at IS NULL), u.last_used_at DESC, t.id ASC
+    `).all(athleteId) as Array<Record<string, unknown>>;
+    return rows.map((row) => ({ ...row, is_active: Boolean(row.is_active) }));
+  };
+
+  h['athleteTags:create'] = (payload: { athlete_id: number; name: string; color: string }) => {
+    const athleteId = positiveId(payload?.athlete_id, 'athlete_id');
+    if (!db.prepare(`SELECT id FROM athletes WHERE id = ?`).get(athleteId)) throw new Error('Không tìm thấy VĐV');
+    const { name, normalized_name } = normalizeAthleteTagName(payload?.name);
+    validateAthleteTagName(name);
+    const color = validateAthleteTagColor(payload?.color);
+    return db.transaction(() => {
+      db.prepare(`
+        INSERT INTO athlete_tags (athlete_id, name, normalized_name, color)
+        VALUES (?, ?, ?, ?) ON CONFLICT (athlete_id, normalized_name) DO NOTHING
+      `).run(athleteId, name, normalized_name, color);
+      const existing = db.prepare(`SELECT * FROM athlete_tags WHERE athlete_id = ? AND normalized_name = ?`).get(athleteId, normalized_name) as TagRow;
+      if (!existing.is_active) {
+        db.prepare(`UPDATE athlete_tags SET name = ?, color = ?, is_active = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(name, color, existing.id);
+      }
+      const row = db.prepare(`SELECT * FROM athlete_tags WHERE id = ?`).get(existing.id) as TagRow;
+      return { ...row, is_active: Boolean(row.is_active), usage_count: 0, last_used_at: null };
+    })();
+  };
+
+  h['athleteTags:update'] = (payload: { tag_id: number; name: string; color: string }) => {
+    const tagId = positiveId(payload?.tag_id, 'tag_id');
+    const { name, normalized_name } = normalizeAthleteTagName(payload?.name);
+    validateAthleteTagName(name);
+    const color = validateAthleteTagColor(payload?.color);
+    const row = db.prepare(`SELECT id, athlete_id FROM athlete_tags WHERE id = ?`).get(tagId) as { id: number; athlete_id: number } | undefined;
+    if (!row) throw new Error('Không tìm thấy tag');
+    if (db.prepare(`SELECT id FROM athlete_tags WHERE athlete_id = ? AND normalized_name = ? AND id <> ?`).get(row.athlete_id, normalized_name, tagId)) {
+      throw new Error('Tên tag đã tồn tại');
+    }
+    db.prepare(`UPDATE athlete_tags SET name = ?, normalized_name = ?, color = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(name, normalized_name, color, tagId);
+    return db.prepare(`SELECT *, 0 AS usage_count, NULL AS last_used_at FROM athlete_tags WHERE id = ?`).get(tagId);
+  };
+
+  h['athleteTags:archive'] = (payload: { tag_id: number }) => {
+    const tagId = positiveId(payload?.tag_id, 'tag_id');
+    const row = db.prepare(`SELECT id FROM athlete_tags WHERE id = ?`).get(tagId);
+    if (!row) throw new Error('Không tìm thấy tag');
+    db.prepare(`UPDATE athlete_tags SET is_active = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(tagId);
+    return db.prepare(`SELECT *, 0 AS usage_count, NULL AS last_used_at FROM athlete_tags WHERE id = ?`).get(tagId);
+  };
+
+  h['athleteTags:summary'] = (payload: { athlete_id: number; tag_id?: number }) => {
+    const athleteId = positiveId(payload?.athlete_id, 'athlete_id');
+    const tagId = payload?.tag_id == null ? null : positiveId(payload.tag_id, 'tag_id');
+    if (!db.prepare(`SELECT id FROM athletes WHERE id = ?`).get(athleteId)) throw new Error('Không tìm thấy VĐV');
+    if (tagId != null) {
+      const owned = db.prepare(`SELECT id FROM athlete_tags WHERE id = ? AND athlete_id = ?`).get(tagId, athleteId);
+      if (!owned) throw new Error('Tag không thuộc VĐV');
+    }
+    const filter = tagId == null ? '' : 'AND t.id = ?';
+    const params = tagId == null ? [athleteId] : [athleteId, tagId];
+    return db.prepare(`
+      SELECT t.id, t.name, t.color,
+        COALESCE(s.selection_usage_count, 0) + COALESCE(tr.training_usage_count, 0) AS usage_count,
+        COALESCE(s.selection_usage_count, 0) AS selection_usage_count,
+        COALESCE(tr.training_usage_count, 0) AS training_usage_count,
+        CASE WHEN COALESCE(s.last_selection_date, '') >= COALESCE(tr.last_training_date, '') THEN NULLIF(s.last_selection_date, '') ELSE NULLIF(tr.last_training_date, '') END AS last_used_at
+      FROM athlete_tags t
+      LEFT JOIN (
+        SELECT spt.tag_id, COUNT(*) AS selection_usage_count, MAX(se.exam_date) AS last_selection_date
+        FROM selection_participant_tags spt JOIN selection_exam_participants sep ON sep.id = spt.participant_id
+        JOIN selection_exams se ON se.id = sep.exam_id WHERE sep.athlete_id = ? GROUP BY spt.tag_id
+      ) s ON s.tag_id = t.id
+      LEFT JOIN (
+        SELECT srt.tag_id, COUNT(*) AS training_usage_count, MAX(s.session_date) AS last_training_date
+        FROM session_record_tags srt JOIN session_records sr ON sr.id = srt.session_record_id
+        JOIN sessions s ON s.id = sr.session_id WHERE sr.athlete_id = ? GROUP BY srt.tag_id
+      ) tr ON tr.tag_id = t.id
+      WHERE t.athlete_id = ? AND t.is_active = 1 ${filter}
+        AND (COALESCE(s.selection_usage_count, 0) + COALESCE(tr.training_usage_count, 0)) > 0
+      ORDER BY last_used_at DESC, t.id ASC
+    `).all(athleteId, athleteId, ...params);
+  };
+
   h['selectionExams:listDetailed'] = (filter?: { team_id?: number; content_id?: number }) => {
     let sql = `
       SELECT se.*,
@@ -1667,9 +1827,13 @@ export function createHandlers(db: DbLike): HandlerMap {
       JOIN athletes a ON a.id = sep.athlete_id
       WHERE sep.exam_id = ?
       ORDER BY (sep.rank IS NULL), sep.rank ASC, a.full_name ASC
-    `).all(examId);
+    `).all(examId) as Array<Record<string, unknown>>;
+    const tagsByParticipantId = loadTags('selection', participants.map((row) => Number(row.id)));
 
-    return { exam, participants };
+    return {
+      exam,
+      participants: participants.map((row) => ({ ...row, tags: tagsByParticipantId.get(Number(row.id)) ?? [] })),
+    };
   };
 
   h['selectionExams:createForContent'] = (payload: {
@@ -1823,8 +1987,14 @@ export function createHandlers(db: DbLike): HandlerMap {
 
   h['selectionExamParticipants:update'] = (participantId: number, payload: Record<string, unknown>) => {
     const existing = db.prepare(`SELECT * FROM selection_exam_participants WHERE id = ?`).get(participantId) as
-      Record<string, unknown> | undefined;
+      (Record<string, unknown> & { athlete_id: number }) | undefined;
     if (!existing) throw new Error('Không tìm thấy phiếu');
+
+    if ('tag_ids' in payload) {
+      db.transaction(() => {
+        replaceTags('selection_participant_tags', 'participant_id', participantId, existing.athlete_id, payload.tag_ids);
+      })();
+    }
 
     if ('attendance_status' in payload) {
       db.prepare(`
@@ -1970,19 +2140,25 @@ export function createHandlers(db: DbLike): HandlerMap {
 
   // ---- Sessions with nested records ----
   h['sessionRecords:listBySession'] = (sessionId: number) => {
-    return db.prepare(`
+    const rows = db.prepare(`
       SELECT sr.*, a.full_name AS athlete_name
       FROM session_records sr
       JOIN athletes a ON a.id = sr.athlete_id
       WHERE sr.session_id = ?
       ORDER BY a.full_name
-    `).all(sessionId);
+    `).all(sessionId) as Array<Record<string, unknown>>;
+    const tagsByRecordId = loadTags('training', rows.map((row) => Number(row.id)));
+    return rows.map((row) => ({ ...row, tags: tagsByRecordId.get(Number(row.id)) ?? [] }));
   };
 
   h['sessionRecords:save'] = (payload: Record<string, any>) => {
     const tx = db.transaction((p: Record<string, any>) => {
       let recordId = p.id;
+      let athleteId = Number(p.athlete_id);
       if (recordId) {
+        const existing = db.prepare(`SELECT athlete_id FROM session_records WHERE id = ?`).get(recordId) as { athlete_id: number } | undefined;
+        if (!existing) throw new Error('Không tìm thấy bản ghi tập luyện');
+        athleteId = existing.athlete_id;
         db.prepare(`
           UPDATE session_records SET
             attendance_status = ?, late_minutes = ?, performance_score = ?,
@@ -2020,9 +2196,11 @@ export function createHandlers(db: DbLike): HandlerMap {
           ins.run(recordId, e.error_id, e.severity ?? 'medium', e.note ?? null);
         }
       }
-      return db.prepare(`SELECT * FROM session_records WHERE id = ?`).get(recordId);
+      if ('tag_ids' in p) replaceTags('session_record_tags', 'session_record_id', Number(recordId), athleteId, p.tag_ids);
+      return db.prepare(`SELECT * FROM session_records WHERE id = ?`).get(recordId) as Record<string, unknown>;
     });
-    return tx(payload);
+    const row = tx(payload) as Record<string, unknown>;
+    return { ...row, tags: loadTags('training', [Number(row.id)]).get(Number(row.id)) ?? [] };
   };
 
   h['sessionRecords:errors'] = (recordId: number) => {

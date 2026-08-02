@@ -15,13 +15,20 @@ try {
     `--outfile=${join(dir, 'athlete-tags.mjs')}`,
   ], { stdio: 'ignore' });
   execFileSync(esbuild, [
+    'src/shared/handlers.ts',
+    '--bundle', '--platform=node', '--format=esm',
+    '--external:better-sqlite3',
+    `--outfile=${join(dir, 'handlers.mjs')}`,
+  ], { stdio: 'ignore' });
+  execFileSync(esbuild, [
     'src/shared/ddl.ts',
     '--bundle', '--platform=node', '--format=esm',
     `--outfile=${join(dir, 'ddl.mjs')}`,
   ], { stdio: 'ignore' });
 
-  const [{ normalizeAthleteTagName, validateAthleteTagName, validateAthleteTagColor, validateTagIds }, { SCHEMA_DDL }] = await Promise.all([
+  const [{ normalizeAthleteTagName, validateAthleteTagName, validateAthleteTagColor, validateTagIds }, { createHandlers }, { SCHEMA_DDL }] = await Promise.all([
     import(pathToFileURL(join(dir, 'athlete-tags.mjs')).href),
+    import(pathToFileURL(join(dir, 'handlers.mjs')).href),
     import(pathToFileURL(join(dir, 'ddl.mjs')).href),
   ]);
 
@@ -54,6 +61,62 @@ try {
   );
   const ddlAthleteId = Number(db.prepare("INSERT INTO athletes (full_name, gender, status) VALUES ('DDL tag athlete', 'male', 'active')").run().lastInsertRowid);
   assert.throws(() => db.prepare("INSERT INTO athlete_tags (athlete_id, name, normalized_name, color) VALUES (?, 'x', 'x', 'black')").run(ddlAthleteId), /CHECK constraint failed/);
+
+  const handlers = createHandlers({
+    prepare: (sql) => db.prepare(sql),
+    exec: (sql) => db.exec(sql),
+    transaction: (fn) => (...args) => {
+      db.exec('BEGIN');
+      try { const result = fn(...args); db.exec('COMMIT'); return result; }
+      catch (error) { db.exec('ROLLBACK'); throw error; }
+    },
+  });
+  function seedAthleteTagFixtures(db, handlers) {
+    const athleteA = Number(db.prepare("INSERT INTO athletes (full_name, gender, status, skill_group) VALUES ('Tag A', 'male', 'active', 'group_1')").run().lastInsertRowid);
+    const athleteB = Number(db.prepare("INSERT INTO athletes (full_name, gender, status, skill_group) VALUES ('Tag B', 'male', 'active', 'group_1')").run().lastInsertRowid);
+    const season = handlers['selectionSeasons:create']({ gender: 'male', year: 2099 });
+    const competition = db.prepare('SELECT id FROM selection_competitions WHERE season_id = ?').get(season.id);
+    const content = handlers['selectionContents:create']({ competition_id: competition.id, name: 'Tag content', scoring_template: 'APM', config_json: JSON.stringify({ series_count: 4, max_series_score: 90, pass_threshold: 300 }) });
+    const exam = handlers['selectionExams:createForContent']({ content_id: content.id, exam_date: '2099-02-01', athlete_ids: [athleteA] });
+    const participantId = exam.participants[0].id;
+    const validPayload = { trial: { target_image: null }, series: [{ score: 90 }, { score: 90 }, { score: 90 }, { score: 10 }] };
+    handlers['selectionExamParticipants:update'](participantId, { score_payload_json: JSON.stringify(validPayload) });
+    const disciplineId = Number(db.prepare("INSERT INTO disciplines (name, max_score, is_active) VALUES ('Tag discipline', 100, 1)").run().lastInsertRowid);
+    const sessionId = Number(db.prepare("INSERT INTO sessions (discipline_id, session_date) VALUES (?, '2099-02-02')").run(disciplineId).lastInsertRowid);
+    const record = handlers['sessionRecords:save']({ session_id: sessionId, athlete_id: athleteA, attendance_status: 'present', performance_score: 80, coach_comment: 'Trước tag' });
+    return { athleteA, athleteB, examId: exam.exam.id, participantId, sessionId, recordId: record.id, validPayload, changedPayload: { trial: { target_image: null }, series: [{ score: 80 }, { score: 80 }, { score: 80 }, { score: 10 }] } };
+  }
+  const fixture = seedAthleteTagFixtures(db, handlers);
+  const { athleteA, athleteB, examId, participantId, sessionId, recordId, validPayload, changedPayload } = fixture;
+  const first = handlers['athleteTags:create']({ athlete_id: athleteA, name: ' Phong  độ tốt ', color: 'green' });
+  const same = handlers['athleteTags:create']({ athlete_id: athleteA, name: 'phong độ tốt', color: 'red' });
+  assert.equal(same.id, first.id);
+  assert.equal(same.color, 'green');
+  assert.doesNotThrow(() => handlers['athleteTags:create']({ athlete_id: athleteA, name: 'PHONG ĐỘ TỐT', color: 'pink' }));
+  const otherOwner = handlers['athleteTags:create']({ athlete_id: athleteB, name: 'Phong độ tốt', color: 'blue' });
+  assert.notEqual(otherOwner.id, first.id);
+  handlers['athleteTags:archive']({ tag_id: first.id });
+  assert.equal(handlers['athleteTags:list']({ athlete_id: athleteA }).length, 0);
+  const restored = handlers['athleteTags:create']({ athlete_id: athleteA, name: 'Phong độ tốt', color: 'purple' });
+  assert.equal(restored.id, first.id);
+  assert.equal(restored.color, 'purple');
+  assert.equal(restored.is_active, true);
+  const renamed = handlers['athleteTags:update']({ tag_id: first.id, name: 'Lập kỷ lục', color: 'yellow' });
+  assert.equal(renamed.name, 'Lập kỷ lục');
+  assert.equal(renamed.color, 'yellow');
+  const collision = handlers['athleteTags:create']({ athlete_id: athleteA, name: 'Tên đã tồn tại', color: 'red' });
+  assert.throws(() => handlers['athleteTags:update']({ tag_id: first.id, name: collision.name, color: 'red' }), /đã tồn tại/);
+  const trainingTag = handlers['athleteTags:create']({ athlete_id: athleteA, name: 'Tập luyện', color: 'teal' });
+  handlers['selectionExamParticipants:update'](participantId, { score_payload: validPayload, tag_ids: [first.id] });
+  handlers['sessionRecords:save']({ id: recordId, session_id: sessionId, athlete_id: athleteA, tag_ids: [trainingTag.id] });
+  assert.deepEqual(handlers['selectionExams:getDetail'](examId).participants[0].tags.map((tag) => tag.id), [first.id]);
+  assert.deepEqual(handlers['sessionRecords:listBySession'](sessionId)[0].tags.map((tag) => tag.id), [trainingTag.id]);
+  assert.throws(() => handlers['selectionExamParticipants:update'](participantId, { score_payload: changedPayload, tag_ids: [otherOwner.id] }), /không thuộc/);
+  const summary = handlers['athleteTags:summary']({ athlete_id: athleteA });
+  assert.equal(summary.length, 2);
+  assert.equal(summary.find((tag) => tag.id === first.id).selection_usage_count, 1);
+  assert.equal(summary.find((tag) => tag.id === trainingTag.id).training_usage_count, 1);
+  assert.deepEqual(handlers['athleteTags:summary']({ athlete_id: athleteA, tag_id: first.id }).map((tag) => tag.id), [first.id]);
   db.close();
 
   console.log('athlete tags check: PASS');
