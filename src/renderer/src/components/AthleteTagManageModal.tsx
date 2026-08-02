@@ -50,7 +50,10 @@ export function AthleteTagManageModal({ open, athleteId, onClose }: AthleteTagMa
   });
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setOpenColor(null);
+      return;
+    }
     setSearch('');
     setOpenColor(null);
     setError(null);
@@ -68,7 +71,9 @@ export function AthleteTagManageModal({ open, athleteId, onClose }: AthleteTagMa
       event.preventDefault();
       const tagId = openColor;
       setOpenColor(null);
-      document.getElementById(`athlete-tag-color-${tagId}`)?.focus();
+      if (open && document.getElementById(`athlete-tag-color-${tagId}`)) {
+        document.getElementById(`athlete-tag-color-${tagId}`)?.focus();
+      }
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
