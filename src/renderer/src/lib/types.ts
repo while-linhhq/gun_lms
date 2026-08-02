@@ -51,6 +51,11 @@ export interface TaggedTrainingHistoryItem {
   tags: EvaluationTag[];
 }
 
+export interface AthleteEvaluationHistory {
+  selection: TaggedSelectionHistoryItem[];
+  training: TaggedTrainingHistoryItem[];
+}
+
 export interface SelectionParticipantRow {
   id: number;
   exam_id: number;

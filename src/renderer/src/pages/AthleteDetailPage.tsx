@@ -6,13 +6,81 @@ import {
   ArrowLeft, Plus, Pencil, Phone, Cake, CalendarDays, Target,
   TrendingUp, TrendingDown, Crosshair, Activity, Award, Medal,
   Mail, CreditCard, MapPin, Home, Ruler, Weight, Hash, Users2,
-  ChevronDown, Trophy, Shirt,
+  ChevronDown, Trophy, Shirt, RefreshCw, Tag, X,
 } from 'lucide-react';
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
 } from 'recharts';
 import { useList, useCreate, useUpdate } from '@/lib/hooks';
 import { ipc } from '@/lib/ipc';
+import { AthleteTagManageModal } from '@/components/AthleteTagManageModal';
+import type { AthleteEvaluationHistory, AthleteTagSummary } from '@/lib/types';
+import type { AthleteTagColor } from '@shared/athlete-tags';
+
+const TAG_COLOR_CLASSES: Record<AthleteTagColor, string> = {
+  red: 'bg-red-100 text-red-800 ring-red-200', orange: 'bg-orange-100 text-orange-800 ring-orange-200',
+  yellow: 'bg-yellow-100 text-yellow-900 ring-yellow-200', green: 'bg-green-100 text-green-800 ring-green-200',
+  blue: 'bg-blue-100 text-blue-800 ring-blue-200', purple: 'bg-purple-100 text-purple-800 ring-purple-200',
+  pink: 'bg-pink-100 text-pink-800 ring-pink-200', teal: 'bg-teal-100 text-teal-800 ring-teal-200',
+};
+
+function TagChip({ tag, onClick }: { tag: AthleteTagSummary; onClick?: () => void }) {
+  const lastUsed = tag.last_used_at ? ` · gần nhất ${tag.last_used_at}` : '';
+  const chip = <span title={`${tag.name}: ${tag.usage_count} lần${lastUsed}`} className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold ring-1 ${TAG_COLOR_CLASSES[tag.color]}`}><Tag size={12} aria-hidden="true" />{tag.name}<span className="font-normal">{tag.usage_count}</span></span>;
+  return onClick ? <button type="button" onClick={onClick} aria-label={`Lọc lịch sử theo tag ${tag.name}`}>{chip}</button> : chip;
+}
+
+function HistoryTags({ tags }: { tags: Array<{ id: number; name: string; color: AthleteTagColor }> }) {
+  return <div className="mt-1 flex flex-wrap gap-1">{tags.map((tag) => <span key={tag.id} className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ring-1 ${TAG_COLOR_CLASSES[tag.color]}`}>{tag.name}</span>)}</div>;
+}
+
+function TagSummaryAndHistory({ athleteId }: { athleteId: number }) {
+  const [tagFilterId, setTagFilterId] = useState<number | null>(null);
+  const [manageOpen, setManageOpen] = useState(false);
+  const summaryQuery = useQuery({
+    queryKey: ['athleteTags', 'summary', athleteId],
+    queryFn: () => ipc<AthleteTagSummary[]>('athleteTags:summary', { athlete_id: athleteId }),
+    enabled: athleteId > 0,
+  });
+  const historyQuery = useQuery({
+    queryKey: ['athletes', 'evaluationHistory', athleteId, tagFilterId],
+    queryFn: () => ipc<AthleteEvaluationHistory>('athletes:evaluationHistory', { athlete_id: athleteId, ...(tagFilterId == null ? {} : { tag_id: tagFilterId }) }),
+    enabled: athleteId > 0,
+  });
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <SectionLabel><span className="inline-flex items-center gap-1.5"><Tag size={14} /> Tag đánh giá</span></SectionLabel>
+          <Button size="sm" variant="primary" onClick={() => setManageOpen(true)}><Tag size={14} /> Quản lý tag</Button>
+        </div>
+        {summaryQuery.isLoading ? <Card className="h-20 animate-pulse" aria-label="Đang tải tag" /> : summaryQuery.isError ? (
+          <Card className="flex items-center justify-between gap-3 p-4 text-sm text-red-600"><span>Không tải được tổng hợp tag.</span><Button size="sm" onClick={() => summaryQuery.refetch()}><RefreshCw size={14} /> Thử lại</Button></Card>
+        ) : summaryQuery.data?.length ? (
+          <Card className="flex flex-wrap gap-2 p-4">{summaryQuery.data.map((tag) => <TagChip key={tag.id} tag={tag} onClick={() => setTagFilterId(tag.id)} />)}</Card>
+        ) : <Card className="p-4 text-sm text-[var(--text-muted)]">Chưa có tag đánh giá. Dùng “Quản lý tag” để chỉnh danh mục.</Card>}
+      </div>
+
+      <div>
+        <div className="mb-3 flex items-center justify-between gap-3"><SectionLabel>Lịch sử đánh giá có tag</SectionLabel>{tagFilterId != null && <Button size="sm" variant="ghost" onClick={() => setTagFilterId(null)}><X size={14} /> Xóa bộ lọc</Button>}</div>
+        {historyQuery.isLoading ? <Card className="h-24 animate-pulse" aria-label="Đang tải lịch sử đánh giá" /> : historyQuery.isError ? (
+          <Card className="flex items-center justify-between gap-3 p-4 text-sm text-red-600"><span>Không tải được lịch sử đánh giá.</span><Button size="sm" onClick={() => historyQuery.refetch()}><RefreshCw size={14} /> Thử lại</Button></Card>
+        ) : (
+          <Card className="overflow-hidden">
+            {!historyQuery.data?.selection.length && !historyQuery.data?.training.length ? <p className="p-6 text-center text-sm text-[var(--text-muted)]">Chưa có lịch sử đánh giá gắn tag.</p> : <div className="divide-y divide-[var(--border)]">
+              {historyQuery.data.selection.map((row) => <div key={`selection-${row.participant_id}`} className="p-4 text-sm"><div className="flex flex-wrap justify-between gap-2"><span className="font-medium">Thi tuyển · {row.exam_name}</span><span className="text-[var(--text-muted)]">{row.exam_date}</span></div><p className="text-[var(--text-muted)]">{row.content_name || '—'}{row.note ? ` · ${row.note}` : ''}</p><HistoryTags tags={row.tags} /></div>)}
+              {historyQuery.data.training.map((row) => <div key={`training-${row.session_record_id}`} className="p-4 text-sm"><div className="flex flex-wrap justify-between gap-2"><span className="font-medium">Tập luyện · {row.discipline_name || 'Buổi tập'}</span><span className="text-[var(--text-muted)]">{row.session_date}</span></div>{row.performance_score != null && <p className="text-[var(--text-muted)]">Điểm: {row.performance_score}{row.coach_comment ? ` · ${row.coach_comment}` : ''}</p>}<HistoryTags tags={row.tags} /></div>)}
+            </div>}
+          </Card>
+        )}
+      </div>
+      <AthleteTagManageModal open={manageOpen} athleteId={athleteId} onClose={() => setManageOpen(false)} />
+    </div>
+  );
+}
+
+
 import { genderDisplay } from '@/lib/gender';
 import { normalizeSkillGroup, skillGroupLabel, type SkillGroup } from '@/lib/skill-group';
 import type {
@@ -420,6 +488,8 @@ function OverviewTab({ profile }: { profile: AthleteProfile }) {
           </Card>
         )}
       </div>
+
+      <TagSummaryAndHistory athleteId={profile.athlete.id} />
 
       <CompetitionGearSection athlete={profile.athlete} />
 
