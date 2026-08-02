@@ -169,6 +169,8 @@ try {
   const responseTag = handlers['athleteTags:create']({ athlete_id: athleteA, name: 'Response archive', color: 'orange' });
   const archivedResponse = handlers['athleteTags:archive']({ tag_id: responseTag.id });
   assert.equal(archivedResponse.is_active, false);
+  assert.equal(handlers['athleteTags:list']({ athlete_id: athleteA }).some((tag) => tag.id === responseTag.id), false);
+  assert.equal(handlers['athleteTags:summary']({ athlete_id: athleteA }).some((tag) => tag.id === responseTag.id), false);
   const collision = handlers['athleteTags:create']({ athlete_id: athleteA, name: 'Tên đã tồn tại', color: 'red' });
   assert.throws(() => handlers['athleteTags:update']({ tag_id: first.id, name: collision.name, color: 'red' }), /đã tồn tại/);
   const trainingTag = handlers['athleteTags:create']({ athlete_id: athleteA, name: 'Tập luyện', color: 'teal' });
