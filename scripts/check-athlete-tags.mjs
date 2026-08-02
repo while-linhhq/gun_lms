@@ -165,6 +165,10 @@ try {
   const renamed = handlers['athleteTags:update']({ tag_id: first.id, name: 'Lập kỷ lục', color: 'yellow' });
   assert.equal(renamed.name, 'Lập kỷ lục');
   assert.equal(renamed.color, 'yellow');
+  assert.equal(renamed.is_active, true);
+  const responseTag = handlers['athleteTags:create']({ athlete_id: athleteA, name: 'Response archive', color: 'orange' });
+  const archivedResponse = handlers['athleteTags:archive']({ tag_id: responseTag.id });
+  assert.equal(archivedResponse.is_active, false);
   const collision = handlers['athleteTags:create']({ athlete_id: athleteA, name: 'Tên đã tồn tại', color: 'red' });
   assert.throws(() => handlers['athleteTags:update']({ tag_id: first.id, name: collision.name, color: 'red' }), /đã tồn tại/);
   const trainingTag = handlers['athleteTags:create']({ athlete_id: athleteA, name: 'Tập luyện', color: 'teal' });

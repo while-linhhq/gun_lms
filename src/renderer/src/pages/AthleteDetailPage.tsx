@@ -26,7 +26,7 @@ const TAG_COLOR_CLASSES: Record<AthleteTagColor, string> = {
 
 function TagChip({ tag, onClick }: { tag: AthleteTagSummary; onClick?: () => void }) {
   const lastUsed = tag.last_used_at ? ` · gần nhất ${tag.last_used_at}` : '';
-  const chip = <span title={`${tag.name}: ${tag.usage_count} lần${lastUsed}`} className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold ring-1 ${TAG_COLOR_CLASSES[tag.color]}`}><Tag size={12} aria-hidden="true" />{tag.name}<span className="font-normal">{tag.usage_count}</span></span>;
+  const chip = <span title={`${tag.name}: ${tag.usage_count} lần${lastUsed}`} className={`inline-flex flex-wrap items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold ring-1 ${TAG_COLOR_CLASSES[tag.color]}`}><Tag size={12} aria-hidden="true" />{tag.name}<span className="font-normal">Tổng {tag.usage_count}</span><span className="font-normal">Thi tuyển {tag.selection_usage_count}</span><span className="font-normal">Tập luyện {tag.training_usage_count}</span><span className="font-normal">{tag.last_used_at ? `Gần nhất ${tag.last_used_at}` : 'Chưa dùng'}</span></span>;
   return onClick ? <button type="button" onClick={onClick} aria-label={`Lọc lịch sử theo tag ${tag.name}`}>{chip}</button> : chip;
 }
 

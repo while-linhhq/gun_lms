@@ -1614,7 +1614,8 @@ export function createHandlers(db: DbLike): HandlerMap {
       throw new Error('Tên tag đã tồn tại');
     }
     db.prepare(`UPDATE athlete_tags SET name = ?, normalized_name = ?, color = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(name, normalized_name, color, tagId);
-    return db.prepare(`SELECT *, 0 AS usage_count, NULL AS last_used_at FROM athlete_tags WHERE id = ?`).get(tagId);
+    const updated = db.prepare(`SELECT *, 0 AS usage_count, NULL AS last_used_at FROM athlete_tags WHERE id = ?`).get(tagId) as TagRow & { usage_count: number; last_used_at: string | null };
+    return { ...updated, is_active: Boolean(updated.is_active) };
   };
 
   h['athleteTags:archive'] = (payload: { tag_id: number }) => {
@@ -1622,7 +1623,8 @@ export function createHandlers(db: DbLike): HandlerMap {
     const row = db.prepare(`SELECT id FROM athlete_tags WHERE id = ?`).get(tagId);
     if (!row) throw new Error('Không tìm thấy tag');
     db.prepare(`UPDATE athlete_tags SET is_active = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(tagId);
-    return db.prepare(`SELECT *, 0 AS usage_count, NULL AS last_used_at FROM athlete_tags WHERE id = ?`).get(tagId);
+    const archived = db.prepare(`SELECT *, 0 AS usage_count, NULL AS last_used_at FROM athlete_tags WHERE id = ?`).get(tagId) as TagRow & { usage_count: number; last_used_at: string | null };
+    return { ...archived, is_active: Boolean(archived.is_active) };
   };
 
   h['athleteTags:summary'] = (payload: { athlete_id: number; tag_id?: number }) => {

@@ -61,6 +61,19 @@ export function AthleteTagManageModal({ open, athleteId, onClose }: AthleteTagMa
     setDrafts(Object.fromEntries(tagsQuery.data.map((tag) => [tag.id, { name: tag.name, color: tag.color }])));
   }, [tagsQuery.data]);
 
+  useEffect(() => {
+    if (openColor == null) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      const tagId = openColor;
+      setOpenColor(null);
+      document.getElementById(`athlete-tag-color-${tagId}`)?.focus();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [openColor]);
+
   const visibleTags = useMemo(() => {
     const needle = normalizeSearch(search);
     return (tagsQuery.data ?? []).filter((tag) => !needle || normalizeSearch(tag.name).includes(needle));
@@ -142,6 +155,7 @@ export function AthleteTagManageModal({ open, athleteId, onClose }: AthleteTagMa
                     />
                     <div className="relative shrink-0">
                       <Button
+                        id={`athlete-tag-color-${tag.id}`}
                         type="button"
                         size="sm"
                         className={cn('min-w-28 justify-center', COLOR_CLASSES[draft.color])}
