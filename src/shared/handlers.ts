@@ -35,7 +35,7 @@ import { seedSelectionHierarchyIfEmpty } from './selection-scoring/seed-hierarch
 import { normalizeSelectionAttempt } from './selection-scoring/analytics';
 import { buildAnalyticsAlerts, median, validateAlertSettings, type AnalyticsAlert, type AnalyticsSkillGroup, type AlertSettingsInput } from './athlete-analytics';
 import { normalizeAthleteTagName, validateAthleteTagColor, validateAthleteTagName, validateTagIds } from './athlete-tags';
-import type { SelectionParticipantUpdateInput, SessionRecordRow } from './api-types';
+import type { AthleteEvaluationHistory, AthleteEvaluationHistoryInput, SelectionParticipantUpdateInput, SessionRecordRow } from './api-types';
 
 export interface RunResult {
   lastInsertRowid: number;
@@ -1661,6 +1661,55 @@ export function createHandlers(db: DbLike): HandlerMap {
         AND (COALESCE(s.selection_usage_count, 0) + COALESCE(tr.training_usage_count, 0)) > 0
       ORDER BY last_used_at DESC, t.id ASC
     `).all(athleteId, tagId, tagId, athleteId, tagId, tagId, ...params);
+  };
+
+  h['athletes:evaluationHistory'] = (payload: AthleteEvaluationHistoryInput): AthleteEvaluationHistory => {
+    const athleteId = positiveId(payload?.athlete_id, 'athlete_id');
+    const tagId = payload?.tag_id == null ? null : positiveId(payload.tag_id, 'tag_id');
+    if (!db.prepare(`SELECT id FROM athletes WHERE id = ?`).get(athleteId)) throw new Error('Không tìm thấy VĐV');
+    if (tagId != null && !db.prepare(`SELECT id FROM athlete_tags WHERE id = ? AND athlete_id = ?`).get(tagId, athleteId)) {
+      throw new Error('Tag không thuộc VĐV');
+    }
+
+    const selectionJoin = tagId == null ? '' : 'JOIN selection_participant_tags spt ON spt.participant_id = sep.id AND spt.tag_id = ?';
+    const selectionParams = tagId == null ? [athleteId] : [tagId, athleteId];
+    const selectionRows = db.prepare(`
+      SELECT sep.id AS participant_id, se.id AS exam_id, se.exam_date, se.name AS exam_name,
+        COALESCE(sc.name, ce.name) AS content_name, sep.score_computed_json, sep.note
+      FROM selection_exam_participants sep
+      JOIN selection_exams se ON se.id = sep.exam_id
+      LEFT JOIN selection_contents sc ON sc.id = se.content_id
+      LEFT JOIN competition_events ce ON ce.id = se.competition_event_id
+      ${selectionJoin}
+      WHERE sep.athlete_id = ?
+      ORDER BY se.exam_date DESC, sep.id DESC
+    `).all(...selectionParams) as Array<Record<string, unknown>>;
+    const selectionTags = loadTags('selection', selectionRows.map((row) => Number(row.participant_id)));
+
+    const trainingJoin = tagId == null ? '' : 'JOIN session_record_tags srt ON srt.session_record_id = sr.id AND srt.tag_id = ?';
+    const trainingParams = tagId == null ? [athleteId] : [tagId, athleteId];
+    const trainingRows = db.prepare(`
+      SELECT sr.id AS session_record_id, s.id AS session_id, s.session_date,
+        COALESCE(d.name, '') AS discipline_name, sr.performance_score, sr.coach_comment
+      FROM session_records sr
+      JOIN sessions s ON s.id = sr.session_id
+      LEFT JOIN disciplines d ON d.id = s.discipline_id
+      ${trainingJoin}
+      WHERE sr.athlete_id = ?
+      ORDER BY s.session_date DESC, sr.id DESC
+    `).all(...trainingParams) as Array<Record<string, unknown>>;
+    const trainingTags = loadTags('training', trainingRows.map((row) => Number(row.session_record_id)));
+
+    return {
+      selection: selectionRows.map((row) => ({
+        ...row,
+        tags: selectionTags.get(Number(row.participant_id)) ?? [],
+      })) as AthleteEvaluationHistory['selection'],
+      training: trainingRows.map((row) => ({
+        ...row,
+        tags: trainingTags.get(Number(row.session_record_id)) ?? [],
+      })) as AthleteEvaluationHistory['training'],
+    };
   };
 
   h['selectionExams:listDetailed'] = (filter?: { team_id?: number; content_id?: number }) => {

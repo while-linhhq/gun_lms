@@ -78,6 +78,11 @@ export interface AthleteTagCreateInput { athlete_id: number; name: string; color
 export interface AthleteTagUpdateInput { tag_id: number; name: string; color: AthleteTagColor; }
 export interface AthleteTagArchiveInput { tag_id: number; }
 export interface AthleteTagSummaryInput { athlete_id: number; tag_id?: number; }
+export interface AthleteEvaluationHistoryInput { athlete_id: number; tag_id?: number; }
+export interface AthleteEvaluationHistory {
+  selection: TaggedSelectionHistoryItem[];
+  training: TaggedTrainingHistoryItem[];
+}
 export interface SelectionParticipantUpdateInput {
   attendance_status?: 'pending' | 'present' | 'absent' | 'excused' | 'incomplete' | 'disqualified';
   note?: string | null;
