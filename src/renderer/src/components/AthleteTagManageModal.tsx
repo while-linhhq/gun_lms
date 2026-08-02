@@ -65,19 +65,18 @@ export function AthleteTagManageModal({ open, athleteId, onClose }: AthleteTagMa
   }, [tagsQuery.data]);
 
   useEffect(() => {
-    if (openColor == null) return;
+    if (!open || openColor == null) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
       const tagId = openColor;
+      document.removeEventListener('keydown', onKeyDown);
       setOpenColor(null);
-      if (open && document.getElementById(`athlete-tag-color-${tagId}`)) {
-        document.getElementById(`athlete-tag-color-${tagId}`)?.focus();
-      }
+      document.getElementById(`athlete-tag-color-${tagId}`)?.focus();
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [openColor]);
+  }, [open, openColor]);
 
   const visibleTags = useMemo(() => {
     const needle = normalizeSearch(search);
