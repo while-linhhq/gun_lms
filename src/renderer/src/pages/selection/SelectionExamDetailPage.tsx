@@ -8,6 +8,8 @@ import { useAppDialog } from '@/lib/app-dialog';
 import { genderDisplay, SELECTION_ATTENDANCE_LABELS, SELECTION_ATTENDANCE_OPTIONS } from '@/lib/gender';
 import { computeScoreSheet } from '@shared/selection-scoring/compute';
 import { getTemplate } from '@shared/selection-scoring/registry';
+import type { EvaluationTag } from '@/lib/types';
+import { AthleteTagInput } from '@/components/AthleteTagInput';
 import {
   normalizePayloadForTemplate,
   SelectionScoreForm,
@@ -29,6 +31,7 @@ interface ParticipantRow {
   pass_override_reason: string | null;
   score_payload_json: string;
   score_computed_json: string | null;
+  tags: EvaluationTag[];
 }
 
 interface ExamDetail {
@@ -109,6 +112,8 @@ export function SelectionExamDetailView({
   const [activeParticipantId, setActiveParticipantId] = useState<number | null>(null);
   const [draftPayload, setDraftPayload] = useState<unknown>(null);
   const draftPayloadRef = useRef<unknown>(null);
+  const [draftTags, setDraftTags] = useState<EvaluationTag[]>([]);
+  const draftTagsRef = useRef<EvaluationTag[]>([]);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -129,6 +134,18 @@ export function SelectionExamDetailView({
   useEffect(() => {
     draftPayloadRef.current = draftPayload;
   }, [draftPayload]);
+
+  useEffect(() => {
+    draftTagsRef.current = draftTags;
+  }, [draftTags]);
+
+  useEffect(() => {
+    if (!activeParticipantId || dirty) return;
+    const participant = data?.participants.find((p) => p.id === activeParticipantId);
+    if (!participant) return;
+    setDraftTags(participant.tags ?? []);
+    draftTagsRef.current = participant.tags ?? [];
+  }, [activeParticipantId, data?.participants, dirty]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -177,6 +194,8 @@ export function SelectionExamDetailView({
       const normalized = normalizePayloadForTemplate(exam.scoring_template, raw, exam.config_json);
       setDraftPayload(normalized);
       draftPayloadRef.current = normalized;
+      setDraftTags(p.tags ?? []);
+      draftTagsRef.current = p.tags ?? [];
       setDirty(false);
     }
   };
@@ -187,33 +206,54 @@ export function SelectionExamDetailView({
     setDirty(true);
   };
 
-  const syncPayloadFromRow = (row: { score_payload_json?: string }) => {
+  const handleTagsChange = (next: EvaluationTag[]) => {
+    setDraftTags(next);
+    draftTagsRef.current = next;
+    setDirty(true);
+  };
+
+  const syncPayloadFromRow = (row: { score_payload_json?: string; tags?: EvaluationTag[] }) => {
     if (!exam || !row.score_payload_json) return;
     try {
       const raw = JSON.parse(row.score_payload_json);
       const normalized = normalizePayloadForTemplate(exam.scoring_template, raw, exam.config_json);
       setDraftPayload(normalized);
       draftPayloadRef.current = normalized;
+      if (row.tags) {
+        setDraftTags(row.tags);
+        draftTagsRef.current = row.tags;
+      }
       setDirty(false);
     } catch { /* ignore */ }
   };
 
   const saveScore = async (opts?: { silent?: boolean }) => {
     const payloadToSave = draftPayloadRef.current ?? draftPayload;
+    const tagsToSave = draftTagsRef.current;
     if (!activeParticipantId || payloadToSave == null) return;
     setSaving(true);
     try {
-      const updated = await ipc<{ score_payload_json?: string }>(
+      const updated = await ipc<{ score_payload_json?: string; tags?: EvaluationTag[] }>(
         'selectionExamParticipants:update',
         activeParticipantId,
-        { score_payload: payloadToSave },
+        { score_payload: payloadToSave, tag_ids: tagsToSave.map((tag) => tag.id) },
       );
       syncPayloadFromRow(updated);
-      await qc.invalidateQueries({ queryKey: ['selectionExams', 'getDetail', examId] });
-      await qc.invalidateQueries({ queryKey: ['selectionExams', 'listDetailed'] });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['selectionExams', 'detail', examId] }),
+        qc.invalidateQueries({ queryKey: ['selectionExams', 'getDetail', examId] }),
+        qc.invalidateQueries({ queryKey: ['selectionExams', 'listDetailed'] }),
+        qc.invalidateQueries({ queryKey: ['athleteTags', 'list', activeParticipant?.athlete_id] }),
+        qc.invalidateQueries({ queryKey: ['athleteTags', 'summary', activeParticipant?.athlete_id] }),
+        qc.invalidateQueries({ queryKey: ['athletes', 'evaluationHistory', activeParticipant?.athlete_id] }),
+      ]);
       if (!opts?.silent) showToast('Đã lưu phiếu điểm');
     } catch (e) {
-      showToast(e instanceof Error ? e.message : 'Không lưu được phiếu điểm');
+      const message = e instanceof Error ? e.message : 'Không lưu được phiếu điểm';
+      if (/tag.*ẩn|tag.*inactive|tag.*archiv/i.test(message)) {
+        await qc.invalidateQueries({ queryKey: ['athleteTags', 'list', activeParticipant?.athlete_id] });
+      }
+      showToast(message);
     } finally {
       setSaving(false);
     }
@@ -230,6 +270,8 @@ export function SelectionExamDetailView({
     if (activeParticipantId === participantId) {
       setActiveParticipantId(null);
       setDraftPayload(null);
+      setDraftTags([]);
+      draftTagsRef.current = [];
     }
     await qc.invalidateQueries({ queryKey: ['selectionExams', 'getDetail', examId] });
   };
@@ -459,6 +501,26 @@ export function SelectionExamDetailView({
                     savedComputed={parseComputed(activeParticipant.score_computed_json)}
                     readOnly={readOnly}
                   />
+
+                  {readOnly ? (
+                    <div className="space-y-2">
+                      <span className="block text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">Tag đánh giá</span>
+                      {draftTags.length > 0 ? (
+                        <div className="flex flex-wrap gap-1.5">
+                          {draftTags.map((tag) => <Badge key={tag.id} color="gray">{tag.name}</Badge>)}
+                        </div>
+                      ) : (
+                        <p className="text-sm text-[var(--text-faint)]">Chưa có tag</p>
+                      )}
+                    </div>
+                  ) : (
+                    <AthleteTagInput
+                      athleteId={activeParticipant.athlete_id}
+                      value={draftTags}
+                      disabled={saving}
+                      onChange={handleTagsChange}
+                    />
+                  )}
 
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)] px-4 py-3">
                     <div className="flex items-center gap-2">

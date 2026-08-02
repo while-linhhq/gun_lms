@@ -34,6 +34,8 @@ import { seedCompetitionEventsIfEmpty } from './selection-scoring/seed-events';
 import { seedSelectionHierarchyIfEmpty } from './selection-scoring/seed-hierarchy';
 import { normalizeSelectionAttempt } from './selection-scoring/analytics';
 import { buildAnalyticsAlerts, median, validateAlertSettings, type AnalyticsAlert, type AnalyticsSkillGroup, type AlertSettingsInput } from './athlete-analytics';
+import { normalizeAthleteTagName, validateAthleteTagColor, validateAthleteTagName, validateTagIds } from './athlete-tags';
+import type { AthleteEvaluationHistory, AthleteEvaluationHistoryInput, SelectionParticipantUpdateInput, SessionRecordRow } from './api-types';
 
 export interface RunResult {
   lastInsertRowid: number;
@@ -59,6 +61,70 @@ export type HandlerMap = Record<string, (...args: any[]) => any>;
 // ------------------------------------------------------------------
 export function createHandlers(db: DbLike): HandlerMap {
   const h: HandlerMap = {};
+
+  type TagRow = { id: number; athlete_id: number; name: string; color: string; is_active: number };
+  type EvaluationTagRow = { id: number; name: string; color: string; is_active: boolean };
+  const positiveId = (raw: unknown, label: string) => {
+    const id = Number(raw);
+    if (!Number.isInteger(id) || id <= 0) throw new Error(`${label} không hợp lệ`);
+    return id;
+  };
+  const tagOutput = (row: EvaluationTagRow): EvaluationTagRow => ({
+    id: row.id,
+    name: row.name,
+    color: row.color,
+    is_active: Boolean(row.is_active),
+  });
+  const loadTags = (source: 'selection' | 'training', sourceIds: number[]) => {
+    const map = new Map<number, EvaluationTagRow[]>();
+    if (!sourceIds.length) return map;
+    const placeholders = sourceIds.map(() => '?').join(',');
+    const table = source === 'selection' ? 'selection_participant_tags' : 'session_record_tags';
+    const sourceColumn = source === 'selection' ? 'participant_id' : 'session_record_id';
+    const rows = db.prepare(`
+      SELECT l.${sourceColumn} AS source_id, t.id, t.name, t.color, t.is_active
+      FROM ${table} l JOIN athlete_tags t ON t.id = l.tag_id
+      WHERE l.${sourceColumn} IN (${placeholders})
+      ORDER BY l.${sourceColumn}, t.id
+    `).all(...sourceIds) as Array<{ source_id: number } & EvaluationTagRow>;
+    for (const row of rows) {
+      const tags = map.get(row.source_id) ?? [];
+      tags.push(tagOutput(row));
+      map.set(row.source_id, tags);
+    }
+    return map;
+  };
+  const assertAttachableOwnedTagIds = (athleteId: number, raw: unknown, currentLinkedIds: number[], tx: DbLike = db) => {
+    const ids = validateTagIds(raw);
+    if (!ids.length) return ids;
+    const rows = tx.prepare(`SELECT id, athlete_id, is_active FROM athlete_tags WHERE id IN (${ids.map(() => '?').join(',')})`).all(...ids) as Array<{ id: number; athlete_id: number; is_active: number }>;
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const current = new Set(currentLinkedIds);
+    for (const id of ids) {
+      const row = byId.get(id);
+      if (!row || row.athlete_id !== athleteId) throw new Error('Tag không thuộc VĐV');
+      if (!row.is_active && !current.has(id)) throw new Error('Tag đã bị ẩn');
+    }
+    return ids;
+  };
+  const replaceTagIds = (tx: DbLike, table: 'selection_participant_tags' | 'session_record_tags', sourceColumn: 'participant_id' | 'session_record_id', sourceId: number, ids: number[]) => {
+    tx.prepare(`DELETE FROM ${table} WHERE ${sourceColumn} = ?`).run(sourceId);
+    const insert = tx.prepare(`INSERT INTO ${table} (${sourceColumn}, tag_id) VALUES (?, ?)`);
+    for (const tagId of ids) insert.run(sourceId, tagId);
+    return ids;
+  };
+  const replaceTags = (table: 'selection_participant_tags' | 'session_record_tags', sourceColumn: 'participant_id' | 'session_record_id', sourceId: number, athleteId: number, raw: unknown) => {
+    const current = db.prepare(`SELECT tag_id FROM ${table} WHERE ${sourceColumn} = ?`).all(sourceId) as Array<{ tag_id: number }>;
+    const ids = assertAttachableOwnedTagIds(athleteId, raw, current.map((row) => row.tag_id));
+    return replaceTagIds(db, table, sourceColumn, sourceId, ids);
+  };
+  const replaceSelectionParticipantTags = (participantId: number, athleteId: number, raw: unknown) =>
+    replaceTags('selection_participant_tags', 'participant_id', participantId, athleteId, raw);
+  const replaceSessionRecordTags = (tx: DbLike, recordId: number, athleteId: number, raw: unknown) => {
+    const current = tx.prepare(`SELECT tag_id FROM session_record_tags WHERE session_record_id = ?`).all(recordId) as Array<{ tag_id: number }>;
+    const ids = assertAttachableOwnedTagIds(athleteId, raw, current.map((row) => row.tag_id), tx);
+    return replaceTagIds(tx, 'session_record_tags', 'session_record_id', recordId, ids);
+  };
 
   // ---- Generic CRUD builder ----
   function crud(entity: string, table: string, columns: string[]) {
@@ -1227,29 +1293,21 @@ export function createHandlers(db: DbLike): HandlerMap {
     participantId: number,
     payload: unknown,
     passOverride?: { pass_override?: boolean | null; pass_override_reason?: string | null },
+    row?: { exam_id: number; pass_override: number | null; pass_override_reason: string | null },
   ) {
-    const row = db.prepare(`
-      SELECT sep.*, se.competition_event_id
-      FROM selection_exam_participants sep
-      JOIN selection_exams se ON se.id = sep.exam_id
-      WHERE sep.id = ?
-    `).get(participantId) as {
-      id: number;
-      exam_id: number;
-      pass_override: number | null;
-      pass_override_reason: string | null;
-    } | undefined;
-    if (!row) throw new Error('Không tìm thấy phiếu điểm');
+    const participant = row ?? db.prepare(`
+      SELECT exam_id, pass_override, pass_override_reason
+      FROM selection_exam_participants WHERE id = ?
+    `).get(participantId) as typeof row;
+    if (!participant) throw new Error('Không tìm thấy phiếu điểm');
 
-    const meta = getExamEvent(row.exam_id);
+    const meta = getExamEvent(participant.exam_id);
     if (!meta) throw new Error('Không tìm thấy kỳ thi');
-
     const tpl = getTemplate(meta.scoring_template);
     if (!tpl) throw new Error('Template chấm điểm không hợp lệ');
 
     const normalized = tpl.normalizePayload(payload, meta.config_json);
     const computed = computeScoreSheet(meta.scoring_template, normalized, meta.config_json);
-
     if (passOverride?.pass_override !== undefined
       && passOverride.pass_override !== null
       && typeof passOverride.pass_override !== 'boolean') {
@@ -1257,39 +1315,28 @@ export function createHandlers(db: DbLike): HandlerMap {
     }
     const nextOverride = passOverride?.pass_override !== undefined
       ? passOverride.pass_override
-      : row.pass_override === null
-        ? null
-        : row.pass_override === 1;
+      : participant.pass_override === null ? null : participant.pass_override === 1;
     const nextReason = nextOverride === null
       ? null
       : passOverride?.pass_override_reason !== undefined
         ? String(passOverride.pass_override_reason ?? '').trim()
-        : row.pass_override_reason;
-    if (nextOverride !== null && !nextReason) {
-      throw new Error('Lý do điều chỉnh là bắt buộc');
-    }
-    const passEffective = effectivePass(computed, {
-      pass_override: nextOverride,
-      pass_override_reason: nextReason,
-    });
-    const computedOut = { ...computed, pass_effective: passEffective };
+        : participant.pass_override_reason;
+    if (nextOverride !== null && !nextReason) throw new Error('Lý do điều chỉnh là bắt buộc');
+    const computedOut = {
+      ...computed,
+      pass_effective: effectivePass(computed, { pass_override: nextOverride, pass_override_reason: nextReason }),
+    };
 
     db.prepare(`
       UPDATE selection_exam_participants
       SET score_payload_json = ?, score_computed_json = ?,
-          pass_override = ?, pass_override_reason = ?,
-          updated_at = CURRENT_TIMESTAMP
+          pass_override = ?, pass_override_reason = ?, updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
     `).run(
-      JSON.stringify(normalized),
-      JSON.stringify(computedOut),
-      nextOverride === null ? null : nextOverride ? 1 : 0,
-      nextReason,
-      participantId,
+      JSON.stringify(normalized), JSON.stringify(computedOut),
+      nextOverride === null ? null : nextOverride ? 1 : 0, nextReason, participantId,
     );
-
-    recalculateExamRanks(row.exam_id);
-    return db.prepare(`SELECT * FROM selection_exam_participants WHERE id = ?`).get(participantId);
+    return { examId: participant.exam_id };
   }
 
   h['competitionEvents:listActive'] = () => {
@@ -1508,6 +1555,170 @@ export function createHandlers(db: DbLike): HandlerMap {
     })();
   };
 
+  h['athleteTags:list'] = (payload: { athlete_id: number; include_inactive?: boolean }) => {
+    const athleteId = positiveId(payload?.athlete_id, 'athlete_id');
+    const includeInactive = payload?.include_inactive === true;
+    if (!db.prepare(`SELECT id FROM athletes WHERE id = ?`).get(athleteId)) throw new Error('Không tìm thấy VĐV');
+    const rows = db.prepare(`
+      SELECT t.id, t.athlete_id, t.name, t.color, t.is_active,
+        COALESCE(u.usage_count, 0) AS usage_count, u.last_used_at
+      FROM athlete_tags t
+      LEFT JOIN (
+        SELECT tag_id, COUNT(*) AS usage_count, MAX(used_at) AS last_used_at
+        FROM (
+          SELECT spt.tag_id, se.exam_date AS used_at
+          FROM selection_participant_tags spt JOIN selection_exam_participants sep ON sep.id = spt.participant_id
+          JOIN selection_exams se ON se.id = sep.exam_id
+          WHERE sep.athlete_id = ?
+          UNION ALL
+          SELECT srt.tag_id, s.session_date AS used_at
+          FROM session_record_tags srt JOIN session_records sr ON sr.id = srt.session_record_id
+          JOIN sessions s ON s.id = sr.session_id
+          WHERE sr.athlete_id = ?
+        ) usage GROUP BY tag_id
+      ) u ON u.tag_id = t.id
+      WHERE t.athlete_id = ? ${includeInactive ? '' : 'AND t.is_active = 1'}
+      ORDER BY (u.last_used_at IS NULL), u.last_used_at DESC, t.id ASC
+    `).all(athleteId, athleteId, athleteId) as Array<Record<string, unknown>>;
+    return rows.map((row) => ({ ...row, is_active: Boolean(row.is_active) }));
+  };
+
+  const tagWithUsage = (tagId: number) => {
+    const row = db.prepare(`SELECT athlete_id FROM athlete_tags WHERE id = ?`).get(tagId) as { athlete_id: number } | undefined;
+    if (!row) return null;
+    return (h['athleteTags:list']({ athlete_id: row.athlete_id, include_inactive: true }) as Array<Record<string, unknown>>)
+      .find((tag) => Number(tag.id) === tagId) ?? null;
+  };
+
+  h['athleteTags:create'] = (payload: { athlete_id: number; name: string; color: string }) => {
+    const athleteId = positiveId(payload?.athlete_id, 'athlete_id');
+    if (!db.prepare(`SELECT id FROM athletes WHERE id = ?`).get(athleteId)) throw new Error('Không tìm thấy VĐV');
+    const { name, normalized_name } = normalizeAthleteTagName(payload?.name);
+    validateAthleteTagName(name);
+    const color = validateAthleteTagColor(payload?.color);
+    return db.transaction(() => {
+      db.prepare(`
+        INSERT INTO athlete_tags (athlete_id, name, normalized_name, color)
+        VALUES (?, ?, ?, ?) ON CONFLICT (athlete_id, normalized_name) DO NOTHING
+      `).run(athleteId, name, normalized_name, color);
+      const existing = db.prepare(`SELECT * FROM athlete_tags WHERE athlete_id = ? AND normalized_name = ?`).get(athleteId, normalized_name) as TagRow;
+      if (!existing.is_active) {
+        db.prepare(`UPDATE athlete_tags SET name = ?, color = ?, is_active = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(name, color, existing.id);
+      }
+      return tagWithUsage(existing.id);
+    })();
+  };
+
+  h['athleteTags:update'] = (payload: { tag_id: number; name: string; color: string }) => {
+    const tagId = positiveId(payload?.tag_id, 'tag_id');
+    const { name, normalized_name } = normalizeAthleteTagName(payload?.name);
+    validateAthleteTagName(name);
+    const color = validateAthleteTagColor(payload?.color);
+    const row = db.prepare(`SELECT id, athlete_id FROM athlete_tags WHERE id = ?`).get(tagId) as { id: number; athlete_id: number } | undefined;
+    if (!row) throw new Error('Không tìm thấy tag');
+    if (db.prepare(`SELECT id FROM athlete_tags WHERE athlete_id = ? AND normalized_name = ? AND id <> ?`).get(row.athlete_id, normalized_name, tagId)) {
+      throw new Error('Tên tag đã tồn tại');
+    }
+    db.prepare(`UPDATE athlete_tags SET name = ?, normalized_name = ?, color = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(name, normalized_name, color, tagId);
+    return tagWithUsage(tagId);
+  };
+
+  h['athleteTags:archive'] = (payload: { tag_id: number }) => {
+    const tagId = positiveId(payload?.tag_id, 'tag_id');
+    const row = db.prepare(`SELECT id FROM athlete_tags WHERE id = ?`).get(tagId);
+    if (!row) throw new Error('Không tìm thấy tag');
+    db.prepare(`UPDATE athlete_tags SET is_active = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(tagId);
+    const archived = db.prepare(`SELECT *, 0 AS usage_count, NULL AS last_used_at FROM athlete_tags WHERE id = ?`).get(tagId) as TagRow & { usage_count: number; last_used_at: string | null };
+    return { ...archived, is_active: Boolean(archived.is_active) };
+  };
+
+  h['athleteTags:summary'] = (payload: { athlete_id: number; tag_id?: number }) => {
+    const athleteId = positiveId(payload?.athlete_id, 'athlete_id');
+    const tagId = payload?.tag_id == null ? null : positiveId(payload.tag_id, 'tag_id');
+    if (!db.prepare(`SELECT id FROM athletes WHERE id = ?`).get(athleteId)) throw new Error('Không tìm thấy VĐV');
+    if (tagId != null) {
+      const owned = db.prepare(`SELECT id FROM athlete_tags WHERE id = ? AND athlete_id = ?`).get(tagId, athleteId);
+      if (!owned) throw new Error('Tag không thuộc VĐV');
+    }
+    const filter = tagId == null ? '' : 'AND t.id = ?';
+    const params = tagId == null ? [athleteId] : [athleteId, tagId];
+    return db.prepare(`
+      SELECT t.id, t.name, t.color,
+        COALESCE(s.selection_usage_count, 0) + COALESCE(tr.training_usage_count, 0) AS usage_count,
+        COALESCE(s.selection_usage_count, 0) AS selection_usage_count,
+        COALESCE(tr.training_usage_count, 0) AS training_usage_count,
+        CASE WHEN COALESCE(s.last_selection_date, '') >= COALESCE(tr.last_training_date, '') THEN NULLIF(s.last_selection_date, '') ELSE NULLIF(tr.last_training_date, '') END AS last_used_at
+      FROM athlete_tags t
+      LEFT JOIN (
+        SELECT spt.tag_id, COUNT(*) AS selection_usage_count, MAX(se.exam_date) AS last_selection_date
+        FROM selection_participant_tags spt JOIN selection_exam_participants sep ON sep.id = spt.participant_id
+        JOIN selection_exams se ON se.id = sep.exam_id
+        WHERE sep.athlete_id = ? AND (? IS NULL OR spt.tag_id = ?)
+        GROUP BY spt.tag_id
+      ) s ON s.tag_id = t.id
+      LEFT JOIN (
+        SELECT srt.tag_id, COUNT(*) AS training_usage_count, MAX(s.session_date) AS last_training_date
+        FROM session_record_tags srt JOIN session_records sr ON sr.id = srt.session_record_id
+        JOIN sessions s ON s.id = sr.session_id
+        WHERE sr.athlete_id = ? AND (? IS NULL OR srt.tag_id = ?)
+        GROUP BY srt.tag_id
+      ) tr ON tr.tag_id = t.id
+
+      WHERE t.athlete_id = ? AND t.is_active = 1 ${filter}
+        AND (COALESCE(s.selection_usage_count, 0) + COALESCE(tr.training_usage_count, 0)) > 0
+      ORDER BY last_used_at DESC, t.id ASC
+    `).all(athleteId, tagId, tagId, athleteId, tagId, tagId, ...params);
+  };
+
+  h['athletes:evaluationHistory'] = (payload: AthleteEvaluationHistoryInput): AthleteEvaluationHistory => {
+    const athleteId = positiveId(payload?.athlete_id, 'athlete_id');
+    const tagId = payload?.tag_id == null ? null : positiveId(payload.tag_id, 'tag_id');
+    if (!db.prepare(`SELECT id FROM athletes WHERE id = ?`).get(athleteId)) throw new Error('Không tìm thấy VĐV');
+    if (tagId != null && !db.prepare(`SELECT id FROM athlete_tags WHERE id = ? AND athlete_id = ?`).get(tagId, athleteId)) {
+      throw new Error('Tag không thuộc VĐV');
+    }
+
+    const selectionJoin = tagId == null ? '' : 'JOIN selection_participant_tags spt ON spt.participant_id = sep.id AND spt.tag_id = ?';
+    const selectionParams = tagId == null ? [athleteId] : [tagId, athleteId];
+    const selectionRows = db.prepare(`
+      SELECT sep.id AS participant_id, se.id AS exam_id, se.exam_date, se.name AS exam_name,
+        COALESCE(sc.name, ce.name, '') AS content_name, sep.score_computed_json, sep.note
+      FROM selection_exam_participants sep
+      JOIN selection_exams se ON se.id = sep.exam_id
+      LEFT JOIN selection_contents sc ON sc.id = se.content_id
+      LEFT JOIN competition_events ce ON ce.id = se.competition_event_id
+      ${selectionJoin}
+      WHERE sep.athlete_id = ?
+      ORDER BY se.exam_date DESC, sep.id DESC
+    `).all(...selectionParams) as Array<Record<string, unknown>>;
+    const selectionTags = loadTags('selection', selectionRows.map((row) => Number(row.participant_id)));
+
+    const trainingJoin = tagId == null ? '' : 'JOIN session_record_tags srt ON srt.session_record_id = sr.id AND srt.tag_id = ?';
+    const trainingParams = tagId == null ? [athleteId] : [tagId, athleteId];
+    const trainingRows = db.prepare(`
+      SELECT sr.id AS session_record_id, s.id AS session_id, s.session_date,
+        COALESCE(d.name, '') AS discipline_name, sr.performance_score, sr.coach_comment
+      FROM session_records sr
+      JOIN sessions s ON s.id = sr.session_id
+      LEFT JOIN disciplines d ON d.id = s.discipline_id
+      ${trainingJoin}
+      WHERE sr.athlete_id = ?
+      ORDER BY s.session_date DESC, sr.id DESC
+    `).all(...trainingParams) as Array<Record<string, unknown>>;
+    const trainingTags = loadTags('training', trainingRows.map((row) => Number(row.session_record_id)));
+
+    return {
+      selection: selectionRows.map((row) => ({
+        ...row,
+        tags: selectionTags.get(Number(row.participant_id)) ?? [],
+      })) as AthleteEvaluationHistory['selection'],
+      training: trainingRows.map((row) => ({
+        ...row,
+        tags: trainingTags.get(Number(row.session_record_id)) ?? [],
+      })) as AthleteEvaluationHistory['training'],
+    };
+  };
+
   h['selectionExams:listDetailed'] = (filter?: { team_id?: number; content_id?: number }) => {
     let sql = `
       SELECT se.*,
@@ -1667,9 +1878,13 @@ export function createHandlers(db: DbLike): HandlerMap {
       JOIN athletes a ON a.id = sep.athlete_id
       WHERE sep.exam_id = ?
       ORDER BY (sep.rank IS NULL), sep.rank ASC, a.full_name ASC
-    `).all(examId);
+    `).all(examId) as Array<Record<string, unknown>>;
+    const tagsByParticipantId = loadTags('selection', participants.map((row) => Number(row.id)));
 
-    return { exam, participants };
+    return {
+      exam,
+      participants: participants.map((row) => ({ ...row, tags: tagsByParticipantId.get(Number(row.id)) ?? [] })),
+    };
   };
 
   h['selectionExams:createForContent'] = (payload: {
@@ -1821,57 +2036,46 @@ export function createHandlers(db: DbLike): HandlerMap {
     return { id: examId };
   };
 
-  h['selectionExamParticipants:update'] = (participantId: number, payload: Record<string, unknown>) => {
+  h['selectionExamParticipants:update'] = (participantId: number, payload: SelectionParticipantUpdateInput) => {
     const existing = db.prepare(`SELECT * FROM selection_exam_participants WHERE id = ?`).get(participantId) as
-      Record<string, unknown> | undefined;
+      (Record<string, unknown> & { athlete_id: number; exam_id: number; pass_override: number | null; pass_override_reason: string | null; score_payload_json: string }) | undefined;
     if (!existing) throw new Error('Không tìm thấy phiếu');
 
-    if ('attendance_status' in payload) {
-      db.prepare(`
-        UPDATE selection_exam_participants
-        SET attendance_status = ?, updated_at = CURRENT_TIMESTAMP
-        WHERE id = ?
-      `).run(payload.attendance_status, participantId);
-      recalculateExamRanks(existing.exam_id as number);
-    }
-
-    if ('note' in payload) {
-      db.prepare(`
-        UPDATE selection_exam_participants SET note = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?
-      `).run(payload.note ?? null, participantId);
-    }
-
-    if ('score_payload_json' in payload || 'score_payload' in payload) {
-      const raw = payload.score_payload ?? payload.score_payload_json;
-      let parsed = raw;
-      if (typeof raw === 'string') {
-        try { parsed = JSON.parse(raw); } catch { parsed = {}; }
+    const affectsRanking = 'attendance_status' in payload || 'score_payload' in payload || 'pass_override' in payload;
+    return db.transaction(() => {
+      if (Object.prototype.hasOwnProperty.call(payload, 'tag_ids')) replaceSelectionParticipantTags(participantId, existing.athlete_id, payload.tag_ids);
+      if ('attendance_status' in payload) {
+        const status = payload.attendance_status;
+        if (typeof status !== 'string' || !['pending', 'present', 'absent', 'excused', 'incomplete', 'disqualified'].includes(status)) {
+          throw new Error('Trạng thái điểm danh không hợp lệ');
+        }
+        db.prepare(`UPDATE selection_exam_participants SET attendance_status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(status, participantId);
       }
-      const passPart =
-        'pass_override' in payload || 'pass_override_reason' in payload
-          ? {
-              pass_override: payload.pass_override as boolean | null | undefined,
-              pass_override_reason: payload.pass_override_reason as string | null | undefined,
-            }
-          : undefined;
-      return saveParticipantScore(participantId, parsed, passPart);
-    }
-
-    if ('pass_override' in payload || 'pass_override_reason' in payload) {
-      const examRow = db.prepare(`
-        SELECT score_payload_json FROM selection_exam_participants WHERE id = ?
-      `).get(participantId) as { score_payload_json: string } | undefined;
-      let parsed: unknown = {};
-      if (examRow?.score_payload_json) {
-        try { parsed = JSON.parse(examRow.score_payload_json); } catch { /* ignore */ }
+      if ('note' in payload) {
+        if (payload.note !== null && typeof payload.note !== 'string') throw new Error('Ghi chú không hợp lệ');
+        db.prepare(`UPDATE selection_exam_participants SET note = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(payload.note ?? null, participantId);
       }
-      return saveParticipantScore(participantId, parsed, {
-        pass_override: payload.pass_override as boolean | null | undefined,
-        pass_override_reason: payload.pass_override_reason as string | null | undefined,
-      });
-    }
 
-    return db.prepare(`SELECT * FROM selection_exam_participants WHERE id = ?`).get(participantId);
+      let parsed: unknown = null;
+      if ('score_payload' in payload || 'score_payload_json' in payload) {
+        const raw = payload.score_payload ?? payload.score_payload_json;
+        parsed = raw;
+        if (typeof raw === 'string') {
+          try { parsed = JSON.parse(raw); } catch { throw new Error('Payload điểm không hợp lệ'); }
+        }
+      } else if ('pass_override' in payload || 'pass_override_reason' in payload) {
+        try { parsed = JSON.parse(existing.score_payload_json || '{}'); } catch { parsed = {}; }
+      }
+      if (parsed !== null) {
+        saveParticipantScore(participantId, parsed, ('pass_override' in payload || 'pass_override_reason' in payload) ? {
+          pass_override: payload.pass_override as boolean | null | undefined,
+          pass_override_reason: payload.pass_override_reason as string | null | undefined,
+        } : undefined, existing);
+      }
+      if (affectsRanking) recalculateExamRanks(existing.exam_id);
+      const row = db.prepare(`SELECT * FROM selection_exam_participants WHERE id = ?`).get(participantId) as Record<string, unknown>;
+      return { ...row, tags: loadTags('selection', [participantId]).get(participantId) ?? [] };
+    })();
   };
 
   h['selectionExamParticipants:addAthletes'] = (examId: number, athleteIds: number[]) => {
@@ -1970,59 +2174,179 @@ export function createHandlers(db: DbLike): HandlerMap {
 
   // ---- Sessions with nested records ----
   h['sessionRecords:listBySession'] = (sessionId: number) => {
-    return db.prepare(`
+    const rows = db.prepare(`
       SELECT sr.*, a.full_name AS athlete_name
       FROM session_records sr
       JOIN athletes a ON a.id = sr.athlete_id
       WHERE sr.session_id = ?
       ORDER BY a.full_name
-    `).all(sessionId);
+    `).all(sessionId) as Array<Record<string, unknown>>;
+    const tagsByRecordId = loadTags('training', rows.map((row) => Number(row.id)));
+    return rows.map((row) => ({ ...row, tags: tagsByRecordId.get(Number(row.id)) ?? [] }));
   };
 
-  h['sessionRecords:save'] = (payload: Record<string, any>) => {
-    const tx = db.transaction((p: Record<string, any>) => {
-      let recordId = p.id;
-      if (recordId) {
-        db.prepare(`
-          UPDATE session_records SET
-            attendance_status = ?, late_minutes = ?, performance_score = ?,
-            score_detail_json = ?, live_ammo = ?, dry_fire = ?,
-            confirm_photo_path = ?, coach_comment = ?
-          WHERE id = ?
-        `).run(
-          p.attendance_status ?? 'present', p.late_minutes ?? 0,
-          p.performance_score ?? null, p.score_detail_json ?? null,
-          p.live_ammo ?? 0, p.dry_fire ?? 0,
-          p.confirm_photo_path ?? null, p.coach_comment ?? null, recordId,
-        );
-      } else {
-        const info = db.prepare(`
-          INSERT INTO session_records
-            (session_id, athlete_id, attendance_status, late_minutes,
-             performance_score, score_detail_json, live_ammo, dry_fire,
-             confirm_photo_path, coach_comment)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `).run(
-          p.session_id, p.athlete_id, p.attendance_status ?? 'present',
-          p.late_minutes ?? 0, p.performance_score ?? null,
-          p.score_detail_json ?? null, p.live_ammo ?? 0, p.dry_fire ?? 0,
-          p.confirm_photo_path ?? null, p.coach_comment ?? null,
-        );
-        recordId = info.lastInsertRowid;
+  type ValidatedSessionRecord = {
+    id: number | null;
+    session_id: number;
+    athlete_id: number;
+    attendance_status: string;
+    late_minutes: number | null;
+    performance_score: number | null;
+    score_detail_json: string | null;
+    live_ammo: number | null;
+    dry_fire: number | null;
+    confirm_photo_path: string | null;
+    coach_comment: string | null;
+    errors?: Array<{ error_id: number; severity: string; note: string | null }>;
+    tag_ids?: number[];
+    existing_tag_ids: number[];
+  };
+
+  const validateNullableString = (raw: unknown, label: string): string | null => {
+    if (raw == null) return null;
+    if (typeof raw !== 'string') throw new Error(`${label} không hợp lệ`);
+    return raw;
+  };
+  const validateNonNegativeInteger = (raw: unknown, label: string, fallback: number | null): number | null => {
+    if (raw == null) return fallback;
+    if (!Number.isInteger(raw) || Number(raw) < 0) throw new Error(`${label} không hợp lệ`);
+    return Number(raw);
+  };
+  const validateSessionRecordPayload = (raw: unknown): ValidatedSessionRecord => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Bản ghi đánh giá không hợp lệ');
+    const p = raw as Record<string, unknown>;
+    const id = p.id == null ? null : positiveId(p.id, 'id');
+    const sessionId = positiveId(p.session_id, 'session_id');
+    const athleteId = positiveId(p.athlete_id, 'athlete_id');
+    const attendanceStatus = p.attendance_status == null ? 'present' : p.attendance_status;
+    if (typeof attendanceStatus !== 'string' || !['present', 'late', 'absent', 'excused'].includes(attendanceStatus)) {
+      throw new Error('Trạng thái điểm danh không hợp lệ');
+    }
+    const lateMinutes = validateNonNegativeInteger(p.late_minutes, 'Số phút đi trễ', 0);
+    const performanceScore = p.performance_score == null ? null : p.performance_score;
+    if (performanceScore !== null && (typeof performanceScore !== 'number' || !Number.isFinite(performanceScore))) throw new Error('Điểm đánh giá không hợp lệ');
+    const liveAmmo = validateNonNegativeInteger(p.live_ammo, 'Đạn thật', 0);
+    const dryFire = validateNonNegativeInteger(p.dry_fire, 'Bắn khô', 0);
+    const scoreDetailJson = validateNullableString(p.score_detail_json, 'Chi tiết điểm');
+    const confirmPhotoPath = validateNullableString(p.confirm_photo_path, 'Ảnh xác nhận');
+    const coachComment = validateNullableString(p.coach_comment, 'Nhận xét');
+
+    let errors: ValidatedSessionRecord['errors'];
+    if (p.errors !== undefined) {
+      if (!Array.isArray(p.errors)) throw new Error('Danh sách lỗi kỹ thuật không hợp lệ');
+      errors = p.errors.map((rawError) => {
+        if (!rawError || typeof rawError !== 'object' || Array.isArray(rawError)) throw new Error('Lỗi kỹ thuật không hợp lệ');
+        const error = rawError as Record<string, unknown>;
+        const errorId = positiveId(error.error_id, 'error_id');
+        const severity = error.severity == null ? 'medium' : error.severity;
+        if (typeof severity !== 'string') throw new Error('Mức độ lỗi không hợp lệ');
+        const note = validateNullableString(error.note, 'Ghi chú lỗi');
+        if (!db.prepare(`SELECT id FROM technical_errors WHERE id = ?`).get(errorId)) throw new Error('Không tìm thấy lỗi kỹ thuật');
+        return { error_id: errorId, severity, note };
+      });
+    }
+
+    let trustedSessionId = sessionId;
+    let trustedAthleteId = athleteId;
+    let existingTagIds: number[] = [];
+    if (id !== null) {
+      const existing = db.prepare(`SELECT session_id, athlete_id FROM session_records WHERE id = ?`).get(id) as
+        { session_id: number; athlete_id: number } | undefined;
+      if (!existing) throw new Error('Không tìm thấy bản ghi tập luyện');
+      if (existing.session_id !== sessionId) throw new Error('session_id không khớp bản ghi');
+      if (existing.athlete_id !== athleteId) throw new Error('athlete_id không khớp bản ghi');
+      trustedSessionId = existing.session_id;
+      trustedAthleteId = existing.athlete_id;
+      existingTagIds = (db.prepare(`SELECT tag_id FROM session_record_tags WHERE session_record_id = ?`).all(id) as Array<{ tag_id: number }>).map((row) => row.tag_id);
+    } else {
+      if (!db.prepare(`SELECT id FROM sessions WHERE id = ?`).get(sessionId)) throw new Error('Không tìm thấy buổi tập');
+      if (!db.prepare(`SELECT id FROM athletes WHERE id = ?`).get(athleteId)) throw new Error('Không tìm thấy VĐV');
+    }
+    const tagIds = p.tag_ids === undefined ? undefined : assertAttachableOwnedTagIds(trustedAthleteId, p.tag_ids, existingTagIds);
+    return {
+      id,
+      session_id: trustedSessionId,
+      athlete_id: trustedAthleteId,
+      attendance_status: attendanceStatus,
+      late_minutes: lateMinutes,
+      performance_score: performanceScore,
+      score_detail_json: scoreDetailJson,
+      live_ammo: liveAmmo,
+      dry_fire: dryFire,
+      confirm_photo_path: confirmPhotoPath,
+      coach_comment: coachComment,
+      ...(errors === undefined ? {} : { errors }),
+      ...(tagIds === undefined ? {} : { tag_ids: tagIds }),
+      existing_tag_ids: existingTagIds,
+    };
+  };
+
+  const saveValidatedSessionRecord = (tx: DbLike, payload: ValidatedSessionRecord): SessionRecordRow => {
+    let recordId = payload.id;
+    if (recordId !== null) {
+      tx.prepare(`
+        UPDATE session_records SET
+          attendance_status = ?, late_minutes = ?, performance_score = ?,
+          score_detail_json = ?, live_ammo = ?, dry_fire = ?,
+          confirm_photo_path = ?, coach_comment = ?
+        WHERE id = ?
+      `).run(
+        payload.attendance_status, payload.late_minutes, payload.performance_score,
+        payload.score_detail_json, payload.live_ammo, payload.dry_fire,
+        payload.confirm_photo_path, payload.coach_comment, recordId,
+      );
+    } else {
+      const info = tx.prepare(`
+        INSERT INTO session_records
+          (session_id, athlete_id, attendance_status, late_minutes,
+           performance_score, score_detail_json, live_ammo, dry_fire,
+           confirm_photo_path, coach_comment)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        payload.session_id, payload.athlete_id, payload.attendance_status,
+        payload.late_minutes, payload.performance_score, payload.score_detail_json,
+        payload.live_ammo, payload.dry_fire, payload.confirm_photo_path, payload.coach_comment,
+      );
+      recordId = Number(info.lastInsertRowid);
+    }
+    if (payload.errors !== undefined) {
+      tx.prepare(`DELETE FROM record_errors WHERE session_record_id = ?`).run(recordId);
+      const ins = tx.prepare(`INSERT INTO record_errors (session_record_id, error_id, severity, note) VALUES (?, ?, ?, ?)`);
+      for (const error of payload.errors) ins.run(recordId, error.error_id, error.severity, error.note);
+    }
+    if (payload.tag_ids !== undefined) replaceSessionRecordTags(tx, recordId, payload.athlete_id, payload.tag_ids);
+    return tx.prepare(`SELECT * FROM session_records WHERE id = ?`).get(recordId) as SessionRecordRow;
+  };
+
+  h['sessionRecords:saveBatch'] = (raw: unknown) => {
+    if (!Array.isArray(raw) || raw.length === 0) throw new Error('Danh sách đánh giá không hợp lệ');
+    const payloads = raw.map((entry, index) => {
+      try {
+        return validateSessionRecordPayload(entry);
+      } catch (cause) {
+        const athleteId = entry && typeof entry === 'object' ? Number((entry as Record<string, unknown>).athlete_id) : 0;
+        const athlete = athleteId > 0 ? db.prepare(`SELECT full_name FROM athletes WHERE id = ?`).get(athleteId) as { full_name: string } | undefined : undefined;
+        const message = cause instanceof Error ? cause.message : 'Dữ liệu đánh giá không hợp lệ';
+        throw new Error(`${athlete?.full_name ?? `Dòng ${index + 1}`}: ${message}`);
       }
-      if (Array.isArray(p.errors)) {
-        db.prepare(`DELETE FROM record_errors WHERE session_record_id = ?`).run(recordId);
-        const ins = db.prepare(`
-          INSERT INTO record_errors (session_record_id, error_id, severity, note)
-          VALUES (?, ?, ?, ?)
-        `);
-        for (const e of p.errors) {
-          ins.run(recordId, e.error_id, e.severity ?? 'medium', e.note ?? null);
-        }
-      }
-      return db.prepare(`SELECT * FROM session_records WHERE id = ?`).get(recordId);
     });
-    return tx(payload);
+    const rows = db.transaction(() => payloads.map((payload) => {
+      try {
+        return saveValidatedSessionRecord(db, payload);
+      } catch (cause) {
+        const athlete = db.prepare(`SELECT full_name FROM athletes WHERE id = ?`).get(payload.athlete_id) as { full_name: string } | undefined;
+        const message = cause instanceof Error ? cause.message : 'Không lưu được đánh giá';
+        throw new Error(`${athlete?.full_name ?? `VĐV #${payload.athlete_id}`}: ${message}`);
+      }
+    }))();
+    const tagsByRecordId = loadTags('training', rows.map((row) => Number(row.id)));
+    return rows.map((row) => ({ ...row, tags: tagsByRecordId.get(Number(row.id)) ?? [] }));
+  };
+
+  h['sessionRecords:save'] = (raw: unknown) => {
+    const payload = validateSessionRecordPayload(raw);
+    const row = db.transaction(() => saveValidatedSessionRecord(db, payload))();
+    return { ...row, tags: loadTags('training', [Number(row.id)]).get(Number(row.id)) ?? [] };
   };
 
   h['sessionRecords:errors'] = (recordId: number) => {

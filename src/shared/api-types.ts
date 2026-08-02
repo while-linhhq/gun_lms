@@ -1,5 +1,116 @@
 // Shared types + IPC channel contract between main and renderer.
 
+import type { AthleteTagColor } from './athlete-tags';
+
+export interface EvaluationTag {
+  id: number;
+  name: string;
+  color: AthleteTagColor;
+  is_active: boolean;
+}
+
+export interface AthleteTag extends EvaluationTag {
+  athlete_id: number;
+  usage_count: number;
+  last_used_at: string | null;
+}
+
+export interface AthleteTagSummary {
+  id: number;
+  name: string;
+  color: AthleteTagColor;
+  usage_count: number;
+  selection_usage_count: number;
+  training_usage_count: number;
+  last_used_at: string | null;
+}
+
+export interface TaggedSelectionHistoryItem {
+  participant_id: number;
+  exam_id: number;
+  exam_date: string;
+  exam_name: string;
+  content_name: string;
+  score_computed_json: string | null;
+  note: string | null;
+  tags: EvaluationTag[];
+}
+
+export interface TaggedTrainingHistoryItem {
+  session_record_id: number;
+  session_id: number;
+  session_date: string;
+  discipline_name: string;
+  performance_score: number | null;
+  coach_comment: string | null;
+  tags: EvaluationTag[];
+}
+
+export interface SelectionParticipantRow {
+  id: number;
+  exam_id: number;
+  athlete_id: number;
+  attendance_status: string;
+  rank: number | null;
+  pass_override: number | null;
+  pass_override_reason: string | null;
+  score_payload_json: string;
+  score_computed_json: string | null;
+  note: string | null;
+  created_at: string;
+  updated_at: string;
+  tags: EvaluationTag[];
+}
+
+export interface SelectionExamDetailRow extends SelectionParticipantRow {}
+
+export interface SessionRecordDetailRow extends SessionRecordRow {
+  tags: EvaluationTag[];
+}
+
+export type { AthleteTagColor } from './athlete-tags';
+
+export interface AthleteTagsListInput {
+  athlete_id: number;
+  include_inactive?: boolean;
+}
+export interface AthleteTagCreateInput { athlete_id: number; name: string; color: AthleteTagColor; }
+export interface AthleteTagUpdateInput { tag_id: number; name: string; color: AthleteTagColor; }
+export interface AthleteTagArchiveInput { tag_id: number; }
+export interface AthleteTagSummaryInput { athlete_id: number; tag_id?: number; }
+export interface AthleteEvaluationHistoryInput { athlete_id: number; tag_id?: number; }
+export interface AthleteEvaluationHistory {
+  selection: TaggedSelectionHistoryItem[];
+  training: TaggedTrainingHistoryItem[];
+}
+export interface SelectionParticipantUpdateInput {
+  attendance_status?: 'pending' | 'present' | 'absent' | 'excused' | 'incomplete' | 'disqualified';
+  note?: string | null;
+  score_payload?: unknown;
+  score_payload_json?: string;
+  pass_override?: boolean | null;
+  pass_override_reason?: string | null;
+  tag_ids?: number[];
+}
+export interface SessionRecordSaveInput {
+  id?: number;
+  session_id: number;
+  athlete_id: number;
+  attendance_status?: string;
+  late_minutes?: number;
+  performance_score?: number | null;
+  score_detail_json?: string | null;
+  live_ammo?: number;
+  dry_fire?: number;
+  confirm_photo_path?: string | null;
+  coach_comment?: string | null;
+  errors?: Array<{ error_id: number; severity?: string; note?: string | null }>;
+  tag_ids?: number[];
+}
+export type SessionRecordSaveBatchInput = SessionRecordSaveInput[];
+export type SessionRecordSaveOutput = SessionRecordDetailRow;
+export type SessionRecordSaveBatchOutput = SessionRecordDetailRow[];
+
 export interface TeamRow {
   id: number;
   name: string;
@@ -71,6 +182,7 @@ export interface SessionRecordRow {
   confirm_photo_path: string | null;
   coach_comment: string | null;
   created_at: string;
+  tags: EvaluationTag[];
 }
 
 export interface TrainingPlanRow {

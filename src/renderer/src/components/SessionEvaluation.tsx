@@ -6,8 +6,9 @@ import {
   Columns, ChevronDown,
 } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
+import { AthleteTagInput } from '@/components/AthleteTagInput';
 import { useAppDialog } from '@/lib/app-dialog';
-import type { SessionRecordRow, TeamMemberRow } from '@/lib/types';
+import type { EvaluationTag, SessionRecordDetailRow, TeamMemberRow } from '@/lib/types';
 import { fileToResultPhotoDataUrl, imageDisplaySrc } from '@/lib/image';
 import {
   MAX_RESULT_PHOTOS,
@@ -34,11 +35,13 @@ interface RecordDraft {
   athlete_name: string;
   avatar_path: string | null;
   attendance_status: string;
+  late_minutes: number;
   score_values: Record<string, string>;
   live_ammo: string;
   dry_fire: string;
   confirm_photos: string[];
   coach_comment: string;
+  tags: EvaluationTag[];
 }
 
 const ATT_OPTIONS = [
@@ -97,6 +100,7 @@ export function SessionEvaluation({
   const [colError, setColError] = useState('');
   const [drafts, setDrafts] = useState<Record<number, RecordDraft> | null>(null);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [sectionOpen, setSectionOpen] = useState(true);
 
   const { data: members } = useQuery({
@@ -106,7 +110,7 @@ export function SessionEvaluation({
   });
   const { data: records, isLoading } = useQuery({
     queryKey: ['sessionRecords', sessionId],
-    queryFn: () => ipc<SessionRecordRow[]>('sessionRecords:listBySession', sessionId),
+    queryFn: () => ipc<SessionRecordDetailRow[]>('sessionRecords:listBySession', sessionId),
     enabled: sessionId > 0,
   });
 
@@ -136,11 +140,13 @@ export function SessionEvaluation({
         athlete_name: a.full_name || 'VĐV',
         avatar_path: a.avatar_path ?? null,
         attendance_status: rec?.attendance_status ?? 'present',
+        late_minutes: rec?.late_minutes ?? 0,
         score_values: scoreValues,
         live_ammo: rec?.live_ammo != null ? String(rec.live_ammo) : '',
         dry_fire: rec?.dry_fire != null ? String(rec.dry_fire) : '',
         confirm_photos: parseConfirmPhotos(rec?.confirm_photo_path),
         coach_comment: rec?.coach_comment ?? '',
+        tags: rec?.tags ?? [],
       };
     }
     setDrafts((prev) => {
@@ -156,19 +162,23 @@ export function SessionEvaluation({
         }
         const draftDirty =
           p.attendance_status !== out[id].attendance_status
+          || p.late_minutes !== out[id].late_minutes
           || p.coach_comment !== out[id].coach_comment
           || p.live_ammo !== out[id].live_ammo
           || p.dry_fire !== out[id].dry_fire
-          || JSON.stringify(p.score_values) !== JSON.stringify(out[id].score_values);
+          || JSON.stringify(p.score_values) !== JSON.stringify(out[id].score_values)
+          || JSON.stringify(p.tags) !== JSON.stringify(out[id].tags);
         if (draftDirty) {
           out[id] = {
             ...out[id],
             id: p.id ?? out[id].id,
             attendance_status: p.attendance_status,
+            late_minutes: p.late_minutes,
             score_values: p.score_values,
             live_ammo: p.live_ammo,
             dry_fire: p.dry_fire,
             coach_comment: p.coach_comment,
+            tags: p.tags,
             confirm_photos: prevPhotos.length > out[id].confirm_photos.length ? prevPhotos : out[id].confirm_photos,
           };
         }
@@ -233,13 +243,13 @@ export function SessionEvaluation({
 
   const saveRow = async (d: RecordDraft) => {
     const absent = d.attendance_status === 'absent';
-    const perf = absent ? null : calcPerformanceScore(d.score_values);
-    const saved = await ipc<{ id: number }>('sessionRecords:save', {
+    const saved = await ipc<SessionRecordDetailRow>('sessionRecords:save', {
       id: d.id,
       session_id: sessionId,
       athlete_id: d.athlete_id,
       attendance_status: d.attendance_status,
-      performance_score: perf,
+      late_minutes: d.late_minutes,
+      performance_score: absent ? null : calcPerformanceScore(d.score_values),
       score_detail_json: absent ? null : stringifyScoreValues(d.score_values),
       live_ammo: absent ? 0 : (d.live_ammo === '' ? 0 : Number(d.live_ammo)),
       dry_fire: absent ? 0 : (d.dry_fire === '' ? 0 : Number(d.dry_fire)),
@@ -252,24 +262,38 @@ export function SessionEvaluation({
   const saveAll = async () => {
     if (!drafts || saving) return;
     setSaving(true);
+    setSaveError(null);
     const snapshot = Object.values(drafts).map((d) => ({
       ...d,
       confirm_photos: [...d.confirm_photos],
       score_values: { ...d.score_values },
+      tags: [...d.tags],
     }));
     try {
       if (onBeforeSave) await onBeforeSave();
-      const idMap = new Map<number, number>();
-      for (const d of snapshot) {
-        const newId = await saveRow(d);
-        if (newId) idMap.set(d.athlete_id, newId);
-      }
+      const rows = await ipc<SessionRecordDetailRow[]>('sessionRecords:saveBatch', snapshot.map((d) => {
+        const absent = d.attendance_status === 'absent';
+        return {
+          id: d.id,
+          session_id: sessionId,
+          athlete_id: d.athlete_id,
+          attendance_status: d.attendance_status,
+          late_minutes: d.late_minutes,
+          performance_score: absent ? null : calcPerformanceScore(d.score_values),
+          score_detail_json: absent ? null : stringifyScoreValues(d.score_values),
+          live_ammo: absent ? 0 : (d.live_ammo === '' ? 0 : Number(d.live_ammo)),
+          dry_fire: absent ? 0 : (d.dry_fire === '' ? 0 : Number(d.dry_fire)),
+          confirm_photo_path: absent ? null : stringifyConfirmPhotos(d.confirm_photos),
+          coach_comment: d.coach_comment,
+          tag_ids: d.tags.map((tag) => tag.id),
+        };
+      }));
+      const idsByAthlete = new Map(rows.map((row) => [row.athlete_id, row.id]));
       setDrafts((prev) => {
         if (!prev) return prev;
         const out = { ...prev };
         for (const d of snapshot) {
-          const savedId = idMap.get(d.athlete_id);
-          out[d.athlete_id] = { ...out[d.athlete_id], ...d, id: savedId ?? out[d.athlete_id]?.id };
+          out[d.athlete_id] = { ...out[d.athlete_id], ...d, id: idsByAthlete.get(d.athlete_id) ?? d.id };
         }
         return out;
       });
@@ -278,7 +302,23 @@ export function SessionEvaluation({
       await qc.invalidateQueries({ queryKey: ['sessions', 'shootingSummary', sessionId] });
       await qc.invalidateQueries({ queryKey: ['teams', 'sessions'] });
       await qc.invalidateQueries({ queryKey: ['analytics'] });
+      await Promise.all(snapshot.map((d) => Promise.all([
+        qc.invalidateQueries({ queryKey: ['athleteTags', 'list', d.athlete_id] }),
+        qc.invalidateQueries({ queryKey: ['athleteTags', 'summary', d.athlete_id] }),
+        qc.invalidateQueries({ queryKey: ['athletes', 'evaluationHistory', d.athlete_id] }),
+      ])));
       onAfterSave?.();
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : 'Không lưu được đánh giá';
+      const rowMatch = message.match(/(?:row|index|dòng)\s*(\d+)/i);
+      const rowIndex = rowMatch ? Number(rowMatch[1]) : -1;
+      const athleteName = rowIndex >= 0 ? snapshot[rowIndex]?.athlete_name : undefined;
+      const context = athleteName ? `${athleteName}: ` : snapshot.length === 1 ? `${snapshot[0].athlete_name}: ` : '';
+      setSaveError(`${context}${message}`);
+      if (/đã bị ẩn|tag.*ẩn|tag.*inactive|tag.*archiv/i.test(message)) {
+        await Promise.all(snapshot.map((d) => qc.invalidateQueries({ queryKey: ['athleteTags', 'list', d.athlete_id] })));
+      }
+      return;
     } finally {
       setSaving(false);
     }
@@ -376,6 +416,7 @@ export function SessionEvaluation({
                   draft={d}
                   columns={columns}
                   inventoryLocked={inventoryLocked}
+                  saving={saving}
                   ammoTypeLabel={ammoTypeLabel}
                   onChange={(p) => patch(a.athlete_id, p)}
                   onScoreChange={(colId, v) => patchScore(a.athlete_id, colId, v)}
@@ -393,11 +434,14 @@ export function SessionEvaluation({
           </div>
 
           <div className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)] p-4 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-sm text-[var(--text-muted)]">
+            <div>
+              <p className="text-sm text-[var(--text-muted)]">
               {inventoryLocked
                 ? 'Buổi đã hoàn thành — dùng「Mở lại buổi」ở phần Trang thiết bị để sửa.'
                 : 'Điểm danh + điểm số. Đạn/bắn khô lấy từ cấu hình chung phía trên — đổi điểm danh vắng sẽ tự cập nhật.'}
-            </p>
+              </p>
+              {saveError && <p className="mt-1 text-sm text-red-600" role="alert">{saveError}</p>}
+            </div>
             <Button
               variant="primary"
               className="h-10 shrink-0 px-5 sm:min-w-[10rem]"
@@ -414,11 +458,12 @@ export function SessionEvaluation({
 }
 
 function AthleteEvalCard({
-  draft, columns, inventoryLocked, ammoTypeLabel, onChange, onScoreChange, onPersistPhotos,
+  draft, columns, inventoryLocked, saving, ammoTypeLabel, onChange, onScoreChange, onPersistPhotos,
 }: {
   draft: RecordDraft;
   columns: ScoreColumnDef[];
   inventoryLocked?: boolean;
+  saving?: boolean;
   ammoTypeLabel?: string | null;
   onChange: (p: Partial<RecordDraft>) => void;
   onScoreChange: (colId: string, value: string) => void;
@@ -539,6 +584,12 @@ function AthleteEvalCard({
               VĐV vắng mặt — không nhập kết quả bắn.
             </div>
           )}
+          <AthleteTagInput
+            athleteId={draft.athlete_id}
+            value={draft.tags}
+            disabled={inventoryLocked || saving}
+            onChange={(tags) => onChange({ tags })}
+          />
         </div>
       </div>
     </Card>
@@ -576,7 +627,7 @@ function ResultPhotoGallery({
     try {
       await onPersist(next);
     } catch (err: unknown) {
-      setPhotoError(err instanceof Error ? err.message : 'Không lưu được ảnh');
+      setPhotoError(`${athleteName}: ${err instanceof Error ? err.message : 'Không lưu được ảnh'}`);
     }
   };
 

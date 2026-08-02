@@ -347,6 +347,36 @@ CREATE INDEX IF NOT EXISTS idx_sel_exams_date ON selection_exams(exam_date);
 CREATE INDEX IF NOT EXISTS idx_sel_part_exam ON selection_exam_participants(exam_id);
 CREATE INDEX IF NOT EXISTS idx_sel_part_athlete ON selection_exam_participants(athlete_id);
 
+CREATE TABLE IF NOT EXISTS athlete_tags (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  athlete_id INTEGER NOT NULL REFERENCES athletes(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  normalized_name TEXT NOT NULL,
+  color TEXT NOT NULL,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+  updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+  UNIQUE (athlete_id, normalized_name),
+  CHECK (length(name) BETWEEN 1 AND 40),
+  CHECK (color IN ('red','orange','yellow','green','blue','purple','pink','teal')),
+  CHECK (is_active IN (0, 1))
+);
+CREATE TABLE IF NOT EXISTS selection_participant_tags (
+  participant_id INTEGER NOT NULL REFERENCES selection_exam_participants(id) ON DELETE CASCADE,
+  tag_id INTEGER NOT NULL REFERENCES athlete_tags(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+  PRIMARY KEY (participant_id, tag_id)
+);
+CREATE TABLE IF NOT EXISTS session_record_tags (
+  session_record_id INTEGER NOT NULL REFERENCES session_records(id) ON DELETE CASCADE,
+  tag_id INTEGER NOT NULL REFERENCES athlete_tags(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+  PRIMARY KEY (session_record_id, tag_id)
+);
+CREATE INDEX IF NOT EXISTS idx_athlete_tags_athlete ON athlete_tags(athlete_id);
+CREATE INDEX IF NOT EXISTS idx_selection_participant_tags_tag ON selection_participant_tags(tag_id);
+CREATE INDEX IF NOT EXISTS idx_session_record_tags_tag ON session_record_tags(tag_id);
+
 CREATE TABLE IF NOT EXISTS analytics_alert_settings (
   skill_group TEXT PRIMARY KEY,
   decline_streak_count INTEGER NOT NULL DEFAULT 3,
