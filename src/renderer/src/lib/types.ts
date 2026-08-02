@@ -51,6 +51,27 @@ export interface TaggedTrainingHistoryItem {
   tags: EvaluationTag[];
 }
 
+export interface SelectionParticipantRow {
+  id: number;
+  exam_id: number;
+  athlete_id: number;
+  attendance_status: string;
+  rank: number | null;
+  pass_override: number | null;
+  pass_override_reason: string | null;
+  score_payload_json: string;
+  score_computed_json: string | null;
+  note: string | null;
+  created_at: string;
+  updated_at: string;
+  tags: EvaluationTag[];
+}
+
+export interface SelectionExamDetailRow extends SelectionParticipantRow {}
+
+export interface SessionRecordDetailRow extends SessionRecordRow {
+  tags: EvaluationTag[];
+}
 
 export interface TeamRow {
   id: number;
