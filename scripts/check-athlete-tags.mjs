@@ -25,11 +25,20 @@ try {
     '--bundle', '--platform=node', '--format=esm',
     `--outfile=${join(dir, 'ddl.mjs')}`,
   ], { stdio: 'ignore' });
+  execFileSync(esbuild, [
+    'src/renderer/src/lib/athlete-tag-input.ts',
+    '--bundle', '--platform=node', '--format=esm',
+    `--outfile=${join(dir, 'athlete-tag-input.mjs')}`,
+  ], { stdio: 'ignore' });
 
-  const [{ normalizeAthleteTagName, validateAthleteTagName, validateAthleteTagColor, validateTagIds }, { createHandlers }, { SCHEMA_DDL }] = await Promise.all([
+  const [{ normalizeAthleteTagName, validateAthleteTagName, validateAthleteTagColor, validateTagIds }, { createHandlers }, { SCHEMA_DDL }, {
+    rankAthleteTagSuggestions,
+    resolveAthleteTagEnterAction,
+  }] = await Promise.all([
     import(pathToFileURL(join(dir, 'athlete-tags.mjs')).href),
     import(pathToFileURL(join(dir, 'handlers.mjs')).href),
     import(pathToFileURL(join(dir, 'ddl.mjs')).href),
+    import(pathToFileURL(join(dir, 'athlete-tag-input.mjs')).href),
   ]);
 
   assert.deepEqual(normalizeAthleteTagName('  PHONG  ĐỘ  '), {
@@ -47,6 +56,18 @@ try {
     assert.equal(validateAthleteTagColor(color), color);
   }
   assert.throws(() => validateAthleteTagColor('black'));
+  const existing = { id: 7, athlete_id: 1, name: 'Phong độ tốt', color: 'green', is_active: true, usage_count: 0, last_used_at: null };
+  const tags = [
+    { ...existing, id: 7, name: 'Phong độ tốt', last_used_at: '2026-08-01' },
+    { ...existing, id: 3, name: 'Phong thủ', last_used_at: '2026-08-02' },
+    { ...existing, id: 5, name: 'Tốt', last_used_at: null },
+  ];
+  assert.equal(resolveAthleteTagEnterAction({ isComposing: true, exactMatch: null, activeTag: null, input: 'Phong độ tốt' }).type, 'none');
+  assert.equal(resolveAthleteTagEnterAction({ isComposing: false, exactMatch: existing, activeTag: null, input: 'phong độ tốt' }).type, 'select');
+  assert.equal(resolveAthleteTagEnterAction({ isComposing: false, exactMatch: null, activeTag: existing, input: 'phong' }).type, 'select');
+  assert.equal(resolveAthleteTagEnterAction({ isComposing: false, exactMatch: null, activeTag: null, input: 'Phong độ tốt' }).type, 'create');
+  assert.equal(resolveAthleteTagEnterAction({ isComposing: false, exactMatch: null, activeTag: null, input: 'Phong độ, tốt' }).type, 'create');
+  assert.deepEqual(rankAthleteTagSuggestions(tags, 'phong').map((tag) => tag.id), [3, 7]);
   assert.deepEqual(validateTagIds([3, 1]), [3, 1]);
   assert.throws(() => validateTagIds([1, 1]), /không được trùng/);
   assert.throws(() => validateTagIds(Array.from({ length: 11 }, (_, i) => i + 1)), /Tối đa 10/);
