@@ -91,6 +91,24 @@ export function AthleteTagInput({
     setActiveIndex(null);
   }, [disabled]);
 
+  useEffect(() => {
+    if (pendingName) {
+      window.setTimeout(() => document.querySelector<HTMLButtonElement>('[role="dialog"] button')?.focus(), 0);
+    }
+  }, [pendingName]);
+
+  useEffect(() => {
+    if (!pendingName) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      clearInteraction();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [pendingName]);
+
+
   const create = useMutation({
     mutationFn: (color: AthleteTagColor) => ipc<AthleteTag>('athleteTags:create', {
       athlete_id: athleteId,
@@ -209,7 +227,7 @@ export function AthleteTagInput({
         <Input
           id={inputId}
           value={input}
-          disabled={disabled || create.isPending}
+          disabled={disabled || create.isPending || isLoading}
           role="combobox"
           aria-autocomplete="list"
           aria-expanded={open && suggestions.length > 0}
@@ -251,6 +269,9 @@ export function AthleteTagInput({
       {(error || localError) && <p id={errorId} className="text-sm text-red-600" role="alert">{error || localError}</p>}
       {pendingName && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Chọn màu cho tag ${pendingName}`}
           className="fixed inset-x-4 bottom-4 z-50 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4 shadow-2xl sm:inset-x-auto sm:right-6 sm:w-80"
           onKeyDown={(event) => {
             if (event.key === 'Escape') {

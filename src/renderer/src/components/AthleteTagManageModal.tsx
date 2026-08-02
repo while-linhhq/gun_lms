@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ATHLETE_TAG_COLORS, normalizeAthleteTagName } from '@shared/athlete-tags';
 import type { AthleteTagColor } from '@shared/athlete-tags';
@@ -42,6 +42,9 @@ export function AthleteTagManageModal({ open, athleteId, onClose }: AthleteTagMa
   const [drafts, setDrafts] = useState<Record<number, Draft>>({});
   const [openColor, setOpenColor] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const serverDraftsRef = useRef<Record<number, Draft>>({});
+  const openerRef = useRef<HTMLElement | null>(null);
+  const firstColorRef = useRef<HTMLButtonElement | null>(null);
 
   const tagsQuery = useQuery({
     queryKey: ['athleteTags', 'list', athleteId],
@@ -52,17 +55,44 @@ export function AthleteTagManageModal({ open, athleteId, onClose }: AthleteTagMa
   useEffect(() => {
     if (!open) {
       setOpenColor(null);
+      openerRef.current?.focus();
       return;
     }
+    openerRef.current = document.activeElement as HTMLElement | null;
     setSearch('');
     setOpenColor(null);
     setError(null);
   }, [open]);
 
   useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || openColor != null) return;
+      event.preventDefault();
+      onClose();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [open, openColor, onClose]);
+
+  useEffect(() => {
+    if (openColor != null) window.setTimeout(() => firstColorRef.current?.focus(), 0);
+  }, [openColor]);
+
+  useEffect(() => {
     if (!tagsQuery.data) return;
-    setDrafts(Object.fromEntries(tagsQuery.data.map((tag) => [tag.id, { name: tag.name, color: tag.color }])));
+    const server = Object.fromEntries(tagsQuery.data.map((tag) => [tag.id, { name: tag.name, color: tag.color }])) as Record<number, Draft>;
+    serverDraftsRef.current = server;
+    setDrafts((current) => {
+      const merged = { ...server };
+      for (const [id, draft] of Object.entries(current)) {
+        const serverDraft = server[Number(id)];
+        if (serverDraft && (draft.name !== serverDraft.name || draft.color !== serverDraft.color)) merged[Number(id)] = draft;
+      }
+      return merged;
+    });
   }, [tagsQuery.data]);
+
 
   useEffect(() => {
     if (!open || openColor == null) return;
@@ -171,10 +201,11 @@ export function AthleteTagManageModal({ open, athleteId, onClose }: AthleteTagMa
                         {COLOR_LABELS[draft.color]}
                       </Button>
                       {openColor === tag.id && (
-                        <div className="absolute right-0 top-full z-10 mt-1 grid w-48 grid-cols-2 gap-1 rounded-md border border-[var(--border)] bg-[var(--surface)] p-2 shadow-lg">
+                        <div role="dialog" aria-label={`Chọn màu cho tag ${tag.name}`} className="absolute right-0 top-full z-10 mt-1 grid w-48 grid-cols-2 gap-1 rounded-md border border-[var(--border)] bg-[var(--surface)] p-2 shadow-lg">
                           {ATHLETE_TAG_COLORS.map((color) => (
                             <button
                               key={color}
+                              ref={color === ATHLETE_TAG_COLORS[0] ? firstColorRef : undefined}
                               type="button"
                               className={cn('rounded px-2 py-1.5 text-left text-xs font-semibold ring-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]', COLOR_CLASSES[color])}
                               aria-label={`${COLOR_LABELS[color]} cho tag ${tag.name}`}

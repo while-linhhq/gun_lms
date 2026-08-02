@@ -22,6 +22,8 @@ assert.equal(isPersistedMutation('selectionPool:listDetailed'), false);
 assert.equal(isPersistedMutation('selectionExams:getDetail'), false);
 assert.equal(isPersistedMutation('analytics:alertSettings:update'), true);
 assert.equal(isPersistedMutation('analytics:alertSettings:get'), false);
+assert.equal(isPersistedMutation('sessionRecords:saveBatch'), true);
+assert.equal(isPersistedMutation('sessionRecords:listBySession'), false);
 assert.equal(isPersistedMutation('athleteTags:create'), true);
 assert.equal(isPersistedMutation('athleteTags:update'), true);
 assert.equal(isPersistedMutation('athleteTags:archive'), true);

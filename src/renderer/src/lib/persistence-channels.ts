@@ -31,6 +31,7 @@ const SPECIAL_MUTATING_CHANNELS = new Set([
   'selectionExams:createWithParticipants',
   'analytics:alertSettings:update',
   'athleteTags:archive',
+  'sessionRecords:saveBatch',
 ]);
 
 export function isPersistedMutation(channel: string): boolean {

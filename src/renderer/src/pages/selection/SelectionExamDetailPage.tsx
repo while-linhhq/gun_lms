@@ -517,6 +517,7 @@ export function SelectionExamDetailView({
                     <AthleteTagInput
                       athleteId={activeParticipant.athlete_id}
                       value={draftTags}
+                      disabled={saving}
                       onChange={handleTagsChange}
                     />
                   )}

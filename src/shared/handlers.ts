@@ -1583,6 +1583,13 @@ export function createHandlers(db: DbLike): HandlerMap {
     return rows.map((row) => ({ ...row, is_active: Boolean(row.is_active) }));
   };
 
+  const tagWithUsage = (tagId: number) => {
+    const row = db.prepare(`SELECT athlete_id FROM athlete_tags WHERE id = ?`).get(tagId) as { athlete_id: number } | undefined;
+    if (!row) return null;
+    return (h['athleteTags:list']({ athlete_id: row.athlete_id, include_inactive: true }) as Array<Record<string, unknown>>)
+      .find((tag) => Number(tag.id) === tagId) ?? null;
+  };
+
   h['athleteTags:create'] = (payload: { athlete_id: number; name: string; color: string }) => {
     const athleteId = positiveId(payload?.athlete_id, 'athlete_id');
     if (!db.prepare(`SELECT id FROM athletes WHERE id = ?`).get(athleteId)) throw new Error('Không tìm thấy VĐV');
@@ -1598,8 +1605,7 @@ export function createHandlers(db: DbLike): HandlerMap {
       if (!existing.is_active) {
         db.prepare(`UPDATE athlete_tags SET name = ?, color = ?, is_active = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(name, color, existing.id);
       }
-      const row = db.prepare(`SELECT * FROM athlete_tags WHERE id = ?`).get(existing.id) as TagRow;
-      return { ...row, is_active: Boolean(row.is_active), usage_count: 0, last_used_at: null };
+      return tagWithUsage(existing.id);
     })();
   };
 
@@ -1614,8 +1620,7 @@ export function createHandlers(db: DbLike): HandlerMap {
       throw new Error('Tên tag đã tồn tại');
     }
     db.prepare(`UPDATE athlete_tags SET name = ?, normalized_name = ?, color = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(name, normalized_name, color, tagId);
-    const updated = db.prepare(`SELECT *, 0 AS usage_count, NULL AS last_used_at FROM athlete_tags WHERE id = ?`).get(tagId) as TagRow & { usage_count: number; last_used_at: string | null };
-    return { ...updated, is_active: Boolean(updated.is_active) };
+    return tagWithUsage(tagId);
   };
 
   h['athleteTags:archive'] = (payload: { tag_id: number }) => {
@@ -2315,8 +2320,25 @@ export function createHandlers(db: DbLike): HandlerMap {
 
   h['sessionRecords:saveBatch'] = (raw: unknown) => {
     if (!Array.isArray(raw) || raw.length === 0) throw new Error('Danh sách đánh giá không hợp lệ');
-    const payloads = raw.map(validateSessionRecordPayload);
-    const rows = db.transaction(() => payloads.map((payload) => saveValidatedSessionRecord(db, payload)))();
+    const payloads = raw.map((entry, index) => {
+      try {
+        return validateSessionRecordPayload(entry);
+      } catch (cause) {
+        const athleteId = entry && typeof entry === 'object' ? Number((entry as Record<string, unknown>).athlete_id) : 0;
+        const athlete = athleteId > 0 ? db.prepare(`SELECT full_name FROM athletes WHERE id = ?`).get(athleteId) as { full_name: string } | undefined : undefined;
+        const message = cause instanceof Error ? cause.message : 'Dữ liệu đánh giá không hợp lệ';
+        throw new Error(`${athlete?.full_name ?? `Dòng ${index + 1}`}: ${message}`);
+      }
+    });
+    const rows = db.transaction(() => payloads.map((payload) => {
+      try {
+        return saveValidatedSessionRecord(db, payload);
+      } catch (cause) {
+        const athlete = db.prepare(`SELECT full_name FROM athletes WHERE id = ?`).get(payload.athlete_id) as { full_name: string } | undefined;
+        const message = cause instanceof Error ? cause.message : 'Không lưu được đánh giá';
+        throw new Error(`${athlete?.full_name ?? `VĐV #${payload.athlete_id}`}: ${message}`);
+      }
+    }))();
     const tagsByRecordId = loadTags('training', rows.map((row) => Number(row.id)));
     return rows.map((row) => ({ ...row, tags: tagsByRecordId.get(Number(row.id)) ?? [] }));
   };

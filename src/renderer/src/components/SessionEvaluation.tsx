@@ -578,18 +578,18 @@ function AthleteEvalCard({
                   placeholder="Nhận xét của HLV..."
                 />
               </div>
-              <AthleteTagInput
-                athleteId={draft.athlete_id}
-                value={draft.tags}
-                disabled={inventoryLocked || saving}
-                onChange={(tags) => onChange({ tags })}
-              />
             </>
           ) : (
             <div className="flex min-h-[120px] items-center justify-center rounded-lg border border-dashed border-red-200 bg-red-50/50 px-4 text-center text-sm text-red-700">
               VĐV vắng mặt — không nhập kết quả bắn.
             </div>
           )}
+          <AthleteTagInput
+            athleteId={draft.athlete_id}
+            value={draft.tags}
+            disabled={inventoryLocked || saving}
+            onChange={(tags) => onChange({ tags })}
+          />
         </div>
       </div>
     </Card>
