@@ -79,7 +79,7 @@ export interface AthleteTagUpdateInput { tag_id: number; name: string; color: At
 export interface AthleteTagArchiveInput { tag_id: number; }
 export interface AthleteTagSummaryInput { athlete_id: number; tag_id?: number; }
 export interface SelectionParticipantUpdateInput {
-  attendance_status?: string;
+  attendance_status?: 'pending' | 'present' | 'absent' | 'excused' | 'incomplete' | 'disqualified';
   note?: string | null;
   score_payload?: unknown;
   score_payload_json?: string;

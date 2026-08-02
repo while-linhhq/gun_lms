@@ -106,13 +106,16 @@ export function createHandlers(db: DbLike): HandlerMap {
     }
     return ids;
   };
-  const replaceTags = (table: 'selection_participant_tags' | 'session_record_tags', sourceColumn: 'participant_id' | 'session_record_id', sourceId: number, athleteId: number, raw: unknown) => {
-    const current = db.prepare(`SELECT tag_id FROM ${table} WHERE ${sourceColumn} = ?`).all(sourceId) as Array<{ tag_id: number }>;
-    const ids = assertAttachableOwnedTagIds(athleteId, raw, current.map((row) => row.tag_id));
+  const replaceTagIds = (table: 'selection_participant_tags' | 'session_record_tags', sourceColumn: 'participant_id' | 'session_record_id', sourceId: number, ids: number[]) => {
     db.prepare(`DELETE FROM ${table} WHERE ${sourceColumn} = ?`).run(sourceId);
     const insert = db.prepare(`INSERT INTO ${table} (${sourceColumn}, tag_id) VALUES (?, ?)`);
     for (const tagId of ids) insert.run(sourceId, tagId);
     return ids;
+  };
+  const replaceTags = (table: 'selection_participant_tags' | 'session_record_tags', sourceColumn: 'participant_id' | 'session_record_id', sourceId: number, athleteId: number, raw: unknown) => {
+    const current = db.prepare(`SELECT tag_id FROM ${table} WHERE ${sourceColumn} = ?`).all(sourceId) as Array<{ tag_id: number }>;
+    const ids = assertAttachableOwnedTagIds(athleteId, raw, current.map((row) => row.tag_id));
+    return replaceTagIds(table, sourceColumn, sourceId, ids);
   };
   const replaceSelectionParticipantTags = (participantId: number, athleteId: number, raw: unknown) =>
     replaceTags('selection_participant_tags', 'participant_id', participantId, athleteId, raw);
@@ -1286,29 +1289,21 @@ export function createHandlers(db: DbLike): HandlerMap {
     participantId: number,
     payload: unknown,
     passOverride?: { pass_override?: boolean | null; pass_override_reason?: string | null },
+    row?: { exam_id: number; pass_override: number | null; pass_override_reason: string | null },
   ) {
-    const row = db.prepare(`
-      SELECT sep.*, se.competition_event_id
-      FROM selection_exam_participants sep
-      JOIN selection_exams se ON se.id = sep.exam_id
-      WHERE sep.id = ?
-    `).get(participantId) as {
-      id: number;
-      exam_id: number;
-      pass_override: number | null;
-      pass_override_reason: string | null;
-    } | undefined;
-    if (!row) throw new Error('Không tìm thấy phiếu điểm');
+    const participant = row ?? db.prepare(`
+      SELECT exam_id, pass_override, pass_override_reason
+      FROM selection_exam_participants WHERE id = ?
+    `).get(participantId) as typeof row;
+    if (!participant) throw new Error('Không tìm thấy phiếu điểm');
 
-    const meta = getExamEvent(row.exam_id);
+    const meta = getExamEvent(participant.exam_id);
     if (!meta) throw new Error('Không tìm thấy kỳ thi');
-
     const tpl = getTemplate(meta.scoring_template);
     if (!tpl) throw new Error('Template chấm điểm không hợp lệ');
 
     const normalized = tpl.normalizePayload(payload, meta.config_json);
     const computed = computeScoreSheet(meta.scoring_template, normalized, meta.config_json);
-
     if (passOverride?.pass_override !== undefined
       && passOverride.pass_override !== null
       && typeof passOverride.pass_override !== 'boolean') {
@@ -1316,39 +1311,28 @@ export function createHandlers(db: DbLike): HandlerMap {
     }
     const nextOverride = passOverride?.pass_override !== undefined
       ? passOverride.pass_override
-      : row.pass_override === null
-        ? null
-        : row.pass_override === 1;
+      : participant.pass_override === null ? null : participant.pass_override === 1;
     const nextReason = nextOverride === null
       ? null
       : passOverride?.pass_override_reason !== undefined
         ? String(passOverride.pass_override_reason ?? '').trim()
-        : row.pass_override_reason;
-    if (nextOverride !== null && !nextReason) {
-      throw new Error('Lý do điều chỉnh là bắt buộc');
-    }
-    const passEffective = effectivePass(computed, {
-      pass_override: nextOverride,
-      pass_override_reason: nextReason,
-    });
-    const computedOut = { ...computed, pass_effective: passEffective };
+        : participant.pass_override_reason;
+    if (nextOverride !== null && !nextReason) throw new Error('Lý do điều chỉnh là bắt buộc');
+    const computedOut = {
+      ...computed,
+      pass_effective: effectivePass(computed, { pass_override: nextOverride, pass_override_reason: nextReason }),
+    };
 
     db.prepare(`
       UPDATE selection_exam_participants
       SET score_payload_json = ?, score_computed_json = ?,
-          pass_override = ?, pass_override_reason = ?,
-          updated_at = CURRENT_TIMESTAMP
+          pass_override = ?, pass_override_reason = ?, updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
     `).run(
-      JSON.stringify(normalized),
-      JSON.stringify(computedOut),
-      nextOverride === null ? null : nextOverride ? 1 : 0,
-      nextReason,
-      participantId,
+      JSON.stringify(normalized), JSON.stringify(computedOut),
+      nextOverride === null ? null : nextOverride ? 1 : 0, nextReason, participantId,
     );
-
-    recalculateExamRanks(row.exam_id);
-    return db.prepare(`SELECT * FROM selection_exam_participants WHERE id = ?`).get(participantId);
+    return { examId: participant.exam_id };
   }
 
   h['competitionEvents:listActive'] = () => {
@@ -1994,60 +1978,44 @@ export function createHandlers(db: DbLike): HandlerMap {
 
   h['selectionExamParticipants:update'] = (participantId: number, payload: Record<string, unknown>) => {
     const existing = db.prepare(`SELECT * FROM selection_exam_participants WHERE id = ?`).get(participantId) as
-      (Record<string, unknown> & { athlete_id: number }) | undefined;
+      (Record<string, unknown> & { athlete_id: number; exam_id: number; pass_override: number | null; pass_override_reason: string | null; score_payload_json: string }) | undefined;
     if (!existing) throw new Error('Không tìm thấy phiếu');
 
+    const affectsRanking = 'attendance_status' in payload || 'score_payload' in payload
+      || 'score_payload_json' in payload || 'pass_override' in payload;
     return db.transaction(() => {
-      if ('tag_ids' in payload) {
-        replaceSelectionParticipantTags(participantId, existing.athlete_id, payload.tag_ids);
+      if ('tag_ids' in payload) replaceSelectionParticipantTags(participantId, existing.athlete_id, payload.tag_ids);
+      if ('attendance_status' in payload) {
+        const status = payload.attendance_status;
+        if (typeof status !== 'string' || !['pending', 'present', 'absent', 'excused', 'incomplete', 'disqualified'].includes(status)) {
+          throw new Error('Trạng thái điểm danh không hợp lệ');
+        }
+        db.prepare(`UPDATE selection_exam_participants SET attendance_status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(status, participantId);
+      }
+      if ('note' in payload) {
+        if (payload.note !== null && typeof payload.note !== 'string') throw new Error('Ghi chú không hợp lệ');
+        db.prepare(`UPDATE selection_exam_participants SET note = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(payload.note ?? null, participantId);
       }
 
-    if ('attendance_status' in payload) {
-      db.prepare(`
-        UPDATE selection_exam_participants
-        SET attendance_status = ?, updated_at = CURRENT_TIMESTAMP
-        WHERE id = ?
-      `).run(payload.attendance_status, participantId);
-      recalculateExamRanks(existing.exam_id as number);
-    }
-
-    if ('note' in payload) {
-      db.prepare(`
-        UPDATE selection_exam_participants SET note = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?
-      `).run(payload.note ?? null, participantId);
-    }
-
-    if ('score_payload_json' in payload || 'score_payload' in payload) {
-      const raw = payload.score_payload ?? payload.score_payload_json;
-      let parsed = raw;
-      if (typeof raw === 'string') {
-        try { parsed = JSON.parse(raw); } catch { parsed = {}; }
+      let parsed: unknown = null;
+      if ('score_payload' in payload || 'score_payload_json' in payload) {
+        const raw = payload.score_payload ?? payload.score_payload_json;
+        parsed = raw;
+        if (typeof raw === 'string') {
+          try { parsed = JSON.parse(raw); } catch { throw new Error('Payload điểm không hợp lệ'); }
+        }
+      } else if ('pass_override' in payload || 'pass_override_reason' in payload) {
+        try { parsed = JSON.parse(existing.score_payload_json || '{}'); } catch { parsed = {}; }
       }
-      const passPart =
-        'pass_override' in payload || 'pass_override_reason' in payload
-          ? {
-              pass_override: payload.pass_override as boolean | null | undefined,
-              pass_override_reason: payload.pass_override_reason as string | null | undefined,
-            }
-          : undefined;
-      return saveParticipantScore(participantId, parsed, passPart);
-    }
-
-    if ('pass_override' in payload || 'pass_override_reason' in payload) {
-      const examRow = db.prepare(`
-        SELECT score_payload_json FROM selection_exam_participants WHERE id = ?
-      `).get(participantId) as { score_payload_json: string } | undefined;
-      let parsed: unknown = {};
-      if (examRow?.score_payload_json) {
-        try { parsed = JSON.parse(examRow.score_payload_json); } catch { /* ignore */ }
+      if (parsed !== null) {
+        saveParticipantScore(participantId, parsed, ('pass_override' in payload || 'pass_override_reason' in payload) ? {
+          pass_override: payload.pass_override as boolean | null | undefined,
+          pass_override_reason: payload.pass_override_reason as string | null | undefined,
+        } : undefined, existing);
       }
-      return saveParticipantScore(participantId, parsed, {
-        pass_override: payload.pass_override as boolean | null | undefined,
-        pass_override_reason: payload.pass_override_reason as string | null | undefined,
-      });
-    }
-
-      return db.prepare(`SELECT * FROM selection_exam_participants WHERE id = ?`).get(participantId);
+      if (affectsRanking) recalculateExamRanks(existing.exam_id);
+      const row = db.prepare(`SELECT * FROM selection_exam_participants WHERE id = ?`).get(participantId) as Record<string, unknown>;
+      return { ...row, tags: loadTags('selection', [participantId]).get(participantId) ?? [] };
     })();
   };
 
