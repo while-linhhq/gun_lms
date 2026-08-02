@@ -1675,7 +1675,7 @@ export function createHandlers(db: DbLike): HandlerMap {
     const selectionParams = tagId == null ? [athleteId] : [tagId, athleteId];
     const selectionRows = db.prepare(`
       SELECT sep.id AS participant_id, se.id AS exam_id, se.exam_date, se.name AS exam_name,
-        COALESCE(sc.name, ce.name) AS content_name, sep.score_computed_json, sep.note
+        COALESCE(sc.name, ce.name, '') AS content_name, sep.score_computed_json, sep.note
       FROM selection_exam_participants sep
       JOIN selection_exams se ON se.id = sep.exam_id
       LEFT JOIN selection_contents sc ON sc.id = se.content_id

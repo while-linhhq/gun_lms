@@ -172,8 +172,12 @@ try {
   handlers['sessionRecords:save']({ id: recordId, session_id: sessionId, athlete_id: athleteA, tag_ids: [trainingTag.id, first.id] });
   assert.deepEqual(handlers['selectionExams:getDetail'](examId).participants[0].tags.map((tag) => tag.id), [first.id]);
   assert.deepEqual(handlers['sessionRecords:listBySession'](sessionId)[0].tags.map((tag) => tag.id), [first.id, trainingTag.id]);
+  const orphanExamId = Number(db.prepare("INSERT INTO selection_exams (name, exam_date) VALUES ('Orphan exam', '2099-01-01')").run().lastInsertRowid);
+  const orphanParticipantId = Number(db.prepare("INSERT INTO selection_exam_participants (exam_id, athlete_id) VALUES (?, ?)").run(orphanExamId, athleteA).lastInsertRowid);
   const allHistory = handlers['athletes:evaluationHistory']({ athlete_id: athleteA });
-  assert.deepEqual(allHistory.selection.map((item) => item.participant_id), [secondParticipantId, participantId]);
+  assert.deepEqual(allHistory.selection.map((item) => item.participant_id), [secondParticipantId, participantId, orphanParticipantId]);
+  assert.equal(allHistory.selection.at(-1).content_name, '');
+  assert.equal(allHistory.selection.at(-1).exam_id, orphanExamId);
   assert.equal(allHistory.training.some((item) => item.session_record_id === secondRecordId), true);
   assert.equal(allHistory.training.at(-1).session_record_id, recordId);
   assert.equal(allHistory.training.find((item) => item.session_date === '2099-02-02').session_record_id, secondRecordId);
