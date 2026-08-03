@@ -189,6 +189,11 @@ try {
   assert.equal(allHistory.training.find((item) => item.session_date === '2099-02-02').session_record_id, secondRecordId);
   const filteredHistory = handlers['athletes:evaluationHistory']({ athlete_id: athleteA, tag_id: first.id });
   assert.deepEqual(filteredHistory.selection.map((item) => item.participant_id), [participantId]);
+  const athleteProfile = handlers['athletes:profile'](athleteA);
+  assert.deepEqual(
+    athleteProfile.selectionExams.find((item) => item.exam_id === examId).tags.map((tag) => tag.id),
+    [first.id],
+  );
   assert.deepEqual(filteredHistory.training.map((item) => item.session_record_id), [recordId]);
   assert.deepEqual(filteredHistory.selection[0].tags.map((tag) => tag.id), [first.id]);
   assert.equal(filteredHistory.training[0].tags.some((tag) => tag.id === first.id), true);

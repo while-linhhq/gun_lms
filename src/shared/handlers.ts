@@ -2965,8 +2965,9 @@ export function createHandlers(db: DbLike): HandlerMap {
     `).get(athleteId) as any;
 
     // Selection exam history for this athlete
-    const selectionExams = db.prepare(`
+    const selectionExamRows = db.prepare(`
       SELECT
+        sep.id AS participant_id,
         se.id AS exam_id, se.name AS exam_name, se.exam_date,
         sc.name AS content_name, sc.scoring_template,
         scomp.name AS competition_name,
@@ -2980,7 +2981,12 @@ export function createHandlers(db: DbLike): HandlerMap {
       LEFT JOIN selection_seasons ss ON ss.id = scomp.season_id
       WHERE sep.athlete_id = ?
       ORDER BY se.exam_date DESC
-    `).all(athleteId) as any[];
+    `).all(athleteId) as Array<Record<string, unknown>>;
+    const selectionTags = loadTags('selection', selectionExamRows.map((row) => Number(row.participant_id)));
+    const selectionExams = selectionExamRows.map(({ participant_id, ...row }) => ({
+      ...row,
+      tags: selectionTags.get(Number(participant_id)) ?? [],
+    }));
 
     const total = stat.total_records || 0;
     const attendanceRate = total ? +(((stat.present ?? 0) / total) * 100).toFixed(0) : 0;

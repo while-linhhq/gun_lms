@@ -440,8 +440,8 @@ function OverviewTab({ profile }: { profile: AthleteProfile }) {
         {selectionExams.length === 0 ? (
           <Card className="p-6 text-center text-sm text-[var(--text-muted)]">Chưa tham gia kỳ thi tuyển nào.</Card>
         ) : (
-          <Card className="overflow-hidden">
-            <table className="w-full text-sm">
+          <Card className="overflow-x-auto">
+            <table className="min-w-[820px] w-full text-sm">
               <thead>
                 <tr className="border-b border-[var(--border)] text-left text-xs uppercase tracking-wide text-[var(--text-muted)]">
                   <th className="px-4 py-2.5 font-medium">Kỳ thi</th>
@@ -450,6 +450,7 @@ function OverviewTab({ profile }: { profile: AthleteProfile }) {
                   <th className="px-4 py-2.5 font-medium">Ngày</th>
                   <th className="px-4 py-2.5 text-center font-medium">Xếp hạng</th>
                   <th className="px-4 py-2.5 text-center font-medium">Trạng thái</th>
+                  <th className="px-4 py-2.5 font-medium">Tag</th>
                 </tr>
               </thead>
               <tbody>
@@ -480,6 +481,9 @@ function OverviewTab({ profile }: { profile: AthleteProfile }) {
                           : ex.attendance_status === 'late' ? 'Muộn'
                           : 'Chờ'}
                       </Badge>
+                    </td>
+                    <td className="px-4 py-2.5">
+                      {ex.tags.length ? <HistoryTags tags={ex.tags} /> : <span className="text-[var(--text-faint)]">—</span>}
                     </td>
                   </tr>
                 ))}
