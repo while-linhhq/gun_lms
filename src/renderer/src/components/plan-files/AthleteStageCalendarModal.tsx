@@ -88,7 +88,7 @@ export function AthleteStageCalendarModal({
   const [draft, setDraft] = useState<Draft>(null);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
-  const [viewMode, setViewMode] = useState<ViewMode>('week');
+  const [viewMode, setViewMode] = useState<ViewMode>('month');
   const [viewAnchor, setViewAnchor] = useState('');
   const [sidebarPanel, setSidebarPanel] = useState<'lessons' | 'ammo'>('lessons');
   const [templateEditorOpen, setTemplateEditorOpen] = useState(false);
@@ -113,7 +113,7 @@ export function AthleteStageCalendarModal({
   useEffect(() => {
     if (!open || !stageStart) return;
     setViewAnchor(canShowToday ? today : stageStart);
-    setViewMode('week');
+    setViewMode('month');
   }, [open, stageStart, canShowToday, today]);
 
   const stageDates = useMemo(

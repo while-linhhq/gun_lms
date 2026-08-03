@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Trash2, BookOpen, Pencil, X, ExternalLink, FileText, Copy, Printer } from 'lucide-react';
+import { Plus, Trash2, BookOpen, Pencil, ExternalLink, FileText, Copy, Printer } from 'lucide-react';
 import { useGet, useList, useRemove } from '@/lib/hooks';
 import { ipc } from '@/lib/ipc';
 import { useAppDialog } from '@/lib/app-dialog';
@@ -716,11 +716,6 @@ function PlanBoardTab({ yearId }: { yearId: number }) {
     setPicked((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
-  const removePlanFromAthlete = async (stage: PlanBoardStage, athlete: PlanBoardAthlete, planId: number) => {
-    const next = athlete.plans.filter((plan) => plan.id !== planId).map((plan) => plan.id);
-    await setPlans.mutateAsync({ stageId: stage.id, athleteId: athlete.id, planIds: next });
-  };
-
   if (isLoading) return <Spinner />;
 
   const nameModalTitle =
@@ -924,37 +919,16 @@ function PlanBoardTab({ yearId }: { yearId: number }) {
                                   ) : (
                                     <ul className="space-y-1.5">
                                       {stage.athletes.map((athlete) => (
-                                        <li key={athlete.id} className="rounded border bg-[var(--surface)] px-2 py-1.5" style={{ borderColor: LEVEL.plan.border }}>
-                                          <div className="flex items-center gap-1.5">
-                                            <div className="min-w-0 flex-1">
-                                              <div className="truncate text-[11px] font-semibold text-[var(--text)]">{athlete.full_name} · {athlete.plans.length} giáo án</div>
-                                              {athlete.athlete_code && <div className="text-[10px] text-[var(--text-muted)]">{athlete.athlete_code}</div>}
-                                            </div>
-                                            <button
-                                              type="button"
-                                              className="shrink-0 rounded border border-dashed border-[var(--border)] px-1.5 py-1 text-[10px] font-medium text-[var(--text-muted)] hover:text-[var(--text)]"
-                                              onClick={() => openCalendar(stage, athlete)}
-                                              title="Mở calendar cá nhân"
-                                            >
-                                              Calendar
-                                            </button>
-                                          </div>
-                                          {athlete.plans.length === 0 ? (
-                                            <p className="mt-1 text-[10px] text-[var(--text-faint)]">Chưa gán giáo án</p>
-                                          ) : (
-                                            <ul className="mt-1 space-y-1">
-                                              {athlete.plans.map((plan) => (
-                                                <li key={plan.id} className="flex items-center gap-1 rounded border bg-[var(--bg-subtle)] px-1.5 py-1">
-                                                  <button className="min-w-0 flex-1 truncate text-left text-[10px] font-medium text-[var(--text)] hover:underline" onClick={() => setViewPlanId(plan.id)} title={`Xem chi tiết: ${plan.title}`}>
-                                                    {plan.title}
-                                                  </button>
-                                                  <button className="shrink-0 rounded p-0.5 text-[var(--text-muted)] hover:text-red-600" title="Gỡ giáo án" onClick={() => { void removePlanFromAthlete(stage, athlete, plan.id); }}>
-                                                    <X size={10} />
-                                                  </button>
-                                                </li>
-                                              ))}
-                                            </ul>
-                                          )}
+                                        <li key={athlete.id}>
+                                          <button
+                                            type="button"
+                                            className="w-full truncate rounded border bg-[var(--surface)] px-2 py-1.5 text-left text-[11px] font-semibold text-[var(--text)] transition-colors hover:bg-[var(--bg-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                                            style={{ borderColor: LEVEL.plan.border }}
+                                            onClick={() => openCalendar(stage, athlete)}
+                                            aria-label={`Mở lịch của ${athlete.full_name}`}
+                                          >
+                                            {athlete.full_name}
+                                          </button>
                                         </li>
                                       ))}
                                     </ul>

@@ -31,6 +31,13 @@ const LEDGER_LIMIT_OPTIONS = [
 ] as const;
 
 type LedgerLimit = (typeof LEDGER_LIMIT_OPTIONS)[number]['value'];
+type ResourceTab = 'gun' | 'ammo' | 'other';
+
+const RESOURCE_TABS: Array<{ id: ResourceTab; label: string }> = [
+  { id: 'gun', label: 'Súng' },
+  { id: 'ammo', label: 'Đạn' },
+  { id: 'other', label: 'Khác' },
+];
 
 function filterLedgerRows(rows: ResourceMilestoneRow[], limit: LedgerLimit): ResourceMilestoneRow[] {
   if (limit === 'all' || rows.length === 0) return rows;
@@ -49,6 +56,7 @@ export function ResourcesPage() {
   const create = useCreate<ResourceRow>('resources');
   const remove = useRemove('resources');
   const invalidate = useInvalidate();
+  const [activeTab, setActiveTab] = useState<ResourceTab>('gun');
   const [open, setOpen] = useState(false);
   const [txnFor, setTxnFor] = useState<ResourceRow | null>(null);
   const [ledgerFor, setLedgerFor] = useState<ResourceRow | null>(null);
@@ -86,6 +94,14 @@ export function ResourcesPage() {
   const ammoOptions = useMemo(
     () => (data ?? []).filter((r) => r.resource_type === 'ammo'),
     [data],
+  );
+  const visibleResources = useMemo(
+    () => (data ?? []).filter((resource) => (
+      activeTab === 'other'
+        ? resource.resource_type !== 'gun' && resource.resource_type !== 'ammo'
+        : resource.resource_type === activeTab
+    )),
+    [activeTab, data],
   );
 
   const gunNeedsAmmo = f.resource_type === 'gun';
@@ -149,17 +165,38 @@ export function ResourcesPage() {
         subtitle="Kho chung — sổ cái đối chiếu theo đội · ngày · buổi tập"
         actions={<Button variant="primary" onClick={() => { setFormError(''); setOpen(true); }}><Plus size={16} /> Thêm thiết bị</Button>}
       />
+      <div className="mb-4 flex gap-1 border-b border-[var(--border)]" role="tablist" aria-label="Loại trang thiết bị">
+        {RESOURCE_TABS.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tab.id}
+            className={`border-b-2 px-4 py-2 text-sm font-medium transition-colors ${
+              activeTab === tab.id
+                ? 'border-[var(--accent)] text-[var(--accent)]'
+                : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text)]'
+            }`}
+            onClick={() => setActiveTab(tab.id)}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
       {isLoading ? (
         <Spinner />
-      ) : !data || data.length === 0 ? (
-        <EmptyState title="Kho trống" hint="Thêm đạn, súng hoặc thiết bị" />
+      ) : visibleResources.length === 0 ? (
+        <EmptyState
+          title={activeTab === 'gun' ? 'Chưa có súng' : activeTab === 'ammo' ? 'Chưa có đạn' : 'Chưa có thiết bị khác'}
+          hint="Nhấn Thêm thiết bị để tạo mới"
+        />
       ) : (
-        <div className="space-y-2">
-          {data.map((r) => {
+        <div className="space-y-2" role="tabpanel">
+          {visibleResources.map((r) => {
             const low = r.min_qty != null && r.min_qty > 0 && r.current_qty <= r.min_qty;
             const compat = r.resource_type === 'gun' ? parseCompatibleAmmoIds(r.compatible_ammo_ids) : [];
             const compatLabel = compat.length
-              ? compat.map((id) => data.find((x) => x.id === id)?.name).filter(Boolean).join(', ')
+              ? compat.map((id) => data?.find((x) => x.id === id)?.name).filter(Boolean).join(', ')
               : '';
             return (
               <Card key={r.id} className="flex items-center justify-between gap-3 p-4">
