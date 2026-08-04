@@ -127,8 +127,9 @@ export function SimulatedTargetFace({
           viewBox={`0 0 ${TARGET_VIEW} ${TARGET_VIEW}`}
           width={displaySize}
           height={displaySize}
+          style={{ width: '100%', height: 'auto', maxWidth: displaySize }}
           className={cn(
-            'mx-auto block max-w-[min(680px,92vw)]',
+            'mx-auto block',
             canEdit && 'cursor-crosshair',
           )}
           onClick={onSvgClick}
