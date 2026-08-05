@@ -12,6 +12,7 @@ export type ScheduleDraft =
       startTime: string;
       endTime: string;
       duration: string;
+      weekdays: number[];
       id?: number;
     }
   | {
@@ -25,8 +26,11 @@ export type ScheduleDraft =
       endTime: string;
       duration: string;
       note: string;
+      weekdays: number[];
       id?: number;
     };
+
+const WEEKDAY_CHIP_LABELS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 
 type ScheduleItemDetailModalProps = {
   draft: ScheduleDraft | null;
@@ -118,6 +122,32 @@ export function ScheduleItemDetailModal({
         <div className="grid gap-3 sm:grid-cols-2">
           <TimeSelect label="Giờ bắt đầu (ngày đầu)" value={draft.startTime} onChange={(startTime) => update({ startTime })} />
           <TimeSelect label="Giờ kết thúc (ngày cuối)" value={draft.endTime} onChange={(endTime) => update({ endTime })} />
+        </div>
+
+        <div>
+          <Label>Thứ trong tuần áp dụng</Label>
+          <div className="flex flex-wrap gap-1.5">
+            {WEEKDAY_CHIP_LABELS.map((label, index) => {
+              const on = draft.weekdays.includes(index);
+              return (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={() => update({ weekdays: on ? draft.weekdays.filter((d) => d !== index) : [...draft.weekdays, index] })}
+                  className={`rounded-md border px-2.5 py-1.5 text-xs font-medium transition ${
+                    on
+                      ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
+                      : 'border-[var(--border)] text-[var(--text-muted)] hover:bg-[var(--bg-subtle)]'
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+          <p className="mt-1.5 text-[11px] text-[var(--text-muted)]">
+            {draft.weekdays.length ? 'Chỉ áp dụng đúng các thứ đã chọn trong khoảng ngày.' : 'Chưa chọn: áp dụng mọi ngày trong khoảng.'}
+          </p>
         </div>
 
         {draft.kind === 'lesson' ? (

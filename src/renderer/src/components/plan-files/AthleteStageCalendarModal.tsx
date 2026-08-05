@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, Plus } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
+import { parseWeekdays } from '@shared/date-utils';
 import type {
   AthleteAmmoSchedule,
   AthleteLessonSchedule,
@@ -68,7 +69,7 @@ function templateTotalQty(template: AmmoPlanTemplate) {
 }
 
 function draftDefaults(date: string) {
-  return { start: date, end: date, duration: '1', startTime: DEFAULT_START_TIME, endTime: DEFAULT_END_TIME };
+  return { start: date, end: date, duration: '1', startTime: DEFAULT_START_TIME, endTime: DEFAULT_END_TIME, weekdays: [] };
 }
 
 export function AthleteStageCalendarModal({
@@ -133,12 +134,12 @@ export function AthleteStageCalendarModal({
 
   const createLesson = useMutation({
     mutationFn: (value: Extract<Draft, { kind: 'lesson' }>) =>
-      ipc('planStageAthletePlans:create', stage.id, athlete.id, value.planId, value.start, Number(value.duration), value.startTime, value.endTime),
+      ipc('planStageAthletePlans:create', stage.id, athlete.id, value.planId, value.start, Number(value.duration), value.startTime, value.endTime, value.weekdays),
     ...mutationOptions,
   });
   const updateLesson = useMutation({
     mutationFn: (value: Extract<Draft, { kind: 'lesson' }>) =>
-      ipc('planStageAthletePlans:updateRange', value.id!, value.start, value.end, value.startTime, value.endTime),
+      ipc('planStageAthletePlans:updateRange', value.id!, value.start, value.end, value.startTime, value.endTime, value.weekdays),
     ...mutationOptions,
   });
   const deleteLesson = useMutation({
@@ -155,6 +156,7 @@ export function AthleteStageCalendarModal({
         start_time: value.startTime,
         end_time: value.endTime,
         note: value.note,
+        weekdays: value.weekdays,
         lines: value.lines.map((l) => ({ resource_id: l.resource_id, quantity: Number(l.quantity) })),
       }),
     ...mutationOptions,
@@ -168,6 +170,7 @@ export function AthleteStageCalendarModal({
         start_time: value.startTime,
         end_time: value.endTime,
         note: value.note,
+        weekdays: value.weekdays,
         lines: value.lines.map((l) => ({ resource_id: l.resource_id, quantity: Number(l.quantity) })),
       }),
     ...mutationOptions,
@@ -193,6 +196,7 @@ export function AthleteStageCalendarModal({
       startTime: item.start_time ?? DEFAULT_START_TIME,
       endTime: item.end_time ?? DEFAULT_END_TIME,
       label: item.title,
+      weekdays: item.weekdays ? parseWeekdays(item.weekdays) : null,
     }));
     const ammoItems = data.ammoSchedules.map((item) => ({
       key: `ammo:${item.id}`,
@@ -203,6 +207,7 @@ export function AthleteStageCalendarModal({
       startTime: item.start_time ?? DEFAULT_START_TIME,
       endTime: item.end_time ?? DEFAULT_END_TIME,
       label: scheduleBarLabel(item),
+      weekdays: item.weekdays ? parseWeekdays(item.weekdays) : null,
     }));
     return [...lessonItems, ...ammoItems];
   }, [data]);
@@ -254,6 +259,7 @@ export function AthleteStageCalendarModal({
         startTime: plan.start_time ?? DEFAULT_START_TIME,
         endTime: plan.end_time ?? DEFAULT_END_TIME,
         duration: String(dateDiff(plan.start_date, plan.end_date) + 1),
+        weekdays: plan.weekdays ? parseWeekdays(plan.weekdays) ?? [] : [],
       });
     } else {
       const ammo = data?.ammoSchedules.find((s) => s.id === item.id);
@@ -270,6 +276,7 @@ export function AthleteStageCalendarModal({
         endTime: ammo.end_time ?? DEFAULT_END_TIME,
         duration: String(dateDiff(ammo.start_date, ammo.end_date) + 1),
         note: ammo.note ?? '',
+        weekdays: ammo.weekdays ? parseWeekdays(ammo.weekdays) ?? [] : [],
       });
     }
   };
@@ -289,6 +296,7 @@ export function AthleteStageCalendarModal({
         startTime: item.startTime,
         endTime,
         duration: String(dateDiff(item.start, end) + 1),
+        weekdays: item.weekdays ?? [],
       });
       return;
     }
@@ -306,6 +314,7 @@ export function AthleteStageCalendarModal({
       endTime,
       duration: String(dateDiff(item.start, end) + 1),
       note: ammo.note ?? '',
+      weekdays: item.weekdays ?? [],
     });
   };
 

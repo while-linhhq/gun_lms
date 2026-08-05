@@ -269,6 +269,8 @@ export async function installBrowserMock(): Promise<void> {
   addMissingColumn('plan_stage_athlete_plans', 'end_date', 'TEXT');
   addMissingColumn('plan_stage_athlete_plans', 'start_time', 'TEXT');
   addMissingColumn('plan_stage_athlete_plans', 'end_time', 'TEXT');
+  addMissingColumn('plan_stage_athlete_plans', 'weekdays', 'TEXT');
+  addMissingColumn('plan_stage_athlete_ammo_schedules', 'weekdays', 'TEXT');
   addMissingColumn('training_plans', 'tags', 'TEXT');
   db.exec(`
     CREATE TABLE IF NOT EXISTS session_equipment (

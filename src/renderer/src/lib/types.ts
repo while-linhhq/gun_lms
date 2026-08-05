@@ -252,6 +252,7 @@ export interface AthleteLessonSchedule {
   end_date: string;
   start_time: string | null;
   end_time: string | null;
+  weekdays: string | null;
 }
 
 export interface AmmoScheduleLine {
@@ -270,6 +271,7 @@ export interface AthleteAmmoSchedule {
   start_time: string | null;
   end_time: string | null;
   note: string | null;
+  weekdays: string | null;
   lines: AmmoScheduleLine[];
 }
 

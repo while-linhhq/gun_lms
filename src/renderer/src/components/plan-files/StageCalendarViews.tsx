@@ -25,7 +25,17 @@ export type CalendarViewItem = {
   startTime: string;
   endTime: string;
   label: string;
+  /** Weekday filter (0=CN..6=T7). null/empty = apply all days. */
+  weekdays?: number[] | null;
 };
+
+/** True when an item shows on the given date: within range AND matches weekday filter. */
+export function itemAppliesOnDate(item: CalendarViewItem, date: string): boolean {
+  if (!date || item.start > date || item.end < date) return false;
+  const wd = item.weekdays;
+  if (!wd || wd.length === 0) return true;
+  return wd.includes(parseDate(date).getUTCDay());
+}
 
 const dayMs = 86400000;
 const parseDate = (value: string) => new Date(`${value}T00:00:00Z`);
@@ -279,7 +289,7 @@ function TimeGrid({
         <div className="grid" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(80px, 1fr))` }}>
           {days.map((date) => {
             const inStage = !!date && date >= stageStart && date <= stageEnd;
-            const dayItems = date ? items.filter((item) => item.start <= date && item.end >= date) : [];
+            const dayItems = date ? items.filter((item) => itemAppliesOnDate(item, date)) : [];
             return (
               <DropCell
                 key={date || 'empty-col'}
@@ -360,7 +370,7 @@ export function MonthCalendarView(props: ViewProps) {
         <div key={wi} className="grid grid-cols-7 border-b border-[var(--border)] last:border-b-0">
           {week.map((date, di) => {
             const inStage = !!date && date >= props.stageStart && date <= props.stageEnd;
-            const dayItems = date ? props.items.filter((item) => item.start <= date && item.end >= date) : [];
+            const dayItems = date ? props.items.filter((item) => itemAppliesOnDate(item, date)) : [];
             const isToday = date === props.today;
             return (
               <DropCell

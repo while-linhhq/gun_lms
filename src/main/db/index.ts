@@ -101,6 +101,8 @@ function runMigrations(db: Database.Database) {
   addMissingColumn(db, 'plan_stage_athlete_plans', 'end_date', 'TEXT');
   addMissingColumn(db, 'plan_stage_athlete_plans', 'start_time', 'TEXT');
   addMissingColumn(db, 'plan_stage_athlete_plans', 'end_time', 'TEXT');
+  addMissingColumn(db, 'plan_stage_athlete_plans', 'weekdays', 'TEXT');
+  addMissingColumn(db, 'plan_stage_athlete_ammo_schedules', 'weekdays', 'TEXT');
   addMissingColumn(db, 'training_plans', 'tags', 'TEXT');
   migrateAmmoPlansToSchedules(db);
   purgeStaleAmmoSchedules(db as unknown as DbLike);

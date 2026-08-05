@@ -1,0 +1,52 @@
+// Weekday helpers shared by handlers (main/electron) and renderer (browser-mock).
+// Weekday numbering matches Date.prototype.getUTCDay(): 0=Sunday..6=Saturday.
+// Stored in DB as TEXT JSON array, e.g. "[2,4,6]". NULL = legacy "apply all days".
+
+export type Weekdays = number[];
+
+const WEEKDAY_SET = new Set([0, 1, 2, 3, 4, 5, 6]);
+
+export function parseWeekdays(raw: string | null | undefined): Weekdays | null {
+  if (raw == null) return null;
+  const text = String(raw).trim();
+  if (!text) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(value)) return null;
+  const nums = value
+    .map((n) => Number(n))
+    .filter((n) => Number.isInteger(n) && WEEKDAY_SET.has(n));
+  if (!nums.length) return null;
+  return [...new Set(nums)].sort((a, b) => a - b);
+}
+
+export function serializeWeekdays(w: Weekdays | null | undefined): string | null {
+  if (!w || !w.length) return null;
+  const nums = [...new Set(w)].filter((n) => WEEKDAY_SET.has(n)).sort((a, b) => a - b);
+  return nums.length ? JSON.stringify(nums) : null;
+}
+
+const dayMs = 86400000;
+const parseDate = (value: string) => new Date(`${value}T00:00:00Z`);
+
+/**
+ * Number of days in inclusive [start, end] whose weekday is in `w`.
+ * `w === null` → full inclusive range length (legacy behavior).
+ */
+export function weekdayOccurrenceCount(w: Weekdays | null, start: string, end: string): number {
+  if (!start || !end || end < start) return 0;
+  const from = parseDate(start);
+  const to = parseDate(end);
+  const days = Math.round((to.getTime() - from.getTime()) / dayMs) + 1;
+  if (w == null || w.length === 0) return days;
+  let count = 0;
+  for (let i = 0; i < days; i++) {
+    const d = new Date(from.getTime() + i * dayMs);
+    if (w.includes(d.getUTCDay())) count++;
+  }
+  return count;
+}
