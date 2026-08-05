@@ -160,6 +160,10 @@ export interface StpComputed {
 export interface RfpStringSlot {
   score: number | null;
   sim_shots?: SimShotMark[] | null;
+  /** HLV notation per string — e.g. "211/744" = viên 1 @ 2,11s, viên 5 @ 7,44s. */
+  shot_times?: string | null;
+  /** @deprecated Derived from shot_times; kept for legacy payloads. */
+  elapsed_seconds?: number | null;
 }
 
 export interface RfpPhasePair {
@@ -198,6 +202,8 @@ export interface RfpEventConfig {
 export interface RfpComputed {
   round_totals: [number, number];
   grand_total: number;
+  round_elapsed_seconds: [number | null, number | null];
+  total_elapsed_seconds: number | null;
   passed: boolean;
 }
 

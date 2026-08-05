@@ -1,5 +1,6 @@
 // Shared UI primitives — Olympic / LMS theme.
 import React from 'react';
+import { createPortal } from 'react-dom';
 
 export function cn(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(' ');
@@ -329,8 +330,8 @@ export function Modal({
   elevated?: boolean;
   headerActions?: React.ReactNode;
 }) {
-  if (!open) return null;
-  return (
+  if (!open || typeof document === 'undefined') return null;
+  return createPortal(
     <div
       className={`fixed inset-0 flex items-center justify-center bg-[var(--navy)]/55 p-4 ${elevated ? 'z-[60]' : 'z-50'}`}
       onClick={onClose}
@@ -357,7 +358,8 @@ export function Modal({
         </div>
         <div className="border-t border-[var(--border)] px-5 pb-5 pt-4">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

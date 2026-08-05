@@ -5,6 +5,7 @@ import type {
   RfpScorePayload,
   RfpStringSlot,
 } from '../types';
+import { seriesElapsedSecondsFromNotation, sumSeriesElapsedSeconds } from '../format-time';
 import { normalizeSimShots, defaultTargetForTemplate, sumSimShotScores } from '../simulated-targets';
 
 const RFP_SIM_TARGET = defaultTargetForTemplate('RFP');
@@ -32,7 +33,7 @@ export function parseRfpConfig(raw: string | null | undefined): RfpEventConfig {
 }
 
 function emptySlot(): RfpStringSlot {
-  return { score: null, sim_shots: null };
+  return { score: null, sim_shots: null, shot_times: null, elapsed_seconds: null };
 }
 
 function emptyPhaseSlots() {
@@ -56,13 +57,29 @@ function isStringSlot(v: unknown): v is RfpStringSlot {
   return !!v && typeof v === 'object' && 'score' in (v as object);
 }
 
+function normShotTimes(row: { shot_times?: unknown }): string | null {
+  if (typeof row.shot_times === 'string' && row.shot_times.trim()) {
+    return row.shot_times.trim();
+  }
+  return null;
+}
+
+function withSlotTiming(slot: RfpStringSlot, row: { shot_times?: unknown }): RfpStringSlot {
+  const shot_times = normShotTimes(row);
+  return {
+    ...slot,
+    shot_times,
+    elapsed_seconds: shot_times ? seriesElapsedSecondsFromNotation(shot_times) : null,
+  };
+}
+
 function normSlotFromLegacy(score: unknown, sim?: unknown): RfpStringSlot {
   const s = score != null && !Number.isNaN(Number(score)) ? Number(score) : null;
   const sim_shots = normalizeSimShots(sim, RFP_SIM_TARGET);
   if (sim_shots?.length) {
-    return { score: sumSimShotScores(sim_shots), sim_shots };
+    return { score: sumSimShotScores(sim_shots), sim_shots, shot_times: null, elapsed_seconds: null };
   }
-  return { score: s, sim_shots: null };
+  return { score: s, sim_shots: null, shot_times: null, elapsed_seconds: null };
 }
 
 function normSlot(src: unknown): RfpStringSlot {
@@ -71,10 +88,10 @@ function normSlot(src: unknown): RfpStringSlot {
   }
   const sim_shots = normalizeSimShots(src.sim_shots, RFP_SIM_TARGET);
   const score = src.score != null && !Number.isNaN(Number(src.score)) ? Number(src.score) : null;
-  if (sim_shots?.length) {
-    return { score: sumSimShotScores(sim_shots), sim_shots };
-  }
-  return { score, sim_shots: null };
+  const base = sim_shots?.length
+    ? { score: sumSimShotScores(sim_shots), sim_shots }
+    : { score, sim_shots: null as RfpStringSlot['sim_shots'] };
+  return withSlotTiming(base, src);
 }
 
 function normPhaseSlots(src: unknown): RfpRoundInput['s8'] {
@@ -148,15 +165,33 @@ function roundTotal(round: RfpRoundInput): number {
   );
 }
 
+/** Scored strings only — trial excluded from time totals (same as score totals). */
+export function rfpRoundScoredSlots(round: RfpRoundInput): RfpStringSlot[] {
+  return [
+    round.s8.l1, round.s8.l2,
+    round.s6.l1, round.s6.l2,
+    round.s4.l1, round.s4.l2,
+  ];
+}
+
 export function computeRfp(payload: RfpScorePayload, config: RfpEventConfig): RfpComputed {
   const round_totals: [number, number] = [
     roundTotal(payload.rounds[0]),
     roundTotal(payload.rounds[1]),
   ];
   const grand_total = round_totals[0] + round_totals[1];
+  const round_elapsed_seconds: [number | null, number | null] = [
+    sumSeriesElapsedSeconds(rfpRoundScoredSlots(payload.rounds[0]).map((s) => s.shot_times)),
+    sumSeriesElapsedSeconds(rfpRoundScoredSlots(payload.rounds[1]).map((s) => s.shot_times)),
+  ];
+  const total_elapsed_seconds = sumSeriesElapsedSeconds(
+    payload.rounds.flatMap((round) => rfpRoundScoredSlots(round).map((s) => s.shot_times)),
+  );
   return {
     round_totals,
     grand_total,
+    round_elapsed_seconds,
+    total_elapsed_seconds,
     passed: grand_total >= config.pass_threshold,
   };
 }

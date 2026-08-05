@@ -7,6 +7,7 @@ import * as schema from './schema';
 import { SCHEMA_DDL } from '../../shared/ddl';
 import { seedDefaultAmmoPlanTemplates } from '../../shared/seed';
 import { purgeStaleAmmoSchedules } from '../../shared/purge-stale-ammo-schedules';
+import { backfillGunFieldSuggestionsFromResources, seedDefaultGunFieldSuggestions } from '../../shared/gun-field-suggestions';
 import type { DbLike } from '../../shared/handlers';
 
 let _db: ReturnType<typeof drizzle<typeof schema>> | null = null;
@@ -62,8 +63,11 @@ function runMigrations(db: Database.Database) {
   addMissingColumn(db, 'athletes', 'athlete_code', 'TEXT');
   addMissingColumn(db, 'athletes', 'ethnic_group', 'TEXT');
   addMissingColumn(db, 'athletes', 'id_card', 'TEXT');
+  addMissingColumn(db, 'athletes', 'id_card_issue_date', 'TEXT');
+  addMissingColumn(db, 'athletes', 'id_card_issue_place', 'TEXT');
   addMissingColumn(db, 'athletes', 'email', 'TEXT');
   addMissingColumn(db, 'athletes', 'address', 'TEXT');
+  addMissingColumn(db, 'athletes', 'temporary_address', 'TEXT');
   addMissingColumn(db, 'athletes', 'dormitory', 'TEXT');
   addMissingColumn(db, 'athletes', 'height_cm', 'REAL');
   addMissingColumn(db, 'athletes', 'weight_kg', 'REAL');
@@ -83,6 +87,14 @@ function runMigrations(db: Database.Database) {
   addMissingColumn(db, 'sessions', 'default_live_ammo_per_athlete', 'INTEGER DEFAULT 0');
   addMissingColumn(db, 'sessions', 'default_dry_fire_per_athlete', 'INTEGER DEFAULT 0');
   addMissingColumn(db, 'resources', 'compatible_ammo_ids', 'TEXT');
+  addMissingColumn(db, 'resources', 'gun_kind', 'TEXT');
+  addMissingColumn(db, 'resources', 'gun_serial', 'TEXT');
+  addMissingColumn(db, 'resources', 'gun_caliber', 'TEXT');
+  addMissingColumn(db, 'resources', 'gun_model', 'TEXT');
+  addMissingColumn(db, 'resources', 'gun_manufacturer', 'TEXT');
+  addMissingColumn(db, 'resources', 'gun_origin', 'TEXT');
+  seedDefaultGunFieldSuggestions(db as unknown as DbLike);
+  backfillGunFieldSuggestionsFromResources(db as unknown as DbLike);
   addMissingColumn(db, 'plan_stages', 'start_date', 'TEXT');
   addMissingColumn(db, 'plan_stages', 'end_date', 'TEXT');
   addMissingColumn(db, 'plan_stage_athlete_plans', 'start_date', 'TEXT');

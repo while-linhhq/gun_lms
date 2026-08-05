@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Boxes, CheckCircle2, Lock, Plus, Target, Trash2, Unlock, Users } from 'lucide-react';
+import { Boxes, CheckCircle2, Lock, Plus, Trash2, Unlock, Users } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
 import { useList } from '@/lib/hooks';
 import type { ResourceRow, SessionEquipmentLine } from '@/lib/types';
@@ -29,7 +29,6 @@ export function SessionEquipmentPanel({
   teamName,
   finalizedAt,
   defaultLiveAmmoPerAthlete = 0,
-  defaultDryFirePerAthlete = 0,
   inModal = false,
   onFinalizedChange,
   onSaved,
@@ -38,7 +37,6 @@ export function SessionEquipmentPanel({
   teamName?: string;
   finalizedAt?: string | null;
   defaultLiveAmmoPerAthlete?: number;
-  defaultDryFirePerAthlete?: number;
   inModal?: boolean;
   onFinalizedChange?: () => void;
   onSaved?: () => void;
@@ -72,7 +70,6 @@ export function SessionEquipmentPanel({
   const [saveOk, setSaveOk] = useState(false);
   const [shooting, setShooting] = useState({
     livePerAthlete: defaultLiveAmmoPerAthlete,
-    dryPerAthlete: defaultDryFirePerAthlete,
   });
 
   const { data: shootingSummary, refetch: refetchShooting } = useQuery({
@@ -81,7 +78,6 @@ export function SessionEquipmentPanel({
       present_count: number;
       total_live_ammo: number;
       live_per_athlete: number;
-      dry_per_athlete: number;
       projected_total: number;
     }>('sessions:shootingSummary', sessionId),
     enabled: sessionId > 0,
@@ -90,9 +86,8 @@ export function SessionEquipmentPanel({
   useEffect(() => {
     setShooting({
       livePerAthlete: defaultLiveAmmoPerAthlete,
-      dryPerAthlete: defaultDryFirePerAthlete,
     });
-  }, [defaultLiveAmmoPerAthlete, defaultDryFirePerAthlete]);
+  }, [defaultLiveAmmoPerAthlete]);
 
   useEffect(() => {
     const gunLines = lines.filter((l) => l.line_kind === 'gun');
@@ -142,7 +137,6 @@ export function SessionEquipmentPanel({
   const actualAmmoQty = liveAmmo?.total ?? 0;
   const presentCount = shootingSummary?.present_count ?? 0;
   const projectedAmmo = shooting.livePerAthlete * presentCount;
-  const projectedDry = shooting.dryPerAthlete * presentCount;
   const displayActualAmmo = locked
     ? (shootingSummary?.total_live_ammo ?? actualAmmoQty)
     : projectedAmmo;
@@ -211,10 +205,9 @@ export function SessionEquipmentPanel({
       </div>
 
       {shootingSummary && (
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {[
             { label: 'Đạn / VĐV', value: shootingSummary.live_per_athlete, unit: 'viên' },
-            { label: 'Khô / VĐV', value: shootingSummary.dry_per_athlete, unit: 'phát' },
             { label: 'Tổng đạn chốt', value: shootingSummary.total_live_ammo, unit: 'viên', accent: true },
             { label: 'VĐV có mặt', value: shootingSummary.present_count, unit: 'người', showUsers: true },
           ].map((chip) => (
@@ -304,16 +297,6 @@ export function SessionEquipmentPanel({
         </div>
       )}
 
-      {shootingSummary && shootingSummary.dry_per_athlete > 0 && (
-        <div className="flex items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)]/40 px-4 py-3">
-          <Target size={18} className="shrink-0 text-[var(--text-muted)]" />
-          <div className="text-sm">
-            <span className="font-semibold">{shootingSummary.dry_per_athlete * shootingSummary.present_count}</span>
-            <span className="text-[var(--text-muted)]"> phát bắn khô</span>
-            <span className="text-[var(--text-faint)]"> ({shootingSummary.dry_per_athlete}/VĐV)</span>
-          </div>
-        </div>
-      )}
     </div>
   );
 
@@ -346,8 +329,8 @@ export function SessionEquipmentPanel({
       window.alert('Nhập「Đạn thật / VĐV」lớn hơn 0 trước khi lưu.');
       return false;
     }
-    if (shooting.livePerAthlete < 0 || shooting.dryPerAthlete < 0) {
-      window.alert('Số đạn / bắn khô không được âm.');
+    if (shooting.livePerAthlete < 0) {
+      window.alert('Số đạn không được âm.');
       return false;
     }
     setSaving(true);
@@ -396,17 +379,14 @@ export function SessionEquipmentPanel({
         present_count: number;
         total_live_ammo: number;
         live_per_athlete: number;
-        dry_per_athlete: number;
       }>('sessions:saveShootingConfig', sessionId, {
         default_live_ammo_per_athlete: shooting.livePerAthlete,
-        default_dry_fire_per_athlete: shooting.dryPerAthlete,
       });
       qc.setQueryData(['sessions', 'liveAmmo', sessionId], { total: sync.total_live_ammo });
       qc.setQueryData(['sessions', 'shootingSummary', sessionId], {
         present_count: sync.present_count,
         total_live_ammo: sync.total_live_ammo,
         live_per_athlete: sync.live_per_athlete,
-        dry_per_athlete: sync.dry_per_athlete,
         projected_total: sync.total_live_ammo,
       });
       await refetch();
@@ -583,7 +563,7 @@ export function SessionEquipmentPanel({
         hasGunsConfigured ? 'bg-violet-100 text-violet-800' : 'bg-[var(--bg-subtle)] text-[var(--text-muted)]',
       )}>
         <span className="flex h-4 w-4 items-center justify-center rounded-full bg-current/20 text-[10px]">2</span>
-        Đạn &amp; bắn khô / VĐV
+        Đạn / VĐV
       </span>
     </div>
   );
@@ -741,32 +721,18 @@ export function SessionEquipmentPanel({
               Nhập một lần — tự đồng bộ cho mọi VĐV có mặt. VĐV vắng không tính đạn.
             </p>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <Label className="text-[10px] text-violet-900">Đạn thật / VĐV (viên)</Label>
-              <Input
-                type="number"
-                min={0}
-                value={shooting.livePerAthlete}
-                onChange={(e) => setShooting((s) => ({ ...s, livePerAthlete: Number(e.target.value) }))}
-              />
-            </div>
-            <div>
-              <Label className="text-[10px] text-violet-900">Bắn khô / VĐV (phát)</Label>
-              <Input
-                type="number"
-                min={0}
-                value={shooting.dryPerAthlete}
-                onChange={(e) => setShooting((s) => ({ ...s, dryPerAthlete: Number(e.target.value) }))}
-              />
-            </div>
+          <div className="max-w-xs">
+            <Label className="text-[10px] text-violet-900">Đạn thật / VĐV (viên)</Label>
+            <Input
+              type="number"
+              min={0}
+              value={shooting.livePerAthlete}
+              onChange={(e) => setShooting({ livePerAthlete: Number(e.target.value) })}
+            />
           </div>
           {presentCount > 0 && shooting.livePerAthlete > 0 && (
             <p className="text-xs text-violet-900">
               <strong>{shooting.livePerAthlete}</strong> × <strong>{presentCount}</strong> VĐV = <strong>{projectedAmmo}</strong> viên
-              {shooting.dryPerAthlete > 0 && (
-                <span> · <strong>{projectedDry}</strong> phát khô</span>
-              )}
             </p>
           )}
           {presentCount === 0 && hasGunsConfigured && (
@@ -811,7 +777,7 @@ export function SessionEquipmentPanel({
 
       {!locked && !hasGunsConfigured && drafts.length === 0 && guns.length > 0 && (
         <p className="rounded-lg bg-[var(--bg-subtle)] px-3 py-2.5 text-xs text-[var(--text-muted)]">
-          Sau khi thêm súng, bước cấu hình đạn &amp; bắn khô / VĐV sẽ hiện ở đây.
+          Sau khi thêm súng, bước cấu hình đạn / VĐV sẽ hiện ở đây.
         </p>
       )}
 

@@ -35,6 +35,7 @@ import { seedSelectionHierarchyIfEmpty } from './selection-scoring/seed-hierarch
 import { normalizeSelectionAttempt } from './selection-scoring/analytics';
 import { buildAnalyticsAlerts, median, validateAlertSettings, type AnalyticsAlert, type AnalyticsSkillGroup, type AlertSettingsInput } from './athlete-analytics';
 import { normalizeAthleteTagName, validateAthleteTagColor, validateAthleteTagName, validateTagIds } from './athlete-tags';
+import { listGunFieldSuggestions, upsertGunFieldSuggestions } from './gun-field-suggestions';
 import type { AthleteEvaluationHistory, AthleteEvaluationHistoryInput, SelectionParticipantUpdateInput, SessionRecordRow } from './api-types';
 
 export interface RunResult {
@@ -178,8 +179,8 @@ export function createHandlers(db: DbLike): HandlerMap {
   crud('athletes', 'athletes', [
     'full_name', 'dob', 'gender', 'phone',
     'avatar_path', 'join_date', 'status', 'notes',
-    'athlete_code', 'ethnic_group', 'id_card', 'email',
-    'address', 'dormitory', 'height_cm', 'weight_kg', 'skill_group',
+    'athlete_code', 'ethnic_group', 'id_card', 'id_card_issue_date', 'id_card_issue_place', 'email',
+    'address', 'temporary_address', 'dormitory', 'height_cm', 'weight_kg', 'skill_group',
     'gear_uniform_rifle', 'gear_shoes_shooting', 'gear_gloves_rifle', 'gear_belt_competition',
     'gear_glasses_shooting', 'gear_blinder', 'gear_ear_protection',
   ]);
@@ -1113,7 +1114,8 @@ export function createHandlers(db: DbLike): HandlerMap {
     'name', 'category', 'description', 'is_active',
   ]);
   crud('resources', 'resources', [
-    'team_id', 'name', 'resource_type', 'unit', 'current_qty', 'min_qty', 'compatible_ammo_ids', 'note',
+    'team_id', 'name', 'resource_type', 'unit', 'current_qty', 'min_qty', 'compatible_ammo_ids',
+    'gun_kind', 'gun_serial', 'gun_caliber', 'gun_model', 'gun_manufacturer', 'gun_origin', 'note',
   ]);
 
   function assertGunHasCompatibleAmmo(payload: Record<string, unknown>) {
@@ -1130,6 +1132,9 @@ export function createHandlers(db: DbLike): HandlerMap {
     assertGunHasCompatibleAmmo(payload);
     const openingQty = Number(payload.current_qty ?? 0);
     const result = resourcesCreate(payload) as Record<string, unknown> & { id: number };
+    if (payload.resource_type === 'gun') {
+      upsertGunFieldSuggestions(db, payload);
+    }
     if (openingQty > 0 && result?.id) {
       recordInitialStockLedger(db, result.id, openingQty);
     }
@@ -1146,8 +1151,15 @@ export function createHandlers(db: DbLike): HandlerMap {
         compatible_ammo_ids: payload.compatible_ammo_ids ?? existing?.compatible_ammo_ids,
       });
     }
-    return resourcesUpdate(id, payload);
+    const result = resourcesUpdate(id, payload);
+    const gunKeys = ['gun_kind', 'gun_serial', 'gun_caliber', 'gun_model', 'gun_manufacturer', 'gun_origin'] as const;
+    if (gunKeys.some((k) => k in payload)) {
+      upsertGunFieldSuggestions(db, payload);
+    }
+    return result;
   };
+
+  h['gunFieldSuggestions:list'] = () => listGunFieldSuggestions(db);
   crud('coachJournal', 'coach_journal', [
     'session_id', 'journal_date', 'content', 'mood', 'tags',
   ]);
@@ -2226,7 +2238,6 @@ export function createHandlers(db: DbLike): HandlerMap {
     const performanceScore = p.performance_score == null ? null : p.performance_score;
     if (performanceScore !== null && (typeof performanceScore !== 'number' || !Number.isFinite(performanceScore))) throw new Error('Điểm đánh giá không hợp lệ');
     const liveAmmo = validateNonNegativeInteger(p.live_ammo, 'Đạn thật', 0);
-    const dryFire = validateNonNegativeInteger(p.dry_fire, 'Bắn khô', 0);
     const scoreDetailJson = validateNullableString(p.score_detail_json, 'Chi tiết điểm');
     const confirmPhotoPath = validateNullableString(p.confirm_photo_path, 'Ảnh xác nhận');
     const coachComment = validateNullableString(p.coach_comment, 'Nhận xét');
@@ -2272,7 +2283,7 @@ export function createHandlers(db: DbLike): HandlerMap {
       performance_score: performanceScore,
       score_detail_json: scoreDetailJson,
       live_ammo: liveAmmo,
-      dry_fire: dryFire,
+      dry_fire: 0,
       confirm_photo_path: confirmPhotoPath,
       coach_comment: coachComment,
       ...(errors === undefined ? {} : { errors }),
@@ -2408,7 +2419,7 @@ export function createHandlers(db: DbLike): HandlerMap {
 
   h['sessions:saveShootingConfig'] = (
     sessionId: number,
-    payload: { default_live_ammo_per_athlete: number; default_dry_fire_per_athlete: number },
+    payload: { default_live_ammo_per_athlete: number },
   ) => updateSessionShootingDefaults(db, sessionId, payload);
 
   h['sessions:syncAthleteShooting'] = (sessionId: number) => syncSessionAthleteShooting(db, sessionId);
@@ -2465,13 +2476,12 @@ export function createHandlers(db: DbLike): HandlerMap {
     const rows = db.prepare(`
       SELECT
         strftime('%Y-%m', s.session_date) AS month,
-        COALESCE(SUM(sr.live_ammo), 0) AS live_ammo,
-        COALESCE(SUM(sr.dry_fire),  0) AS dry_fire
+        COALESCE(SUM(sr.live_ammo), 0) AS live_ammo
       FROM session_records sr
       JOIN sessions s ON s.id = sr.session_id
       WHERE s.session_date >= date('now', '-180 days')
       GROUP BY month ORDER BY month ASC
-    `).all() as { month: string; live_ammo: number; dry_fire: number }[];
+    `).all() as { month: string; live_ammo: number }[];
     return rows;
   };
 
@@ -2490,7 +2500,7 @@ export function createHandlers(db: DbLike): HandlerMap {
     }
 
     const where: string[] = [
-      `(COALESCE(sr.live_ammo, 0) > 0 OR COALESCE(sr.dry_fire, 0) > 0)`,
+      `(COALESCE(sr.live_ammo, 0) > 0)`,
       `sr.attendance_status != 'absent'`,
     ];
     const params: unknown[] = [];
@@ -2534,7 +2544,6 @@ export function createHandlers(db: DbLike): HandlerMap {
           LIMIT 1
         ), 'Chưa gắn loại đạn') AS ammo_name,
         COALESCE(SUM(sr.live_ammo), 0) AS live_ammo,
-        COALESCE(SUM(sr.dry_fire), 0) AS dry_fire,
         COUNT(DISTINCT s.id) AS session_count
       FROM session_records sr
       JOIN sessions s ON s.id = sr.session_id
@@ -2552,7 +2561,6 @@ export function createHandlers(db: DbLike): HandlerMap {
       purpose: 'training' | 'competition';
       ammo_name: string;
       live_ammo: number;
-      dry_fire: number;
       session_count: number;
     }[];
 
@@ -2565,9 +2573,8 @@ export function createHandlers(db: DbLike): HandlerMap {
         team_id: number | null;
         team_name: string | null;
         live_ammo: number;
-        dry_fire: number;
         session_count: number;
-        ammo_lines: { ammo_name: string; live_ammo: number; dry_fire: number; session_count: number }[];
+        ammo_lines: { ammo_name: string; live_ammo: number; session_count: number }[];
       }>();
       for (const r of subset) {
         let a = byAthlete.get(r.athlete_id);
@@ -2579,31 +2586,26 @@ export function createHandlers(db: DbLike): HandlerMap {
             team_id: r.team_id,
             team_name: r.team_name,
             live_ammo: 0,
-            dry_fire: 0,
             session_count: 0,
             ammo_lines: [],
           };
           byAthlete.set(r.athlete_id, a);
         }
         a.live_ammo += Number(r.live_ammo) || 0;
-        a.dry_fire += Number(r.dry_fire) || 0;
         a.session_count += Number(r.session_count) || 0;
         a.ammo_lines.push({
           ammo_name: r.ammo_name,
           live_ammo: Number(r.live_ammo) || 0,
-          dry_fire: Number(r.dry_fire) || 0,
           session_count: Number(r.session_count) || 0,
         });
       }
       const athletes = [...byAthlete.values()].sort((x, y) =>
         x.athlete_name.localeCompare(y.athlete_name, 'vi'));
       const total_live = athletes.reduce((s, a) => s + a.live_ammo, 0);
-      const total_dry = athletes.reduce((s, a) => s + a.dry_fire, 0);
       return {
         purpose,
         athlete_count: athletes.length,
         total_live_ammo: total_live,
-        total_dry_fire: total_dry,
         athletes,
       };
     };
@@ -2612,13 +2614,11 @@ export function createHandlers(db: DbLike): HandlerMap {
       purpose: 'individual_plan';
       athlete_count: number;
       total_live_ammo: number;
-      total_dry_fire: number;
       athletes: never[];
     } => ({
       purpose: 'individual_plan',
       athlete_count: 0,
       total_live_ammo: 0,
-      total_dry_fire: 0,
       athletes: [],
     });
 
@@ -2784,14 +2784,12 @@ export function createHandlers(db: DbLike): HandlerMap {
             team_id: null,
             team_name: null,
             live_ammo: a.live_ammo,
-            dry_fire: 0,
             session_count: plan_schedules.length,
             plan_schedules,
             ammo_lines: [...ammoByResource.values()]
               .map((line) => ({
                 ammo_name: line.ammo_name,
                 live_ammo: line.live_ammo,
-                dry_fire: 0,
                 session_count: line.schedule_ids.size,
               }))
               .sort((x, y) => x.ammo_name.localeCompare(y.ammo_name, 'vi')),
@@ -2804,7 +2802,6 @@ export function createHandlers(db: DbLike): HandlerMap {
         purpose: 'individual_plan' as const,
         athlete_count: athletes.length,
         total_live_ammo: athletes.reduce((s, a) => s + a.live_ammo, 0),
-        total_dry_fire: 0,
         athletes,
       };
     };
@@ -3373,13 +3370,12 @@ export function createHandlers(db: DbLike): HandlerMap {
     const ammoByMonth = db.prepare(`
       SELECT
         strftime('%Y-%m', s.session_date) AS month,
-        COALESCE(SUM(sr.live_ammo), 0) AS live_ammo,
-        COALESCE(SUM(sr.dry_fire),  0) AS dry_fire
+        COALESCE(SUM(sr.live_ammo), 0) AS live_ammo
       FROM session_records sr
       JOIN sessions s ON s.id = sr.session_id
       WHERE s.team_id = ? AND s.session_date >= date('now', '-180 days')
       GROUP BY month ORDER BY month ASC
-    `).all(teamId) as { month: string; live_ammo: number; dry_fire: number }[];
+    `).all(teamId) as { month: string; live_ammo: number }[];
 
     const scoreByDiscipline = db.prepare(`
       SELECT

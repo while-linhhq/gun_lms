@@ -23,8 +23,11 @@ CREATE TABLE IF NOT EXISTS athletes (
   athlete_code TEXT,
   ethnic_group TEXT,
   id_card TEXT,
+  id_card_issue_date TEXT,
+  id_card_issue_place TEXT,
   email TEXT,
   address TEXT,
+  temporary_address TEXT,
   dormitory TEXT,
   height_cm REAL,
   weight_kg REAL,
@@ -180,7 +183,20 @@ CREATE TABLE IF NOT EXISTS resources (
   current_qty REAL NOT NULL DEFAULT 0,
   min_qty REAL DEFAULT 0,
   compatible_ammo_ids TEXT,
+  gun_kind TEXT,
+  gun_serial TEXT,
+  gun_caliber TEXT,
+  gun_model TEXT,
+  gun_manufacturer TEXT,
+  gun_origin TEXT,
   note TEXT
+);
+CREATE TABLE IF NOT EXISTS gun_field_suggestions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  field_key TEXT NOT NULL,
+  value TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+  UNIQUE(field_key, value)
 );
 CREATE TABLE IF NOT EXISTS session_equipment (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

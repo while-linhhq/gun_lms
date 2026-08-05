@@ -3,9 +3,8 @@ import { useEffect, useState } from 'react';
 import { useParams, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
-  ArrowLeft, Plus, Pencil, Phone, Cake, CalendarDays, Target,
+  ArrowLeft, Plus, Pencil, Phone, CalendarDays,
   TrendingUp, TrendingDown, Crosshair, Activity, Award, Medal,
-  Mail, CreditCard, MapPin, Home, Ruler, Weight, Hash, Users2,
   ChevronDown, Trophy, Shirt, RefreshCw, Tag, X,
 } from 'lucide-react';
 import {
@@ -258,85 +257,120 @@ export function AthleteDetailPage() {
       </button>
 
       {/* Profile header */}
-      <HeroCard className="mb-5 p-5">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-          <Avatar name={athlete.full_name} src={athlete.avatar_path} size={108} />
+      <HeroCard className="mb-5 p-4">
+        <div className="flex gap-3 sm:gap-4">
+          <Avatar name={athlete.full_name} src={athlete.avatar_path} size={72} />
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-bold text-[var(--text)]">{athlete.full_name}</h1>
-              <Badge color={athlete.status === 'active' ? 'green' : 'gray'}>
-                {athlete.status === 'active' ? 'Đang tập' : 'Nghỉ'}
-              </Badge>
-            </div>
-            <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-[var(--text-muted)]">
-              <span className="inline-flex items-center gap-1.5">
-                <Target size={14} className="text-[var(--accent)]" />
-                {genderDisplay(athlete.gender)}
-              </span>
-              {age != null && (
-                <span className="inline-flex items-center gap-1.5">
-                  <Cake size={14} className="text-[var(--accent)]" />
-                  {age} tuổi ({athlete.dob})
-                </span>
-              )}
-              {athlete.phone && (
-                <span className="inline-flex items-center gap-1.5">
-                  <Phone size={14} className="text-[var(--accent)]" />
-                  {athlete.phone}
-                </span>
-              )}
-              <span className="inline-flex items-center gap-1.5">
-                <CalendarDays size={14} className="text-[var(--accent)]" />
-                Vào đội {athlete.join_date || '—'}
-              </span>
-              {athlete.team_names && (
-                <span className="inline-flex items-center gap-1.5">
-                  <Award size={14} className="text-[var(--accent)]" />
-                  {athlete.team_names}
-                </span>
-              )}
-            </div>
-            <div className="mt-3 flex items-center gap-2">
-              <SkillGroupSelect
-                value={skillGroup}
-                disabled={updateAthlete.isPending}
-                onChange={(next) => { void saveSkillGroup(next); }}
-              />
-            </div>
-          </div>
-          <Button variant="gold" onClick={() => setEditOpen(true)}>
-            <Pencil size={15} /> Sửa hồ sơ
-          </Button>
-        </div>
-        {athlete.notes && (
-          <p className="mt-4 rounded-lg bg-[var(--bg-subtle)] px-4 py-2.5 text-sm text-[var(--text-muted)]">
-            {athlete.notes}
-          </p>
-        )}
-
-        {/* Personal details grid */}
-        {(() => {
-          const details: { icon: typeof Phone; label: string; value: string | null | undefined }[] = [
-            { icon: Hash, label: 'Mã VĐV', value: athlete.athlete_code },
-            { icon: CreditCard, label: 'CMND/CCCD', value: athlete.id_card },
-            { icon: Mail, label: 'Email', value: athlete.email },
-            { icon: Users2, label: 'Dân tộc', value: athlete.ethnic_group },
-            { icon: Ruler, label: 'Chiều cao', value: athlete.height_cm != null ? `${athlete.height_cm} cm` : null },
-            { icon: Weight, label: 'Cân nặng', value: athlete.weight_kg != null ? `${athlete.weight_kg} kg` : null },
-            { icon: MapPin, label: 'Địa chỉ', value: athlete.address },
-            { icon: Home, label: 'Ký túc xá', value: athlete.dormitory },
-          ];
-          const filled = details.filter((d) => d.value);
-          if (filled.length === 0) return null;
-          return (
-            <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-2 border-t border-[var(--border)] pt-4 sm:grid-cols-4">
-              {filled.map((d) => (
-                <div key={d.label} className="flex items-center gap-1.5 text-sm">
-                  <d.icon size={14} className="shrink-0 text-[var(--accent)]" />
-                  <span className="text-[var(--text-muted)]">{d.label}:</span>
-                  <span className="font-medium text-[var(--text)]">{d.value}</span>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="truncate text-xl font-bold text-[var(--text)]">{athlete.full_name}</h1>
+                  <Badge color={athlete.status === 'active' ? 'green' : 'gray'}>
+                    {athlete.status === 'active' ? 'Đang tập' : 'Nghỉ'}
+                  </Badge>
+                  <SkillGroupSelect
+                    value={skillGroup}
+                    disabled={updateAthlete.isPending}
+                    onChange={(next) => { void saveSkillGroup(next); }}
+                  />
                 </div>
-              ))}
+                <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--text-muted)]">
+                  <span>{genderDisplay(athlete.gender)}</span>
+                  {age != null && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>{age} tuổi ({athlete.dob})</span>
+                    </>
+                  )}
+                  {athlete.phone && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-1"><Phone size={12} />{athlete.phone}</span>
+                    </>
+                  )}
+                  <span aria-hidden="true">·</span>
+                  <span>Vào đội {athlete.join_date || '—'}</span>
+                  {athlete.team_names && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="truncate">{athlete.team_names}</span>
+                    </>
+                  )}
+                </p>
+              </div>
+              <Button variant="gold" size="sm" className="shrink-0" onClick={() => setEditOpen(true)}>
+                <Pencil size={14} /> Sửa hồ sơ
+              </Button>
+            </div>
+            {athlete.notes && (
+              <p className="mt-2 line-clamp-2 rounded-md bg-[var(--bg-subtle)] px-3 py-1.5 text-xs text-[var(--text-muted)]">
+                {athlete.notes}
+              </p>
+            )}
+          </div>
+        </div>
+
+        {(() => {
+          type DetailItem = { label: string; value: string };
+
+          const chip = (label: string, value: string | null | undefined) => {
+            if (value == null || String(value).trim() === '') return null;
+            return { label, value: String(value).trim() };
+          };
+
+          const row1: DetailItem[] = [
+            chip('Mã VĐV', athlete.athlete_code),
+            chip('CMND/CCCD', athlete.id_card),
+            chip('Email', athlete.email),
+            chip('Dân tộc', athlete.ethnic_group),
+            chip('Chiều cao', athlete.height_cm != null ? `${athlete.height_cm} cm` : null),
+          ].filter(Boolean) as DetailItem[];
+
+          const row2Compact: DetailItem[] = [
+            chip('Ngày cấp', athlete.id_card_issue_date),
+            chip('Nơi cấp', athlete.id_card_issue_place),
+            chip('Cân nặng', athlete.weight_kg != null ? `${athlete.weight_kg} kg` : null),
+            chip('Ký túc xá', athlete.dormitory),
+          ].filter(Boolean) as DetailItem[];
+
+          const thuongTru = chip('Thường trú', athlete.address);
+          const tamTru = chip('Tạm trú', athlete.temporary_address);
+
+          if (row1.length === 0 && row2Compact.length === 0 && !thuongTru && !tamTru) return null;
+
+          const renderChip = (d: DetailItem) => (
+            <div key={d.label} className="min-w-0 text-sm leading-snug">
+              <span className="text-[var(--text-muted)]">{d.label} : </span>
+              <span className="font-medium text-[var(--text)]">{d.value}</span>
+            </div>
+          );
+
+          const row2HasAddresses = !!(thuongTru || tamTru);
+
+          return (
+            <div className="mt-3 space-y-2 border-t border-[var(--border)] pt-3">
+              {row1.length > 0 && (
+                <div className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-3 lg:grid-cols-5">
+                  {row1.map(renderChip)}
+                </div>
+              )}
+              {(row2Compact.length > 0 || row2HasAddresses) && (
+                <div
+                  className={cn(
+                    'grid gap-y-1',
+                    row2HasAddresses && row2Compact.length > 0 && 'lg:grid-cols-[max-content_minmax(0,1fr)_minmax(0,1fr)] lg:gap-x-12 lg:items-start',
+                    row2HasAddresses && row2Compact.length === 0 && 'lg:grid-cols-2 lg:gap-x-16',
+                  )}
+                >
+                  {row2Compact.length > 0 && (
+                    <div className="flex flex-wrap gap-x-5 gap-y-1">
+                      {row2Compact.map(renderChip)}
+                    </div>
+                  )}
+                  {thuongTru && renderChip(thuongTru)}
+                  {tamTru && renderChip(tamTru)}
+                </div>
+              )}
             </div>
           );
         })()}
@@ -569,7 +603,7 @@ function CompetitionGearSection({ athlete, onEdit }: { athlete: AthleteRow; onEd
           </span>
         </SectionLabel>
         <Button size="sm" onClick={onEdit}>
-          <Pencil size={14} /> Sửa trang phục & phụ kiện
+          <Pencil size={14} /> Sửa trang phục
         </Button>
       </div>
       {!hasAny ? (
@@ -577,25 +611,21 @@ function CompetitionGearSection({ athlete, onEdit }: { athlete: AthleteRow; onEd
           Chưa cập nhật trang phục thi đấu.
         </Card>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2">
-          {ATHLETE_GEAR_GROUPS.map((group) => (
-            <Card key={group.title} className="p-4">
-              <p className="mb-3 text-sm font-semibold text-[var(--text)]">{group.title}</p>
-              <dl className="space-y-2.5">
-                {group.fields.map((field) => {
-                  const raw = athlete[field.key];
-                  const text = raw != null && String(raw).trim() ? String(raw).trim() : null;
-                  return (
-                    <div key={field.key}>
-                      <dt className="text-xs text-[var(--text-muted)]">{field.label}</dt>
-                      <dd className="mt-0.5 text-sm text-[var(--text)]">{text ?? '—'}</dd>
-                    </div>
-                  );
-                })}
-              </dl>
-            </Card>
-          ))}
-        </div>
+        <Card className="p-4">
+          <p className="mb-3 text-sm font-semibold text-[var(--text)]">{ATHLETE_GEAR_GROUPS[0].title}</p>
+          <dl className="grid gap-2.5 sm:grid-cols-2">
+            {ATHLETE_GEAR_GROUPS[0].fields.map((field) => {
+              const raw = athlete[field.key];
+              const text = raw != null && String(raw).trim() ? String(raw).trim() : null;
+              return (
+                <div key={field.key}>
+                  <dt className="text-xs text-[var(--text-muted)]">{field.label}</dt>
+                  <dd className="mt-0.5 text-sm text-[var(--text)]">{text ?? '—'}</dd>
+                </div>
+              );
+            })}
+          </dl>
+        </Card>
       )}
     </div>
   );
@@ -619,8 +649,11 @@ function EditModal({
     athlete_code: a.athlete_code ?? '',
     ethnic_group: a.ethnic_group ?? '',
     id_card: a.id_card ?? '',
+    id_card_issue_date: a.id_card_issue_date ?? '',
+    id_card_issue_place: a.id_card_issue_place ?? '',
     email: a.email ?? '',
     address: a.address ?? '',
+    temporary_address: a.temporary_address ?? '',
     dormitory: a.dormitory ?? '',
     height_cm: a.height_cm != null ? String(a.height_cm) : '',
     weight_kg: a.weight_kg != null ? String(a.weight_kg) : '',
@@ -675,8 +708,11 @@ function EditModal({
           athlete_code: f.athlete_code.trim() || null,
           ethnic_group: f.ethnic_group.trim() || null,
           id_card: f.id_card.trim() || null,
+          id_card_issue_date: f.id_card_issue_date || null,
+          id_card_issue_place: f.id_card_issue_place.trim() || null,
           email: f.email.trim() || null,
           address: f.address.trim() || null,
+          temporary_address: f.temporary_address.trim() || null,
           dormitory: f.dormitory.trim() || null,
           height_cm: height,
           weight_kg: weight,
@@ -726,6 +762,8 @@ function EditModal({
             <div><Label htmlFor="athlete-dob">Ngày sinh</Label><Input id="athlete-dob" type="date" value={f.dob} onChange={(e) => setF({ ...f, dob: e.target.value })} /></div>
             <div><Label htmlFor="athlete-join-date">Ngày vào đội</Label><Input id="athlete-join-date" type="date" value={f.join_date} onChange={(e) => setF({ ...f, join_date: e.target.value })} /></div>
             <div><Label htmlFor="athlete-id-card">CMND/CCCD</Label><Input id="athlete-id-card" value={f.id_card} onChange={(e) => setF({ ...f, id_card: e.target.value })} /></div>
+            <div><Label htmlFor="athlete-id-card-date">Ngày cấp</Label><Input id="athlete-id-card-date" type="date" value={f.id_card_issue_date} onChange={(e) => setF({ ...f, id_card_issue_date: e.target.value })} /></div>
+            <div><Label htmlFor="athlete-id-card-place">Nơi cấp</Label><Input id="athlete-id-card-place" value={f.id_card_issue_place} onChange={(e) => setF({ ...f, id_card_issue_place: e.target.value })} placeholder="Công an quận/huyện..." /></div>
             <div><Label htmlFor="athlete-ethnic-group">Dân tộc</Label><Input id="athlete-ethnic-group" value={f.ethnic_group} onChange={(e) => setF({ ...f, ethnic_group: e.target.value })} /></div>
             <div><Label>Đẳng cấp</Label><SkillGroupSelect value={f.skill_group} disabled={update.isPending} onChange={(next) => setF({ ...f, skill_group: next })} /></div>
             <div><Label htmlFor="athlete-status">Trạng thái</Label><Select id="athlete-status" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}><option value="active">Đang tập</option><option value="inactive">Nghỉ</option></Select></div>
@@ -737,7 +775,8 @@ function EditModal({
           <div className="grid gap-4 md:grid-cols-2">
             <div><Label htmlFor="athlete-phone">Số điện thoại</Label><Input id="athlete-phone" type="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></div>
             <div><Label htmlFor="athlete-email">Email</Label><Input id="athlete-email" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
-            <div className="md:col-span-2"><Label htmlFor="athlete-address">Địa chỉ</Label><Input id="athlete-address" value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} placeholder="Số nhà, đường, quận/huyện..." /></div>
+            <div className="md:col-span-2"><Label htmlFor="athlete-address">Địa chỉ thường trú</Label><Input id="athlete-address" value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} placeholder="Số nhà, đường, quận/huyện..." /></div>
+            <div className="md:col-span-2"><Label htmlFor="athlete-temporary-address">Địa chỉ tạm trú</Label><Input id="athlete-temporary-address" value={f.temporary_address} onChange={(e) => setF({ ...f, temporary_address: e.target.value })} placeholder="Nơi ở hiện tại (nếu khác thường trú)..." /></div>
             <div className="md:col-span-2"><Label htmlFor="athlete-dormitory">Ký túc xá</Label><Input id="athlete-dormitory" value={f.dormitory} onChange={(e) => setF({ ...f, dormitory: e.target.value })} placeholder="Phòng, tầng, khu..." /></div>
           </div>
         </section>
@@ -785,7 +824,7 @@ function CompetitionGearEditModal({
       });
       onClose();
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : 'Không lưu được trang phục và phụ kiện.');
+      setSaveError(error instanceof Error ? error.message : 'Không lưu được trang phục thi đấu.');
     }
   };
 
@@ -793,7 +832,7 @@ function CompetitionGearEditModal({
     <Modal
       open={open}
       onClose={() => { if (!update.isPending) onClose(); }}
-      title="Sửa trang phục và phụ kiện"
+      title="Sửa trang phục thi đấu"
       xl
     >
       <fieldset disabled={update.isPending} className="space-y-4">
@@ -824,7 +863,7 @@ function CompetitionGearEditModal({
         <div className="flex justify-end gap-2 border-t border-[var(--border)] pt-4">
           <Button onClick={onClose} disabled={update.isPending}>Hủy</Button>
           <Button variant="primary" onClick={() => { void submit(); }} disabled={update.isPending}>
-            {update.isPending ? 'Đang lưu…' : 'Lưu trang phục & phụ kiện'}
+            {update.isPending ? 'Đang lưu…' : 'Lưu trang phục'}
           </Button>
         </div>
       </fieldset>

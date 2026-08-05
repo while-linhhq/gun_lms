@@ -58,7 +58,8 @@ export function AthletesPage() {
 
   const emptyForm = {
     full_name: '', gender: 'male', dob: '', join_date: '', phone: '', status: 'active', notes: '', avatar_path: '' as string,
-    athlete_code: '', ethnic_group: '', id_card: '', email: '', address: '', dormitory: '',
+    athlete_code: '', ethnic_group: '', id_card: '', id_card_issue_date: '', id_card_issue_place: '',
+    email: '', address: '', temporary_address: '', dormitory: '',
     height_cm: '', weight_kg: '', skill_group: 'unclassified' as SkillGroup, team_id: 0,
   };
 
@@ -91,8 +92,11 @@ export function AthletesPage() {
       athlete_code: form.athlete_code || null,
       ethnic_group: form.ethnic_group || null,
       id_card: form.id_card || null,
+      id_card_issue_date: form.id_card_issue_date || null,
+      id_card_issue_place: form.id_card_issue_place || null,
       email: form.email || null,
       address: form.address || null,
+      temporary_address: form.temporary_address || null,
       dormitory: form.dormitory || null,
       height_cm: form.height_cm ? Number(form.height_cm) : null,
       weight_kg: form.weight_kg ? Number(form.weight_kg) : null,
@@ -362,6 +366,14 @@ export function AthletesPage() {
                   <Input value={form.id_card} onChange={e => setForm({...form, id_card: e.target.value})} placeholder="001234567890" />
                 </div>
                 <div>
+                  <Label>Ngày cấp CMND/CCCD</Label>
+                  <Input type="date" value={form.id_card_issue_date} onChange={e => setForm({...form, id_card_issue_date: e.target.value})} />
+                </div>
+                <div>
+                  <Label>Nơi cấp CMND/CCCD</Label>
+                  <Input value={form.id_card_issue_place} onChange={e => setForm({...form, id_card_issue_place: e.target.value})} placeholder="Công an quận/huyện..." />
+                </div>
+                <div>
                   <Label>Email</Label>
                   <Input value={form.email} onChange={e => setForm({...form, email: e.target.value})} placeholder="email@example.com" />
                 </div>
@@ -402,8 +414,12 @@ export function AthletesPage() {
                 </div>
               </div>
               <div>
-                <Label>Địa chỉ</Label>
+                <Label>Địa chỉ thường trú</Label>
                 <Input value={form.address} onChange={e => setForm({...form, address: e.target.value})} placeholder="Số nhà, đường, quận/huyện..." />
+              </div>
+              <div>
+                <Label>Địa chỉ tạm trú</Label>
+                <Input value={form.temporary_address} onChange={e => setForm({...form, temporary_address: e.target.value})} placeholder="Nơi ở hiện tại (nếu khác thường trú)..." />
               </div>
               <div>
                 <Label>Ký túc xá</Label>

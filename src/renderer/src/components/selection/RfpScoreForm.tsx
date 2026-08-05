@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import type { RfpRoundInput, RfpScorePayload, RfpStringSlot } from '@shared/selection-scoring/types';
 import { parseRfpConfig } from '@shared/selection-scoring/templates/rfp';
+import { formatDurationSeconds } from '@shared/selection-scoring/format-time';
 import { sumSimShotScores, mergeSimShotsForOverview } from '@shared/selection-scoring/simulated-targets';
 import { SimTargetCell } from '@/components/selection/SimTargetCell';
 import { SimOverviewTargetCell } from '@/components/selection/SimOverviewTargetCell';
@@ -25,6 +26,8 @@ interface Props {
 const STRING_MAX = 50;
 const numInputCls =
   'box-border h-9 w-[4.5rem] min-w-[4.5rem] max-w-[4.5rem] shrink-0 tabular-nums text-center text-sm px-0.5 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none';
+const timeInputCls =
+  'h-8 w-full min-w-[4.5rem] max-w-[5.5rem] mx-auto text-center text-xs tabular-nums font-mono';
 
 type ScoredStringKey = 's8.l1' | 's8.l2' | 's6.l1' | 's6.l2' | 's4.l1' | 's4.l2';
 
@@ -85,7 +88,7 @@ function RfpScoreCell({
       title={fromSim ? 'Điểm từ bia giả lập — sửa trên bia' : 'Điểm loạt 5 viên (0–50)'}
       onChange={(e) => {
         const v = e.target.value;
-        onChange({ score: v === '' ? null : Number(v), sim_shots: null });
+        onChange({ ...slot, score: v === '' ? null : Number(v), sim_shots: null });
       }}
     />
   );
@@ -100,6 +103,9 @@ function roundOverviewShots(round: RfpRoundInput) {
 export function RfpScoreForm({ payload, configJson, computed, onChange, readOnly }: Props) {
   const config = useMemo(() => parseRfpConfig(configJson), [configJson]);
   const roundTotals = (computed?.round_totals as number[] | undefined) ?? [0, 0];
+  const roundElapsed = (computed?.round_elapsed_seconds as [number | null, number | null] | undefined)
+    ?? [null, null];
+  const totalElapsed = computed?.total_elapsed_seconds as number | null | undefined;
 
   const updateRound = (roundIdx: 0 | 1, patch: Partial<RfpRoundInput>) => {
     const rounds = payload.rounds.map((r, i) => (i === roundIdx ? { ...r, ...patch } : r)) as RfpScorePayload['rounds'];
@@ -112,6 +118,23 @@ export function RfpScoreForm({ payload, configJson, computed, onChange, readOnly
 
   return (
     <div className="space-y-3">
+      <div className="flex flex-wrap gap-4 rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] px-4 py-3 text-sm">
+        <div>
+          <span className="text-xs text-[var(--text-muted)]">Tổng chung</span>
+          <div className="text-xl font-bold tabular-nums text-[var(--accent)]">{String(computed?.grand_total ?? '—')}</div>
+        </div>
+        <div>
+          <span className="text-xs text-[var(--text-muted)]">Tổng thời gian</span>
+          <div className="text-xl font-bold tabular-nums">
+            {totalElapsed != null ? formatDurationSeconds(totalElapsed) : '—'}
+          </div>
+        </div>
+        <div>
+          <span className="text-xs text-[var(--text-muted)]">Ngưỡng đạt</span>
+          <div className="text-xl font-bold tabular-nums">{config.pass_threshold}</div>
+        </div>
+      </div>
+
       <ScoreSheet
         title="RFP — 25m Rapid Fire Pistol"
         subtitle="7 loạt × 5 viên / đợt · bia giả lập từng loạt · bia tổng quát gộp 6 loạt tính điểm"
@@ -152,7 +175,7 @@ export function RfpScoreForm({ payload, configJson, computed, onChange, readOnly
               return [
                 <ScoreSheetBodyRow key={`${roundIdx}-score`}>
                   <td
-                    rowSpan={2}
+                    rowSpan={3}
                     className="border border-[var(--border)] bg-[var(--bg-subtle)]/80 px-2 py-1.5 text-center text-xs font-semibold text-[var(--text-muted)] align-middle"
                   >
                     {roundIdx + 1}
@@ -180,9 +203,15 @@ export function RfpScoreForm({ payload, configJson, computed, onChange, readOnly
                   <ScoreSheetComputed>{roundTotals[roundIdx]}</ScoreSheetComputed>
 
                   {roundIdx === 0 ? (
-                    <ScoreSheetComputed highlight rowSpan={4}>
+                    <ScoreSheetComputed highlight rowSpan={6}>
                       <div>{String(computed?.grand_total ?? '—')}</div>
                       <div className="mt-1 text-[10px] font-normal text-[var(--text-muted)]">Tổng chung</div>
+                      {totalElapsed != null && (
+                        <div className="mt-2 text-sm font-semibold tabular-nums">
+                          {formatDurationSeconds(totalElapsed)}
+                          <div className="text-[10px] font-normal text-[var(--text-muted)]">Tổng thời gian</div>
+                        </div>
+                      )}
                     </ScoreSheetComputed>
                   ) : null}
                 </ScoreSheetBodyRow>,
@@ -227,6 +256,37 @@ export function RfpScoreForm({ payload, configJson, computed, onChange, readOnly
                     <SimOverviewTargetCell templateId="RFP" shots={overview} />
                   </ScoreSheetCell>
                   <ScoreSheetCell><span className="text-xs text-[var(--text-faint)]">—</span></ScoreSheetCell>
+                </ScoreSheetBodyRow>,
+
+                <ScoreSheetBodyRow key={`${roundIdx}-time`}>
+                  <ScoreSheetCell className="!px-1">
+                    <div className="px-1 text-xs font-medium text-[var(--text-muted)]">Tự do</div>
+                  </ScoreSheetCell>
+
+                  {STRING_COLS.map(({ key }) => (
+                    <ScoreSheetCell key={key} className="!px-0.5">
+                      <Input
+                        disabled={readOnly}
+                        className={timeInputCls}
+                        placeholder="211/744"
+                        title="211 = viên 1 · 744 = viên 5 (cộng dồn vào cột tổng đợt)"
+                        value={getSlot(round, key).shot_times ?? ''}
+                        onChange={(e) => {
+                          const raw = e.target.value.trim();
+                          patchSlot(roundIdx, key, {
+                            ...getSlot(round, key),
+                            shot_times: raw || null,
+                            elapsed_seconds: null,
+                          });
+                        }}
+                      />
+                    </ScoreSheetCell>
+                  ))}
+
+                  <ScoreSheetCell><span className="text-xs text-[var(--text-faint)]">—</span></ScoreSheetCell>
+                  <ScoreSheetComputed sub="tổng đợt">
+                    {roundElapsed[roundIdx] != null ? formatDurationSeconds(roundElapsed[roundIdx]) : '—'}
+                  </ScoreSheetComputed>
                 </ScoreSheetBodyRow>,
               ];
             })}

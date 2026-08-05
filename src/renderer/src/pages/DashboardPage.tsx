@@ -388,7 +388,6 @@ export function DashboardPage() {
                 <Tooltip content={<AmmoTooltip />} />
                 <Legend wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
                 <Bar dataKey="live_ammo" name="Đạn thật"  fill={C.blue}   radius={[4, 4, 0, 0]} />
-                <Bar dataKey="dry_fire"  name="Khô / giả" fill={C.yellow} radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           )}

@@ -38,7 +38,6 @@ interface RecordDraft {
   late_minutes: number;
   score_values: Record<string, string>;
   live_ammo: string;
-  dry_fire: string;
   confirm_photos: string[];
   coach_comment: string;
   tags: EvaluationTag[];
@@ -82,7 +81,6 @@ interface SessionEvaluationProps {
   inventoryLocked?: boolean;
   ammoTypeLabel?: string | null;
   defaultLiveAmmo?: number;
-  defaultDryFire?: number;
   onColumnsSaved?: () => void;
   onBeforeSave?: () => Promise<void>;
   onAfterSave?: () => void;
@@ -90,7 +88,7 @@ interface SessionEvaluationProps {
 
 export function SessionEvaluation({
   sessionId, teamId, scoreColumnsJson, inventoryLocked, ammoTypeLabel,
-  defaultLiveAmmo = 0, defaultDryFire = 0,
+  defaultLiveAmmo = 0,
   onColumnsSaved, onBeforeSave, onAfterSave,
 }: SessionEvaluationProps) {
   const qc = useQueryClient();
@@ -143,7 +141,6 @@ export function SessionEvaluation({
         late_minutes: rec?.late_minutes ?? 0,
         score_values: scoreValues,
         live_ammo: rec?.live_ammo != null ? String(rec.live_ammo) : '',
-        dry_fire: rec?.dry_fire != null ? String(rec.dry_fire) : '',
         confirm_photos: parseConfirmPhotos(rec?.confirm_photo_path),
         coach_comment: rec?.coach_comment ?? '',
         tags: rec?.tags ?? [],
@@ -165,7 +162,6 @@ export function SessionEvaluation({
           || p.late_minutes !== out[id].late_minutes
           || p.coach_comment !== out[id].coach_comment
           || p.live_ammo !== out[id].live_ammo
-          || p.dry_fire !== out[id].dry_fire
           || JSON.stringify(p.score_values) !== JSON.stringify(out[id].score_values)
           || JSON.stringify(p.tags) !== JSON.stringify(out[id].tags);
         if (draftDirty) {
@@ -176,7 +172,6 @@ export function SessionEvaluation({
             late_minutes: p.late_minutes,
             score_values: p.score_values,
             live_ammo: p.live_ammo,
-            dry_fire: p.dry_fire,
             coach_comment: p.coach_comment,
             tags: p.tags,
             confirm_photos: prevPhotos.length > out[id].confirm_photos.length ? prevPhotos : out[id].confirm_photos,
@@ -230,7 +225,6 @@ export function SessionEvaluation({
       if ('attendance_status' in p) {
         const absent = p.attendance_status === 'absent';
         next.live_ammo = absent ? '0' : String(defaultLiveAmmo);
-        next.dry_fire = absent ? '0' : String(defaultDryFire);
       }
       return { ...prev, [aid]: next };
     });
@@ -252,7 +246,6 @@ export function SessionEvaluation({
       performance_score: absent ? null : calcPerformanceScore(d.score_values),
       score_detail_json: absent ? null : stringifyScoreValues(d.score_values),
       live_ammo: absent ? 0 : (d.live_ammo === '' ? 0 : Number(d.live_ammo)),
-      dry_fire: absent ? 0 : (d.dry_fire === '' ? 0 : Number(d.dry_fire)),
       confirm_photo_path: absent ? null : stringifyConfirmPhotos(d.confirm_photos),
       coach_comment: d.coach_comment,
     });
@@ -282,7 +275,6 @@ export function SessionEvaluation({
           performance_score: absent ? null : calcPerformanceScore(d.score_values),
           score_detail_json: absent ? null : stringifyScoreValues(d.score_values),
           live_ammo: absent ? 0 : (d.live_ammo === '' ? 0 : Number(d.live_ammo)),
-          dry_fire: absent ? 0 : (d.dry_fire === '' ? 0 : Number(d.dry_fire)),
           confirm_photo_path: absent ? null : stringifyConfirmPhotos(d.confirm_photos),
           coach_comment: d.coach_comment,
           tag_ids: d.tags.map((tag) => tag.id),
@@ -438,7 +430,7 @@ export function SessionEvaluation({
               <p className="text-sm text-[var(--text-muted)]">
               {inventoryLocked
                 ? 'Buổi đã hoàn thành — dùng「Mở lại buổi」ở phần Trang thiết bị để sửa.'
-                : 'Điểm danh + điểm số. Đạn/bắn khô lấy từ cấu hình chung phía trên — đổi điểm danh vắng sẽ tự cập nhật.'}
+                : 'Điểm danh + điểm số. Đạn lấy từ cấu hình chung phía trên — đổi điểm danh vắng sẽ tự cập nhật.'}
               </p>
               {saveError && <p className="mt-1 text-sm text-red-600" role="alert">{saveError}</p>}
             </div>
@@ -539,14 +531,6 @@ function AthleteEvalCard({
                   </Label>
                   <div className="flex h-8 items-center rounded-md border border-[var(--border)] bg-[var(--bg-subtle)] px-2 text-sm font-semibold tabular-nums text-[var(--text)]">
                     {draft.live_ammo || '0'}
-                  </div>
-                </div>
-                <div className="min-w-[4.5rem] flex-1 max-w-[6.5rem]">
-                  <Label className="mb-1 text-[10px] font-bold uppercase tracking-wide text-[var(--text-muted)]">
-                    Bắn khô
-                  </Label>
-                  <div className="flex h-8 items-center rounded-md border border-[var(--border)] bg-[var(--bg-subtle)] px-2 text-sm font-semibold tabular-nums text-[var(--text)]">
-                    {draft.dry_fire || '0'}
                   </div>
                 </div>
                 {columns.length > 1 && total != null && (

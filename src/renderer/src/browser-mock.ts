@@ -11,6 +11,7 @@ import { SCHEMA_DDL } from '@shared/ddl';
 import { createHandlers, type DbLike, type StmtLike } from '@shared/handlers';
 import { seedDemo, seedDefaultAmmoPlanTemplates } from '@shared/seed';
 import { purgeStaleAmmoSchedules } from '@shared/purge-stale-ammo-schedules';
+import { backfillGunFieldSuggestionsFromResources, seedDefaultGunFieldSuggestions } from '@shared/gun-field-suggestions';
 import { isPersistedMutation } from './lib/persistence-channels';
 
 const STORAGE_KEY = 'gun_lms_db_v1';
@@ -223,8 +224,11 @@ export async function installBrowserMock(): Promise<void> {
   addMissingColumn('athletes', 'athlete_code', 'TEXT');
   addMissingColumn('athletes', 'ethnic_group', 'TEXT');
   addMissingColumn('athletes', 'id_card', 'TEXT');
+  addMissingColumn('athletes', 'id_card_issue_date', 'TEXT');
+  addMissingColumn('athletes', 'id_card_issue_place', 'TEXT');
   addMissingColumn('athletes', 'email', 'TEXT');
   addMissingColumn('athletes', 'address', 'TEXT');
+  addMissingColumn('athletes', 'temporary_address', 'TEXT');
   addMissingColumn('athletes', 'dormitory', 'TEXT');
   addMissingColumn('athletes', 'height_cm', 'REAL');
   addMissingColumn('athletes', 'weight_kg', 'REAL');
@@ -244,6 +248,21 @@ export async function installBrowserMock(): Promise<void> {
   addMissingColumn('sessions', 'default_live_ammo_per_athlete', 'INTEGER DEFAULT 0');
   addMissingColumn('sessions', 'default_dry_fire_per_athlete', 'INTEGER DEFAULT 0');
   addMissingColumn('resources', 'compatible_ammo_ids', 'TEXT');
+  addMissingColumn('resources', 'gun_kind', 'TEXT');
+  addMissingColumn('resources', 'gun_serial', 'TEXT');
+  addMissingColumn('resources', 'gun_caliber', 'TEXT');
+  addMissingColumn('resources', 'gun_model', 'TEXT');
+  addMissingColumn('resources', 'gun_manufacturer', 'TEXT');
+  addMissingColumn('resources', 'gun_origin', 'TEXT');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS gun_field_suggestions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      field_key TEXT NOT NULL,
+      value TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+      UNIQUE(field_key, value)
+    );
+  `);
   addMissingColumn('plan_stages', 'start_date', 'TEXT');
   addMissingColumn('plan_stages', 'end_date', 'TEXT');
   addMissingColumn('plan_stage_athlete_plans', 'start_date', 'TEXT');
@@ -285,6 +304,10 @@ export async function installBrowserMock(): Promise<void> {
   }
 
   const dbLike = makeDbLike(db);
+
+  try { seedDefaultGunFieldSuggestions(dbLike); backfillGunFieldSuggestionsFromResources(dbLike); } catch (err) {
+    console.warn('[browser-mock] gun field suggestions seed skipped', err);
+  }
 
   try { seedDefaultAmmoPlanTemplates(dbLike); schemaMigrationChanged = true; } catch (err) {
     console.warn('[browser-mock] seedDefaultAmmoPlanTemplates skipped', err);

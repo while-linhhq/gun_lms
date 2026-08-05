@@ -630,19 +630,17 @@ export function countPresentAthletes(db: InventoryDb, sessionId: number): number
 
 export function syncSessionAthleteShooting(db: InventoryDb, sessionId: number) {
   const session = db.prepare(`
-    SELECT team_id, default_live_ammo_per_athlete, default_dry_fire_per_athlete, inventory_finalized_at
+    SELECT team_id, default_live_ammo_per_athlete, inventory_finalized_at
     FROM sessions WHERE id = ?
   `).get(sessionId) as {
     team_id: number | null;
     default_live_ammo_per_athlete: number | null;
-    default_dry_fire_per_athlete: number | null;
     inventory_finalized_at: string | null;
   } | undefined;
   if (!session?.team_id) throw new Error('Không tìm thấy buổi tập');
   if (session.inventory_finalized_at) throw new Error('Buổi đã chốt kho');
 
   const livePer = Number(session.default_live_ammo_per_athlete ?? 0);
-  const dryPer = Number(session.default_dry_fire_per_athlete ?? 0);
 
   const members = db.prepare(`
     SELECT tm.athlete_id
@@ -660,10 +658,10 @@ export function syncSessionAthleteShooting(db: InventoryDb, sessionId: number) {
   `);
   const insertRec = db.prepare(`
     INSERT INTO session_records (session_id, athlete_id, attendance_status, live_ammo, dry_fire)
-    VALUES (?, ?, 'present', ?, ?)
+    VALUES (?, ?, 'present', ?, 0)
   `);
   const updateRec = db.prepare(`
-    UPDATE session_records SET live_ammo = ?, dry_fire = ? WHERE id = ?
+    UPDATE session_records SET live_ammo = ?, dry_fire = 0 WHERE id = ?
   `);
 
   let presentCount = 0;
@@ -672,12 +670,11 @@ export function syncSessionAthleteShooting(db: InventoryDb, sessionId: number) {
     const status = rec?.attendance_status ?? 'present';
     const absent = status === 'absent';
     const live = absent ? 0 : livePer;
-    const dry = absent ? 0 : dryPer;
     if (!absent) presentCount += 1;
     if (rec) {
-      updateRec.run(live, dry, rec.id);
+      updateRec.run(live, rec.id);
     } else {
-      insertRec.run(sessionId, m.athlete_id, live, dry);
+      insertRec.run(sessionId, m.athlete_id, live);
     }
   }
 
@@ -685,14 +682,13 @@ export function syncSessionAthleteShooting(db: InventoryDb, sessionId: number) {
     present_count: presentCount,
     total_live_ammo: presentCount * livePer,
     live_per_athlete: livePer,
-    dry_per_athlete: dryPer,
   };
 }
 
 export function updateSessionShootingDefaults(
   db: InventoryDb,
   sessionId: number,
-  defaults: { default_live_ammo_per_athlete: number; default_dry_fire_per_athlete: number },
+  defaults: { default_live_ammo_per_athlete: number },
 ) {
   const session = db.prepare(`SELECT inventory_finalized_at FROM sessions WHERE id = ?`).get(sessionId) as
     { inventory_finalized_at: string | null } | undefined;
@@ -701,30 +697,27 @@ export function updateSessionShootingDefaults(
 
   db.prepare(`
     UPDATE sessions
-    SET default_live_ammo_per_athlete = ?, default_dry_fire_per_athlete = ?
+    SET default_live_ammo_per_athlete = ?, default_dry_fire_per_athlete = 0
     WHERE id = ?
-  `).run(defaults.default_live_ammo_per_athlete, defaults.default_dry_fire_per_athlete, sessionId);
+  `).run(defaults.default_live_ammo_per_athlete, sessionId);
 
   return syncSessionAthleteShooting(db, sessionId);
 }
 
 export function getSessionShootingSummary(db: InventoryDb, sessionId: number) {
   const session = db.prepare(`
-    SELECT default_live_ammo_per_athlete, default_dry_fire_per_athlete
+    SELECT default_live_ammo_per_athlete
     FROM sessions WHERE id = ?
   `).get(sessionId) as {
     default_live_ammo_per_athlete: number | null;
-    default_dry_fire_per_athlete: number | null;
   } | undefined;
   const presentCount = countPresentAthletes(db, sessionId);
   const totalLive = sumPresentLiveAmmo(db, sessionId);
   const livePer = Number(session?.default_live_ammo_per_athlete ?? 0);
-  const dryPer = Number(session?.default_dry_fire_per_athlete ?? 0);
   return {
     present_count: presentCount,
     total_live_ammo: totalLive,
     live_per_athlete: livePer,
-    dry_per_athlete: dryPer,
     projected_total: presentCount * livePer,
   };
 }

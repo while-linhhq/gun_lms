@@ -119,8 +119,11 @@ export interface AthleteRow {
   athlete_code: string | null;
   ethnic_group: string | null;
   id_card: string | null;
+  id_card_issue_date: string | null;
+  id_card_issue_place: string | null;
   email: string | null;
   address: string | null;
+  temporary_address: string | null;
   dormitory: string | null;
   height_cm: number | null;
   weight_kg: number | null;
@@ -390,6 +393,12 @@ export interface ResourceRow {
   current_qty: number;
   min_qty: number | null;
   compatible_ammo_ids?: string | null;
+  gun_kind: string | null;
+  gun_serial: string | null;
+  gun_caliber: string | null;
+  gun_model: string | null;
+  gun_manufacturer: string | null;
+  gun_origin: string | null;
   note: string | null;
 }
 
@@ -580,13 +589,11 @@ export interface AttendanceWeek {
 export interface AmmoMonth {
   month: string;
   live_ammo: number;
-  dry_fire: number;
 }
 
 export interface AmmoPlanAmmoLine {
   ammo_name: string;
   live_ammo: number;
-  dry_fire: number;
   session_count: number;
   /** Individual plan: which calendar blocks contributed this ammo type. */
   sources?: Array<{
@@ -617,7 +624,6 @@ export interface AmmoPlanAthleteRow {
   team_id: number | null;
   team_name: string | null;
   live_ammo: number;
-  dry_fire: number;
   session_count: number;
   ammo_lines: AmmoPlanAmmoLine[];
   plan_schedules?: AmmoPlanScheduleEntry[];
@@ -627,7 +633,6 @@ export interface AmmoPlanBucket {
   purpose: 'training' | 'competition' | 'individual_plan';
   athlete_count: number;
   total_live_ammo: number;
-  total_dry_fire: number;
   athletes: AmmoPlanAthleteRow[];
 }
 

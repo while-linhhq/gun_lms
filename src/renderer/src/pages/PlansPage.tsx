@@ -297,7 +297,7 @@ function AmmoPlanTab({ year }: { year: TrainingYearRow }) {
             <span className="ml-1 text-sm font-medium text-[var(--text-muted)]">viên</span>
           </div>
           <div className="mt-1 text-xs text-[var(--text-muted)]">
-            {data?.training.athlete_count ?? 0} VĐV · khô {data?.training.total_dry_fire ?? 0}
+            {data?.training.athlete_count ?? 0} VĐV
           </div>
         </button>
         <button
@@ -333,7 +333,7 @@ function AmmoPlanTab({ year }: { year: TrainingYearRow }) {
             <span className="ml-1 text-sm font-medium text-[var(--text-muted)]">viên</span>
           </div>
           <div className="mt-1 text-xs text-[var(--text-muted)]">
-            {data?.competition.athlete_count ?? 0} VĐV · khô {data?.competition.total_dry_fire ?? 0}
+            {data?.competition.athlete_count ?? 0} VĐV
           </div>
         </button>
       </div>
@@ -406,8 +406,7 @@ function AmmoPlanAthleteTable({
               <th className="px-3 py-2 font-semibold">Vận động viên</th>
               <th className="px-3 py-2 font-semibold">{isIndividual ? 'Nhóm' : 'Đội'}</th>
               <th className="px-3 py-2 font-semibold">{isIndividual ? 'Chi tiết đạn kế hoạch' : 'Đạn đã dùng'}</th>
-              <th className="px-3 py-2 font-semibold text-right">{isIndividual ? 'Tổng viên' : 'Thật'}</th>
-              {!isIndividual && <th className="px-3 py-2 font-semibold text-right">Khô</th>}
+              <th className="px-3 py-2 font-semibold text-right">{isIndividual ? 'Tổng viên' : 'Đạn thật'}</th>
               <th className="px-3 py-2 font-semibold text-right">{isIndividual ? 'Số kế hoạch' : 'Buổi'}</th>
             </tr>
           </thead>
@@ -455,8 +454,7 @@ function AmmoPlanAthleteTable({
                         <li key={`${a.athlete_id}-${line.ammo_name}`} className="flex flex-wrap items-center gap-1.5">
                           <Badge color="gray">{line.ammo_name}</Badge>
                           <span className="text-xs tabular-nums text-[var(--text-muted)]">
-                            {line.live_ammo} thật
-                            {line.dry_fire > 0 ? ` · ${line.dry_fire} khô` : ''}
+                            {line.live_ammo} viên
                           </span>
                         </li>
                       ))}
@@ -466,11 +464,6 @@ function AmmoPlanAthleteTable({
                 <td className="px-3 py-2.5 text-right font-semibold tabular-nums text-[var(--text)]">
                   {a.live_ammo}
                 </td>
-                {!isIndividual && (
-                  <td className="px-3 py-2.5 text-right tabular-nums text-[var(--text-muted)]">
-                    {a.dry_fire}
-                  </td>
-                )}
                 <td className="px-3 py-2.5 text-right tabular-nums text-[var(--text-muted)]">
                   {a.session_count}
                 </td>
@@ -483,9 +476,6 @@ function AmmoPlanAthleteTable({
                 Tổng ({bucket.athlete_count} VĐV)
               </td>
               <td className="px-3 py-2 text-right tabular-nums">{bucket.total_live_ammo}</td>
-              {!isIndividual && (
-                <td className="px-3 py-2 text-right tabular-nums">{bucket.total_dry_fire}</td>
-              )}
               <td className="px-3 py-2" />
             </tr>
           </tfoot>
@@ -508,7 +498,7 @@ function PlanBoardTab({ yearId }: { yearId: number }) {
   const nav = useNavigate();
   const location = useLocation();
   const qc = useQueryClient();
-  const { confirm } = useAppDialog();
+  const { alert, confirm } = useAppDialog();
   const { data: tree, isLoading, isError, error } = useQuery({
     queryKey: ['planBoard', 'tree', yearId],
     queryFn: () => ipc<PlanBoardColumn[]>('planBoard:tree', yearId),
@@ -548,7 +538,9 @@ function PlanBoardTab({ yearId }: { yearId: number }) {
 
   const openCalendar = (stage: PlanBoardStage, athlete: PlanBoardAthlete) => {
     if (!stage.start_date || !stage.end_date) {
-      setStageDateError('Giai đoạn chưa có ngày — hãy bổ sung ngày trước khi mở calendar');
+      const message = 'Giai đoạn chưa có ngày — hãy bổ sung ngày trước khi mở calendar';
+      setStageDateError(message);
+      void alert({ title: 'Không mở được lịch VĐV', message });
       return;
     }
     setStageDateError('');

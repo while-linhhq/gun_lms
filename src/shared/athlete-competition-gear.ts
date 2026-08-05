@@ -8,14 +8,6 @@ export const ATHLETE_GEAR_GROUPS = [
       { key: 'gear_belt_competition', label: 'Thắt lưng thi đấu' },
     ],
   },
-  {
-    title: 'Phụ kiện Hỗ trợ và Bảo vệ',
-    fields: [
-      { key: 'gear_glasses_shooting', label: 'Kính bắn súng chuyên dụng' },
-      { key: 'gear_blinder', label: 'Tấm che mắt ngắm' },
-      { key: 'gear_ear_protection', label: 'Tai nghe chống ồn' },
-    ],
-  },
 ] as const;
 
 export type AthleteGearFieldKey = typeof ATHLETE_GEAR_GROUPS[number]['fields'][number]['key'];

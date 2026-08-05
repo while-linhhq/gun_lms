@@ -227,7 +227,6 @@ export function SessionDetailPage() {
           teamName={team?.name}
           finalizedAt={session.inventory_finalized_at}
           defaultLiveAmmoPerAthlete={session.default_live_ammo_per_athlete ?? 0}
-          defaultDryFirePerAthlete={session.default_dry_fire_per_athlete ?? 0}
           onFinalizedChange={() => {
             qc.invalidateQueries({ queryKey: ['sessions', 'get', sessionId] });
             qc.invalidateQueries({ queryKey: ['sessions', 'equipment', sessionId] });
@@ -350,7 +349,6 @@ export function SessionDetailPage() {
         inventoryLocked={!!session.inventory_finalized_at}
         ammoTypeLabel={ammoTypeLabel}
         defaultLiveAmmo={session.default_live_ammo_per_athlete ?? 0}
-        defaultDryFire={session.default_dry_fire_per_athlete ?? 0}
         onColumnsSaved={() => qc.invalidateQueries({ queryKey: ['sessions', 'get', sessionId] })}
         onBeforeSave={saveMeta}
         onAfterSave={handleAfterSave}
