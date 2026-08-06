@@ -82,6 +82,21 @@ CREATE TABLE IF NOT EXISTS athlete_documents (
   title TEXT NOT NULL, file_path TEXT NOT NULL, doc_type TEXT,
   uploaded_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
 );
+CREATE TABLE IF NOT EXISTS athlete_guns (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  athlete_id INTEGER NOT NULL REFERENCES athletes(id) ON DELETE CASCADE,
+  gun_kind TEXT,
+  gun_serial TEXT,
+  gun_caliber TEXT,
+  gun_model TEXT,
+  gun_manufacturer TEXT,
+  gun_origin TEXT,
+  note TEXT,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+  updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+);
+CREATE INDEX IF NOT EXISTS idx_athlete_guns_athlete ON athlete_guns(athlete_id);
 CREATE TABLE IF NOT EXISTS disciplines (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   team_id INTEGER REFERENCES teams(id) ON DELETE CASCADE,

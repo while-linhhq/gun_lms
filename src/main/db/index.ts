@@ -7,7 +7,7 @@ import * as schema from './schema';
 import { SCHEMA_DDL } from '../../shared/ddl';
 import { seedDefaultAmmoPlanTemplates } from '../../shared/seed';
 import { purgeStaleAmmoSchedules } from '../../shared/purge-stale-ammo-schedules';
-import { backfillGunFieldSuggestionsFromResources, seedDefaultGunFieldSuggestions } from '../../shared/gun-field-suggestions';
+import { backfillGunFieldSuggestionsFromAthleteGuns, seedDefaultGunFieldSuggestions } from '../../shared/gun-field-suggestions';
 import type { DbLike } from '../../shared/handlers';
 
 let _db: ReturnType<typeof drizzle<typeof schema>> | null = null;
@@ -94,7 +94,7 @@ function runMigrations(db: Database.Database) {
   addMissingColumn(db, 'resources', 'gun_manufacturer', 'TEXT');
   addMissingColumn(db, 'resources', 'gun_origin', 'TEXT');
   seedDefaultGunFieldSuggestions(db as unknown as DbLike);
-  backfillGunFieldSuggestionsFromResources(db as unknown as DbLike);
+  backfillGunFieldSuggestionsFromAthleteGuns(db as unknown as DbLike);
   addMissingColumn(db, 'plan_stages', 'start_date', 'TEXT');
   addMissingColumn(db, 'plan_stages', 'end_date', 'TEXT');
   addMissingColumn(db, 'plan_stage_athlete_plans', 'start_date', 'TEXT');

@@ -718,6 +718,21 @@ export interface SelectionExamSummary {
   tags: EvaluationTag[];
 }
 
+export interface AthleteGunRow {
+  id: number;
+  athlete_id: number;
+  gun_kind: string | null;
+  gun_serial: string | null;
+  gun_caliber: string | null;
+  gun_model: string | null;
+  gun_manufacturer: string | null;
+  gun_origin: string | null;
+  note: string | null;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface AthleteProfile {
   athlete: AthleteRow & { team_names: string | null };
   stats: {
@@ -735,6 +750,7 @@ export interface AthleteProfile {
   latestHealth: HealthRow | null;
   latestFitness: FitnessRow | null;
   selectionExams: SelectionExamSummary[];
+  guns: AthleteGunRow[];
 }
 
 export interface TeamAlert {

@@ -37,6 +37,12 @@ import { buildAnalyticsAlerts, median, validateAlertSettings, type AnalyticsAler
 import { normalizeAthleteTagName, validateAthleteTagColor, validateAthleteTagName, validateTagIds } from './athlete-tags';
 import { listGunFieldSuggestions, upsertGunFieldSuggestions } from './gun-field-suggestions';
 import { parseWeekdays, serializeWeekdays, weekdayOccurrenceCount } from './date-utils';
+import {
+  athleteGunHasAnyField,
+  athleteGunPayload,
+  isAthleteGunDraftEmpty,
+  type AthleteGunDraft,
+} from './athlete-guns';
 import type { AthleteEvaluationHistory, AthleteEvaluationHistoryInput, SelectionParticipantUpdateInput, SessionRecordRow } from './api-types';
 
 export interface RunResult {
@@ -1129,8 +1135,7 @@ export function createHandlers(db: DbLike): HandlerMap {
     'name', 'category', 'description', 'is_active',
   ]);
   crud('resources', 'resources', [
-    'team_id', 'name', 'resource_type', 'unit', 'current_qty', 'min_qty', 'compatible_ammo_ids',
-    'gun_kind', 'gun_serial', 'gun_caliber', 'gun_model', 'gun_manufacturer', 'gun_origin', 'note',
+    'team_id', 'name', 'resource_type', 'unit', 'current_qty', 'min_qty', 'compatible_ammo_ids', 'note',
   ]);
 
   function assertGunHasCompatibleAmmo(payload: Record<string, unknown>) {
@@ -1147,9 +1152,6 @@ export function createHandlers(db: DbLike): HandlerMap {
     assertGunHasCompatibleAmmo(payload);
     const openingQty = Number(payload.current_qty ?? 0);
     const result = resourcesCreate(payload) as Record<string, unknown> & { id: number };
-    if (payload.resource_type === 'gun') {
-      upsertGunFieldSuggestions(db, payload);
-    }
     if (openingQty > 0 && result?.id) {
       recordInitialStockLedger(db, result.id, openingQty);
     }
@@ -1166,12 +1168,7 @@ export function createHandlers(db: DbLike): HandlerMap {
         compatible_ammo_ids: payload.compatible_ammo_ids ?? existing?.compatible_ammo_ids,
       });
     }
-    const result = resourcesUpdate(id, payload);
-    const gunKeys = ['gun_kind', 'gun_serial', 'gun_caliber', 'gun_model', 'gun_manufacturer', 'gun_origin'] as const;
-    if (gunKeys.some((k) => k in payload)) {
-      upsertGunFieldSuggestions(db, payload);
-    }
-    return result;
+    return resourcesUpdate(id, payload);
   };
 
   h['gunFieldSuggestions:list'] = () => listGunFieldSuggestions(db);
@@ -3008,6 +3005,12 @@ export function createHandlers(db: DbLike): HandlerMap {
       tags: selectionTags.get(Number(participant_id)) ?? [],
     }));
 
+    const guns = db.prepare(`
+      SELECT * FROM athlete_guns
+      WHERE athlete_id = ?
+      ORDER BY sort_order ASC, id ASC
+    `).all(athleteId);
+
     const total = stat.total_records || 0;
     const attendanceRate = total ? +(((stat.present ?? 0) / total) * 100).toFixed(0) : 0;
 
@@ -3028,7 +3031,86 @@ export function createHandlers(db: DbLike): HandlerMap {
       latestHealth: latestHealth ?? null,
       latestFitness: latestFitness ?? null,
       selectionExams: selectionExams ?? [],
+      guns,
     };
+  };
+
+  h['athleteGuns:syncForAthlete'] = (athleteId: number, items: AthleteGunDraft[]) => {
+    const aid = positiveId(athleteId, 'Mã VĐV');
+    const athlete = db.prepare(`SELECT id FROM athletes WHERE id = ?`).get(aid);
+    if (!athlete) throw new Error('Không tìm thấy VĐV');
+
+    const normalized: Array<{ id: number | null; values: ReturnType<typeof athleteGunPayload>; sort_order: number }> = [];
+    for (const raw of items ?? []) {
+      const draft: AthleteGunDraft = {
+        id: raw.id != null && Number(raw.id) > 0 ? Number(raw.id) : null,
+        gun_kind: String(raw.gun_kind ?? ''),
+        gun_serial: String(raw.gun_serial ?? ''),
+        gun_caliber: String(raw.gun_caliber ?? ''),
+        gun_model: String(raw.gun_model ?? ''),
+        gun_manufacturer: String(raw.gun_manufacturer ?? ''),
+        gun_origin: String(raw.gun_origin ?? ''),
+        note: String(raw.note ?? ''),
+      };
+      if (isAthleteGunDraftEmpty(draft)) continue;
+      const values = athleteGunPayload(draft);
+      if (!athleteGunHasAnyField(values)) continue;
+      normalized.push({
+        id: draft.id,
+        values,
+        sort_order: normalized.length,
+      });
+    }
+
+    const sync = db.transaction(() => {
+      const existing = db.prepare(`SELECT id FROM athlete_guns WHERE athlete_id = ?`).all(aid) as { id: number }[];
+      const keepIds = new Set(normalized.filter((n) => n.id != null).map((n) => n.id!));
+      for (const row of existing) {
+        if (!keepIds.has(row.id)) {
+          db.prepare(`DELETE FROM athlete_guns WHERE id = ? AND athlete_id = ?`).run(row.id, aid);
+        }
+      }
+
+      const now = new Date().toISOString();
+      const updateStmt = db.prepare(`
+        UPDATE athlete_guns
+        SET gun_kind = ?, gun_serial = ?, gun_caliber = ?, gun_model = ?,
+            gun_manufacturer = ?, gun_origin = ?, note = ?, sort_order = ?, updated_at = ?
+        WHERE id = ? AND athlete_id = ?
+      `);
+      const insertStmt = db.prepare(`
+        INSERT INTO athlete_guns (
+          athlete_id, gun_kind, gun_serial, gun_caliber, gun_model,
+          gun_manufacturer, gun_origin, note, sort_order
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+
+      for (const item of normalized) {
+        const v = item.values;
+        if (item.id != null) {
+          const owned = db.prepare(`SELECT id FROM athlete_guns WHERE id = ? AND athlete_id = ?`).get(item.id, aid);
+          if (!owned) throw new Error('Súng không thuộc VĐV này');
+          updateStmt.run(
+            v.gun_kind, v.gun_serial, v.gun_caliber, v.gun_model,
+            v.gun_manufacturer, v.gun_origin, v.note, item.sort_order, now,
+            item.id, aid,
+          );
+        } else {
+          insertStmt.run(
+            aid, v.gun_kind, v.gun_serial, v.gun_caliber, v.gun_model,
+            v.gun_manufacturer, v.gun_origin, v.note, item.sort_order,
+          );
+        }
+        upsertGunFieldSuggestions(db, v);
+      }
+    });
+    sync();
+
+    return db.prepare(`
+      SELECT * FROM athlete_guns
+      WHERE athlete_id = ?
+      ORDER BY sort_order ASC, id ASC
+    `).all(aid);
   };
 
   // ---- Analytics ----

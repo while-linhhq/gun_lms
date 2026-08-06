@@ -62,7 +62,7 @@ export function seedDefaultGunFieldSuggestions(db: DbLike) {
   }
 }
 
-export function backfillGunFieldSuggestionsFromResources(db: DbLike) {
+export function backfillGunFieldSuggestionsFromAthleteGuns(db: DbLike) {
   const insert = db.prepare(`
     INSERT OR IGNORE INTO gun_field_suggestions (field_key, value)
     VALUES (?, ?)
@@ -70,10 +70,8 @@ export function backfillGunFieldSuggestionsFromResources(db: DbLike) {
   for (const key of GUN_FIELD_KEYS) {
     const rows = db.prepare(`
       SELECT DISTINCT ${key} AS value
-      FROM resources
-      WHERE resource_type = 'gun'
-        AND ${key} IS NOT NULL
-        AND TRIM(${key}) != ''
+      FROM athlete_guns
+      WHERE ${key} IS NOT NULL AND TRIM(${key}) != ''
     `).all() as { value: string }[];
     for (const row of rows) {
       insert.run(key, row.value.trim());

@@ -1,16 +1,16 @@
 // Athlete detail: profile header + overview + 3-dimension tabs (performance / psychology / health).
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft, Plus, Pencil, Phone, CalendarDays,
   TrendingUp, TrendingDown, Crosshair, Activity, Award, Medal,
-  ChevronDown, Trophy, Shirt, RefreshCw, Tag, X,
+  ChevronDown, Trophy, Shirt, RefreshCw, Tag, X, Trash2,
 } from 'lucide-react';
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
 } from 'recharts';
-import { useList, useCreate, useUpdate } from '@/lib/hooks';
+import { useList, useCreate, useUpdate, useInvalidate } from '@/lib/hooks';
 import { ipc } from '@/lib/ipc';
 import { AthleteTagManageModal } from '@/components/AthleteTagManageModal';
 import type { AthleteEvaluationHistory, AthleteTagSummary } from '@/lib/types';
@@ -84,7 +84,7 @@ import { genderDisplay } from '@/lib/gender';
 import { normalizeSkillGroup, skillGroupLabel, type SkillGroup } from '@/lib/skill-group';
 import type {
   AthleteRow, DisciplineRow, PsychologyRow, HealthRow, FitnessRow, ProgressPoint,
-  AthleteProfile,
+  AthleteProfile, AthleteGunRow,
 } from '@/lib/types';
 import {
   Card, HeroCard, PageHeader, Button, Input, Textarea, Select, Label, Modal,
@@ -98,6 +98,15 @@ import {
   hasAnyAthleteGear,
   type AthleteGearFieldKey,
 } from '@shared/athlete-competition-gear';
+import { GunMetaFields } from '@/components/GunMetaFields';
+import type { GunFieldKey } from '@shared/gun-field-suggestions';
+import {
+  athleteGunDraftFromRow,
+  emptyAthleteGunDraft,
+  formatAthleteGunMeta,
+  formatAthleteGunTitle,
+  type AthleteGunDraft,
+} from '@shared/athlete-guns';
 
 function skillGroupBadgeColor(value: string | null | undefined): 'gold' | 'blue' | 'green' | 'gray' {
   if (value === 'group_1') return 'gold';
@@ -207,6 +216,7 @@ export function AthleteDetailPage() {
   const [tab, setTab] = useState<Tab>('overview');
   const [editOpen, setEditOpen] = useState(false);
   const [gearEditOpen, setGearEditOpen] = useState(false);
+  const [gunsEditOpen, setGunsEditOpen] = useState(false);
   const updateAthlete = useUpdate<AthleteRow>('athletes');
 
   const { data: profile, isLoading } = useQuery({
@@ -396,7 +406,13 @@ export function AthleteDetailPage() {
         ))}
       </div>
 
-      {tab === 'overview' && <OverviewTab profile={profile} onEditGear={() => setGearEditOpen(true)} />}
+      {tab === 'overview' && (
+        <OverviewTab
+          profile={profile}
+          onEditGear={() => setGearEditOpen(true)}
+          onEditGuns={() => setGunsEditOpen(true)}
+        />
+      )}
       {tab === 'performance' && <PerformanceTab athleteId={athleteId} />}
       {tab === 'psychology' && <PsychologyTab athleteId={athleteId} />}
       {tab === 'health' && <HealthTab athleteId={athleteId} />}
@@ -404,12 +420,20 @@ export function AthleteDetailPage() {
 
       <EditModal open={editOpen} onClose={() => setEditOpen(false)} athlete={athlete} />
       <CompetitionGearEditModal open={gearEditOpen} onClose={() => setGearEditOpen(false)} athlete={athlete} />
+      <AthleteGunsEditModal
+        open={gunsEditOpen}
+        onClose={() => setGunsEditOpen(false)}
+        athleteId={athlete.id}
+        guns={profile.guns ?? []}
+      />
     </div>
   );
 }
 
 // ---- Overview: stat cards + per-discipline breakdown + latest psych/health ----
-function OverviewTab({ profile, onEditGear }: { profile: AthleteProfile; onEditGear: () => void }) {
+function OverviewTab({
+  profile, onEditGear, onEditGuns,
+}: { profile: AthleteProfile; onEditGear: () => void; onEditGuns: () => void }) {
   const { stats, byDiscipline, latestPsych, latestHealth, latestFitness, selectionExams } = profile;
 
   const cards = [
@@ -533,6 +557,8 @@ function OverviewTab({ profile, onEditGear }: { profile: AthleteProfile; onEditG
 
       <CompetitionGearSection athlete={profile.athlete} onEdit={onEditGear} />
 
+      <AthleteGunsSection guns={profile.guns ?? []} onEdit={onEditGuns} />
+
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         <div>
           <SectionLabel>Tâm lý gần nhất</SectionLabel>
@@ -628,6 +654,152 @@ function CompetitionGearSection({ athlete, onEdit }: { athlete: AthleteRow; onEd
         </Card>
       )}
     </div>
+  );
+}
+
+function AthleteGunsSection({ guns, onEdit }: { guns: AthleteGunRow[]; onEdit: () => void }) {
+  return (
+    <div>
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <SectionLabel>
+          <span className="inline-flex items-center gap-1.5">
+            <Crosshair size={14} />
+            Súng của VĐV
+          </span>
+        </SectionLabel>
+        <Button size="sm" onClick={onEdit}>
+          <Pencil size={14} /> Sửa súng
+        </Button>
+      </div>
+      {!guns.length ? (
+        <Card className="p-6 text-center text-sm text-[var(--text-muted)]">
+          Chưa cập nhật súng trên hồ sơ VĐV.
+        </Card>
+      ) : (
+        <div className="grid gap-3 md:grid-cols-2">
+          {guns.map((gun) => (
+            <Card key={gun.id} className="p-4">
+              <p className="text-sm font-semibold text-[var(--text)]">{formatAthleteGunTitle(gun)}</p>
+              <p className="mt-1 text-xs text-[var(--text-muted)]">{formatAthleteGunMeta(gun) || '—'}</p>
+              {gun.note?.trim() && (
+                <p className="mt-2 text-sm text-[var(--text-muted)]">Ghi chú: {gun.note.trim()}</p>
+              )}
+            </Card>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AthleteGunsEditModal({
+  open, onClose, athleteId, guns,
+}: { open: boolean; onClose: () => void; athleteId: number; guns: AthleteGunRow[] }) {
+  const invalidate = useInvalidate();
+  const qc = useQueryClient();
+  const [drafts, setDrafts] = useState<AthleteGunDraft[]>([]);
+  const [saveError, setSaveError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const { data: gunSuggestions = {} as Partial<Record<GunFieldKey, string[]>> } = useQuery({
+    queryKey: ['gunFieldSuggestions'],
+    queryFn: () => ipc<Partial<Record<GunFieldKey, string[]>>>('gunFieldSuggestions:list'),
+    enabled: open,
+  });
+
+  useEffect(() => {
+    if (!open) return;
+    setDrafts(guns.length ? guns.map(athleteGunDraftFromRow) : [emptyAthleteGunDraft()]);
+    setSaveError('');
+  }, [open, guns]);
+
+  const updateDraft = (index: number, next: AthleteGunDraft) => {
+    setDrafts((current) => current.map((row, i) => (i === index ? next : row)));
+  };
+
+  const updateDraftMeta = (index: number, meta: Record<GunFieldKey, string>) => {
+    setDrafts((current) => current.map((row, i) => (i === index ? { ...row, ...meta } : row)));
+  };
+
+  const submit = async () => {
+    setSaveError('');
+    setSaving(true);
+    try {
+      await ipc('athleteGuns:syncForAthlete', athleteId, drafts);
+      await qc.invalidateQueries({ queryKey: ['athletes', 'profile', athleteId] });
+      invalidate(['gunFieldSuggestions']);
+      onClose();
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'Không lưu được danh sách súng.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={() => { if (!saving) onClose(); }}
+      title="Sửa súng của VĐV"
+      xl
+    >
+      <fieldset disabled={saving} className="space-y-4">
+        <p className="text-sm text-[var(--text-muted)]">
+          Mỗi khẩu súng VĐV sử dụng. Phân bổ súng buổi tập vẫn lấy từ kho đội, tách khỏi hồ sơ này.
+        </p>
+        {drafts.map((draft, index) => (
+          <section
+            key={draft.id ?? `new-${index}`}
+            className="rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)]/30 p-4"
+          >
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h3 className="flex items-center gap-2 text-sm font-bold text-[var(--text)]">
+                <Crosshair size={15} />
+                Khẩu {index + 1}
+              </h3>
+              {drafts.length > 1 && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="text-red-600 hover:text-red-700"
+                  onClick={() => setDrafts((current) => current.filter((_, i) => i !== index))}
+                >
+                  <Trash2 size={14} /> Xóa
+                </Button>
+              )}
+            </div>
+            <GunMetaFields
+              value={draft}
+              onChange={(next) => updateDraftMeta(index, next)}
+              suggestions={gunSuggestions}
+              disabled={saving}
+            />
+            <div className="mt-3">
+              <Label htmlFor={`athlete-gun-note-${index}`}>Ghi chú</Label>
+              <Input
+                id={`athlete-gun-note-${index}`}
+                value={draft.note}
+                onChange={(e) => updateDraft(index, { ...draft, note: e.target.value })}
+                placeholder="Tình trạng, cấu hình phụ kiện..."
+              />
+            </div>
+          </section>
+        ))}
+        <Button
+          size="sm"
+          onClick={() => setDrafts((current) => [...current, emptyAthleteGunDraft()])}
+        >
+          <Plus size={14} /> Thêm khẩu
+        </Button>
+        {saveError && <p role="alert" className="text-sm font-medium text-red-600">{saveError}</p>}
+        <div className="flex justify-end gap-2 border-t border-[var(--border)] pt-4">
+          <Button onClick={onClose} disabled={saving}>Hủy</Button>
+          <Button variant="primary" onClick={() => { void submit(); }} disabled={saving}>
+            {saving ? 'Đang lưu…' : 'Lưu súng'}
+          </Button>
+        </div>
+      </fieldset>
+    </Modal>
   );
 }
 

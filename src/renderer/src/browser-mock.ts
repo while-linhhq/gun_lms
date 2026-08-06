@@ -11,7 +11,7 @@ import { SCHEMA_DDL } from '@shared/ddl';
 import { createHandlers, type DbLike, type StmtLike } from '@shared/handlers';
 import { seedDemo, seedDefaultAmmoPlanTemplates } from '@shared/seed';
 import { purgeStaleAmmoSchedules } from '@shared/purge-stale-ammo-schedules';
-import { backfillGunFieldSuggestionsFromResources, seedDefaultGunFieldSuggestions } from '@shared/gun-field-suggestions';
+import { backfillGunFieldSuggestionsFromAthleteGuns, seedDefaultGunFieldSuggestions } from '@shared/gun-field-suggestions';
 import { isPersistedMutation } from './lib/persistence-channels';
 
 const STORAGE_KEY = 'gun_lms_db_v1';
@@ -262,6 +262,21 @@ export async function installBrowserMock(): Promise<void> {
       created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
       UNIQUE(field_key, value)
     );
+    CREATE TABLE IF NOT EXISTS athlete_guns (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      athlete_id INTEGER NOT NULL REFERENCES athletes(id) ON DELETE CASCADE,
+      gun_kind TEXT,
+      gun_serial TEXT,
+      gun_caliber TEXT,
+      gun_model TEXT,
+      gun_manufacturer TEXT,
+      gun_origin TEXT,
+      note TEXT,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+      updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+    );
+    CREATE INDEX IF NOT EXISTS idx_athlete_guns_athlete ON athlete_guns(athlete_id);
   `);
   addMissingColumn('plan_stages', 'start_date', 'TEXT');
   addMissingColumn('plan_stages', 'end_date', 'TEXT');
@@ -307,7 +322,7 @@ export async function installBrowserMock(): Promise<void> {
 
   const dbLike = makeDbLike(db);
 
-  try { seedDefaultGunFieldSuggestions(dbLike); backfillGunFieldSuggestionsFromResources(dbLike); } catch (err) {
+  try { seedDefaultGunFieldSuggestions(dbLike); backfillGunFieldSuggestionsFromAthleteGuns(dbLike); } catch (err) {
     console.warn('[browser-mock] gun field suggestions seed skipped', err);
   }
 
