@@ -2,14 +2,9 @@ import * as pdfjs from 'pdfjs-dist';
 import { renderAsync } from 'docx-preview';
 import * as XLSX from 'xlsx';
 import { ipc } from '@/lib/ipc';
-import { installDesktopPolyfills } from '@/lib/desktop-polyfills';
+import { configurePdfJs, pdfDataCopy } from '@/lib/pdf-setup';
 
-installDesktopPolyfills();
-
-pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-  'pdfjs-dist/build/pdf.worker.min.mjs',
-  import.meta.url,
-).toString();
+configurePdfJs();
 
 export type PlanPrintCoverInput = {
   title: string;
@@ -44,7 +39,8 @@ function hasNoteContent(html: string | null | undefined): boolean {
 }
 
 function decodeBase64(dataBase64: string): Uint8Array {
-  return Uint8Array.from(atob(dataBase64), (c) => c.charCodeAt(0));
+  const raw = Uint8Array.from(atob(dataBase64), (c) => c.charCodeAt(0));
+  return pdfDataCopy(raw);
 }
 
 const PRINT_PAGE_STYLES = `

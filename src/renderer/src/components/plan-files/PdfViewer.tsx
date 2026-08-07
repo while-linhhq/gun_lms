@@ -1,15 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import * as pdfjs from 'pdfjs-dist';
 import { Spinner } from '@/components/ui';
-import { installDesktopPolyfills } from '@/lib/desktop-polyfills';
+import { configurePdfJs, pdfDataCopy } from '@/lib/pdf-setup';
 
-installDesktopPolyfills();
-
-// Offline worker (Vite resolves asset URL)
-pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-  'pdfjs-dist/build/pdf.worker.min.mjs',
-  import.meta.url,
-).toString();
+const pdfjs = configurePdfJs();
 
 export function PdfViewer({ bytes }: { bytes: Uint8Array }) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -28,9 +21,7 @@ export function PdfViewer({ bytes }: { bytes: Uint8Array }) {
 
     (async () => {
       try {
-        // pdfjs expects a transferable buffer copy
-        const copy = new Uint8Array(bytes.byteLength);
-        copy.set(bytes);
+        const copy = pdfDataCopy(bytes);
         const doc = await pdfjs.getDocument({ data: copy }).promise;
         if (cancelled) return;
         for (let i = 1; i <= doc.numPages; i++) {
