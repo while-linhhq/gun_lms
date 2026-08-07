@@ -86,20 +86,26 @@ export function ScheduleItemDetailModal({
   const badgeLabel = draft.kind === 'lesson' ? 'Giáo án' : draft.kind === 'ammo' ? 'Kế hoạch đạn' : 'Bia đạn';
 
   return (
-    <Modal open onClose={onClose} title={title} wide={draft.kind !== 'target'} xl={draft.kind === 'target'} fit={draft.kind === 'target'} elevated>
+    <Modal
+      open
+      onClose={onClose}
+      title={title}
+      wide={draft.kind !== 'target'}
+      xl={draft.kind === 'target'}
+      fit={draft.kind === 'target'}
+      elevated
+      headerActions={draft.kind === 'target' ? (
+        <div className="flex items-center gap-2">
+          {onDelete && <Button variant="danger" disabled={busy} onClick={onDelete}>Xóa</Button>}
+          <Button disabled={busy} onClick={onClose}>Hủy</Button>
+          <Button variant="primary" disabled={busy} onClick={onSave}>Lưu</Button>
+        </div>
+      ) : undefined}
+    >
       {draft.kind === 'target' ? (
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
           {error && <p className="shrink-0 rounded border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>}
           <TargetDraftBody draft={draft} onChange={onChange} stageStart={stageStart} stageEnd={stageEnd} />
-          <div className="flex shrink-0 items-center justify-between gap-2 border-t border-[var(--border)] pt-3">
-            <div className="flex gap-2">
-              {onDelete && <Button variant="danger" disabled={busy} onClick={onDelete}>Xóa</Button>}
-            </div>
-            <div className="flex gap-2">
-              <Button disabled={busy} onClick={onClose}>Hủy</Button>
-              <Button variant="primary" disabled={busy} onClick={onSave}>Lưu</Button>
-            </div>
-          </div>
         </div>
       ) : (
         <div className="space-y-4">
