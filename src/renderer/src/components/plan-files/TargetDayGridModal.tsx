@@ -159,7 +159,7 @@ function GridTargetCell({
               </Button>
             </div>
           </div>
-          <div className="flex min-h-0 flex-1 flex-col items-center overflow-hidden py-1">
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden py-1">
             <SimulatedTargetFace
               target={target}
               shots={shots}
