@@ -228,12 +228,12 @@ export function TargetDayGridModal({
             <span className="text-sm font-semibold text-[var(--text)]">{formatShortDate(date)}</span>
           </div>
           <div className="flex items-center gap-2">
-            <Select className="w-auto shrink-0 text-xs" value={addTargetId} onChange={(e) => setAddTargetId(e.target.value)}>
+            <Select className="min-w-0 max-w-[240px] text-xs" value={addTargetId} onChange={(e) => setAddTargetId(e.target.value)}>
               {SIMULATED_TARGETS.map((t) => (
                 <option key={t.id} value={t.id}>{t.name}</option>
               ))}
             </Select>
-            <Button variant="primary" disabled={busy || adding} onClick={() => void addTarget()}>
+            <Button variant="primary" className="shrink-0 whitespace-nowrap" disabled={busy || adding} onClick={() => void addTarget()}>
               Thêm bia
             </Button>
           </div>
