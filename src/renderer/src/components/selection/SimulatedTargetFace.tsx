@@ -117,7 +117,9 @@ export function SimulatedTargetFace({
     return { ...s, ...pt, score: scored.score, innerTen: scored.innerTen };
   });
 
-  const holeLabelFs = holeR >= 4.5 ? 7 : holeR >= 3 ? 5.5 : 0;
+  // 25m faces (PP25/RFP25) render smaller holes in SVG; keep the shot number visible
+  // like the 10m face instead of dropping it below the old threshold.
+  const holeLabelFs = holeR >= 4.5 ? 7 : holeR >= 2 ? 5.5 : 5;
 
   return (
     <div className={cn('space-y-3', className)}>
