@@ -8,7 +8,7 @@ import {
 } from './selection-scoring/simulated-targets';
 
 /** DB / API keys for assignment rows. SPP has one row per stage. */
-export type TargetAssignmentKey = 'APM' | 'SPP_S1' | 'SPP_S2' | 'STP' | 'RFP';
+export type TargetAssignmentKey = 'APM' | 'SPP_S1' | 'SPP_S2' | 'STP' | 'RFP' | 'PAIR';
 
 export const TARGET_ASSIGNMENT_KEYS: TargetAssignmentKey[] = [
   'APM',
@@ -16,6 +16,7 @@ export const TARGET_ASSIGNMENT_KEYS: TargetAssignmentKey[] = [
   'SPP_S2',
   'STP',
   'RFP',
+  'PAIR',
 ];
 
 /** @deprecated Prefer TARGET_ASSIGNMENT_KEYS — kept for callers that list scoring templates. */
@@ -27,11 +28,34 @@ export const DEFAULT_TARGET_ASSIGNMENTS: Record<TargetAssignmentKey, string> = {
   SPP_S2: 'issf-pp25',
   STP: 'issf-pp25',
   RFP: 'issf-rfp25',
+  PAIR: 'issf-rfp25',
 };
 
 export type TargetAssignmentMap = Partial<Record<TargetAssignmentKey, string>>;
 
 export type TargetDisplayNameMap = Partial<Record<string, string>>;
+
+/** Key inside a content's config_json holding per-content target overrides. */
+export const SIM_TARGETS_CONFIG_KEY = 'sim_targets';
+
+/** Parse per-content target overrides out of a content's config_json. Never throws. */
+export function parseContentTargetOverrides(
+  configJson: string | null | undefined,
+): TargetAssignmentMap {
+  let cfg: unknown = {};
+  try {
+    cfg = JSON.parse(configJson ?? '{}');
+  } catch {
+    return {};
+  }
+  const raw = (cfg as Record<string, unknown>)?.[SIM_TARGETS_CONFIG_KEY];
+  if (!raw || typeof raw !== 'object') return {};
+  const out: TargetAssignmentMap = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (isTargetAssignmentKey(k) && typeof v === 'string') out[k] = v;
+  }
+  return out;
+}
 
 export function sppStageAssignmentKey(stage: 0 | 1): 'SPP_S1' | 'SPP_S2' {
   return stage === 0 ? 'SPP_S1' : 'SPP_S2';

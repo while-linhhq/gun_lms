@@ -1,10 +1,19 @@
-// Form điểm — preview form ngang APM/SPP/STP/RFP + cấu hình ngưỡng.
+// Form điểm — preview form ngang APM/SPP/STP/RFP + cấu hình ngưỡng + gán bia.
 import { useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Settings2, ChevronRight } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
 import { getTemplate } from '@shared/selection-scoring/registry';
+import { SIMULATED_TARGETS } from '@shared/selection-scoring/simulated-targets';
+import {
+  DEFAULT_TARGET_ASSIGNMENTS,
+  parseContentTargetOverrides,
+  SIM_TARGETS_CONFIG_KEY,
+  type TargetAssignmentKey,
+  type TargetAssignmentMap,
+  type TargetDisplayNameMap,
+} from '@shared/selection-target-assignments';
 import { parseApmConfig, DEFAULT_APM_CONFIG } from '@shared/selection-scoring/templates/apm';
 import { parseSppConfig, DEFAULT_SPP_CONFIG } from '@shared/selection-scoring/templates/spp';
 import { parseStpConfig, DEFAULT_STP_CONFIG } from '@shared/selection-scoring/templates/stp';
@@ -17,6 +26,7 @@ import { buildSelectionSearch, useSelectionNav } from './selection-context';
 import {
   Badge, Button, Card, EmptyState, Input, Modal, Select, Spinner,
 } from '@/components/ui';
+import { TARGET_PICKER_LABEL, targetKeysForTemplate } from '@/lib/selection-target-keys';
 
 interface ContentContext {
   id: number;
@@ -54,6 +64,12 @@ export function SelectionFormsTab({
     enabled: !!nav.contentId,
   });
 
+  const { data: globalAssignments } = useQuery({
+    queryKey: ['selectionTargets', 'get'],
+    queryFn: () => ipc<{ assignments: TargetAssignmentMap; displayNames: TargetDisplayNameMap }>('selectionTargets:get'),
+    staleTime: 30_000,
+  });
+
   const tpl = content ? getTemplate(content.scoring_template) : null;
 
   const previewPayload = useMemo(() => {
@@ -66,12 +82,14 @@ export function SelectionFormsTab({
     if (!content) return;
     setSaving(true);
     try {
+      const simTargets = parseContentTargetOverrides(content.config_json);
       let config: Record<string, unknown>;
       switch (content.scoring_template) {
         case 'APM': {
           const cur = parseApmConfig(content.config_json);
           config = {
             ...cur,
+            [SIM_TARGETS_CONFIG_KEY]: simTargets,
             pass_threshold: Number(form.pass_threshold) || cur.pass_threshold,
             time_limit_seconds: Number(form.time_limit_seconds) || cur.time_limit_seconds,
             display_name: String(form.display_name || cur.display_name),
@@ -82,6 +100,7 @@ export function SelectionFormsTab({
           const cur = parseSppConfig(content.config_json);
           config = {
             ...cur,
+            [SIM_TARGETS_CONFIG_KEY]: simTargets,
             pass_threshold: Number(form.pass_threshold) || cur.pass_threshold,
             max_series_score: Number(form.max_series_score) || cur.max_series_score,
             display_name: String(form.display_name || cur.display_name),
@@ -92,6 +111,7 @@ export function SelectionFormsTab({
           const cur = parseStpConfig(content.config_json);
           config = {
             ...cur,
+            [SIM_TARGETS_CONFIG_KEY]: simTargets,
             pass_threshold: Number(form.pass_threshold) || cur.pass_threshold,
             max_series_score: Number(form.max_series_score) || cur.max_series_score,
             display_name: String(form.display_name || cur.display_name),
@@ -102,7 +122,19 @@ export function SelectionFormsTab({
           const cur = parseRfpConfig(content.config_json);
           config = {
             ...cur,
+            [SIM_TARGETS_CONFIG_KEY]: simTargets,
             pass_threshold: Number(form.pass_threshold) || cur.pass_threshold,
+            display_name: String(form.display_name || cur.display_name),
+          };
+          break;
+        }
+        case 'PAIR': {
+          const cur = parseRfpConfig(content.config_json);
+          config = {
+            ...cur,
+            [SIM_TARGETS_CONFIG_KEY]: simTargets,
+            pass_threshold: Number(form.pass_threshold) || cur.pass_threshold,
+            max_grand_total: Number(form.max_grand_total) || cur.max_grand_total,
             display_name: String(form.display_name || cur.display_name),
           };
           break;
@@ -170,6 +202,13 @@ export function SelectionFormsTab({
         </div>
       </div>
 
+      <ContentTargetPicker
+        content={content}
+        globalAssignments={globalAssignments?.assignments}
+        displayNames={globalAssignments?.displayNames}
+        onChanged={() => qc.invalidateQueries({ queryKey: ['selectionContents'] })}
+      />
+
       <Card className="overflow-x-auto p-4">
         <p className="mb-3 text-xs font-medium uppercase tracking-wide text-[var(--text-muted)]">
           Xem trước biểu mẫu (mẫu trống)
@@ -182,6 +221,7 @@ export function SelectionFormsTab({
               payload={previewPayload}
               onChange={() => {}}
               livePreview
+              contentId={content.id}
             />
           </div>
         ) : (
@@ -257,6 +297,81 @@ function ConfigForm({
         <Button onClick={() => onSave(form)} disabled={saving}>{saving ? 'Đang lưu…' : 'Lưu'}</Button>
       </div>
     </div>
+  );
+}
+
+function ContentTargetPicker({
+  content,
+  globalAssignments,
+  displayNames,
+  onChanged,
+}: {
+  content: ContentContext;
+  globalAssignments?: TargetAssignmentMap;
+  displayNames?: TargetDisplayNameMap;
+  onChanged: () => void;
+}) {
+  const qc = useQueryClient();
+  const [saving, setSaving] = useState(false);
+  const overrides = useMemo(
+    () => parseContentTargetOverrides(content.config_json),
+    [content.config_json],
+  );
+  const keys = targetKeysForTemplate(content.scoring_template);
+  const labelOf = (t: typeof SIMULATED_TARGETS[number]) => {
+    const custom = displayNames?.[t.id]?.trim();
+    return custom || t.nameVi;
+  };
+
+  const setTarget = async (key: TargetAssignmentKey, targetId: string) => {
+    setSaving(true);
+    try {
+      await ipc('selectionContents:setTarget', content.id, key, targetId);
+      onChanged();
+      await qc.invalidateQueries({ queryKey: ['selectionContents'] });
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Không lưu được gán bia');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Card className="p-4">
+      <h3 className="mb-1 text-sm font-semibold">Bia giả lập cho nội dung này</h3>
+      <p className="mb-3 text-xs text-[var(--text-muted)]">
+        Bia chọn ở đây dùng riêng cho nội dung này khi chấm, không ảnh hưởng nội dung khác.
+        Để mặc định theo template chọn lại bia hiện tại.
+      </p>
+      <div className="space-y-2">
+        {keys.map((key) => {
+          const current = overrides[key] ?? globalAssignments?.[key] ?? DEFAULT_TARGET_ASSIGNMENTS[key];
+          const isDefault = overrides[key] == null;
+          return (
+            <div key={key} className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-medium">{TARGET_PICKER_LABEL[key]}</span>
+                {isDefault ? (
+                  <Badge color="gray" className="text-[10px]">mặc định</Badge>
+                ) : (
+                  <Badge color="blue" className="text-[10px]">riêng nội dung</Badge>
+                )}
+              </div>
+              <Select
+                value={current}
+                disabled={saving}
+                onChange={(e) => void setTarget(key, e.target.value)}
+                className="max-w-[280px]"
+              >
+                {SIMULATED_TARGETS.map((t) => (
+                  <option key={t.id} value={t.id}>{labelOf(t)}</option>
+                ))}
+              </Select>
+            </div>
+          );
+        })}
+      </div>
+    </Card>
   );
 }
 

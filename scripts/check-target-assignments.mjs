@@ -47,6 +47,7 @@ try {
     SPP_S2: 'issf-pp25',
     STP: 'issf-pp25',
     RFP: 'issf-rfp25',
+    PAIR: 'issf-rfp25',
   });
 
   // 2. Assign APM -> RIF50 persists + reads back.
@@ -87,6 +88,76 @@ try {
   assert.notEqual(Math.floor(Number(normAr.series[0].sim_shots[0].score)), Number(normAr.series[0].sim_shots[0].score), 'AR10 score must be decimal');
   const normAp10 = apm.normalizePayload(payload, null, ap10);
   assert.ok(Number.isInteger(Number(normAp10.series[0].sim_shots[0].score)), 'AP10 score must be integer');
+
+  // 5. Per-content target override: gán bia riêng cho 1 content không ảnh hưởng content khác.
+  const season = handlers['selectionSeasons:create']({ gender: 'M', year: 2026, note: null });
+  const comp = handlers['selectionCompetitions:create']({ season_id: season.id, name: 'Giải test', sort_order: 0, is_active: 1 });
+  const contentA = handlers['selectionContents:create']({ competition_id: comp.id, name: 'Content A', scoring_template: 'APM', config_json: '{}', is_active: 1 });
+  const contentB = handlers['selectionContents:create']({ competition_id: comp.id, name: 'Content B', scoring_template: 'APM', config_json: '{}', is_active: 1 });
+  assert.ok(contentA.id && contentB.id, 'contents created');
+
+  // 5a. Default: config_json chưa có sim_targets → resolved theo global (đang RIF50 do set ở bước 2).
+  let a = handlers['selectionContents:getWithContext'](contentA.id);
+  assert.equal(a.config_json, '{}', 'no sim_targets before set');
+
+  // 5b. Set target chỉ cho content A.
+  handlers['selectionContents:setTarget'](contentA.id, 'APM', 'issf-ap10');
+  a = handlers['selectionContents:getWithContext'](contentA.id);
+  assert.ok(a.config_json.includes('"sim_targets"'), 'config_json carries sim_targets');
+  const parsedA = JSON.parse(a.config_json);
+  assert.equal(parsedA.sim_targets.APM, 'issf-ap10');
+
+  // 5c. Content B không bị ảnh hưởng — config vẫn trống, global không đổi.
+  const b = handlers['selectionContents:getWithContext'](contentB.id);
+  assert.equal(b.config_json, '{}', 'content B untouched');
+  assert.equal(handlers['selectionTargets:get']().assignments.APM, 'issf-rifle50', 'global untouched');
+
+  // 5d. SPP per-stage override riêng content.
+  handlers['selectionContents:setTarget'](contentA.id, 'SPP_S2', 'issf-ar10');
+  a = handlers['selectionContents:getWithContext'](contentA.id);
+  assert.equal(JSON.parse(a.config_json).sim_targets.SPP_S2, 'issf-ar10');
+
+  // 5e. Validation.
+  assert.throws(() => handlers['selectionContents:setTarget'](contentA.id, 'NOPE', 'issf-ap10'), /Template không hợp lệ/);
+  assert.throws(() => handlers['selectionContents:setTarget'](contentA.id, 'APM', 'issf-bogus'), /Bia không tồn tại/);
+  assert.throws(() => handlers['selectionContents:setTarget'](99999, 'APM', 'issf-ap10'), /Không tìm thấy nội dung/);
+
+  // 6. Form display names (tab Form điểm).
+  handlers['selectionForms:setDisplayName']('APM', 'Súng ngắn 10m (đổi tên)');
+  assert.equal(handlers['selectionForms:get']().displayNames.APM, 'Súng ngắn 10m (đổi tên)');
+  handlers['selectionForms:clearDisplayName']('APM');
+  assert.equal(handlers['selectionForms:get']().displayNames.APM, undefined);
+  assert.throws(() => handlers['selectionForms:setDisplayName']('NOPE', 'x'), /Template không hợp lệ/);
+
+  // 7. PAIR — form cặp: default bia rfp25, per-content override, compute member_total.
+  const pairTpl = getTemplate('PAIR');
+  assert.ok(pairTpl?.implemented, 'PAIR template implemented');
+
+  // 7a. Per-content target override cho PAIR.
+  handlers['selectionContents:setTarget'](contentA.id, 'PAIR', 'issf-rfp25');
+  const pairContent = handlers['selectionContents:getWithContext'](contentA.id);
+  assert.equal(JSON.parse(pairContent.config_json).sim_targets.PAIR, 'issf-rfp25');
+  assert.throws(() => handlers['selectionContents:setTarget'](contentA.id, 'PAIR', 'issf-bogus'), /Bia không tồn tại/);
+
+  // 7b. Compute: 1 người = 6 strings × 50 = 300.
+  const member = pairTpl.emptyPayload('{}');
+  for (const phase of ['s8', 's6', 's4']) {
+    member[phase].l1.score = 50;
+    member[phase].l2.score = 50;
+  }
+  const pairComp = pairTpl.compute(member, '{}');
+  assert.equal(pairComp.member_total, 300, 'PAIR member_total = 6 strings × 50');
+  assert.equal(pairTpl.rankValue(pairComp), 300);
+  assert.equal(pairComp.passed, true, '300 >= default pass_threshold 250');
+
+  const lowMember = pairTpl.emptyPayload('{}');
+  for (const phase of ['s8', 's6', 's4']) {
+    lowMember[phase].l1.score = 40;
+    lowMember[phase].l2.score = 40;
+  }
+  const pairCompLow = pairTpl.compute(lowMember, '{}');
+  assert.equal(pairCompLow.member_total, 240);
+  assert.equal(pairCompLow.passed, false, '240 < 250');
 
   db.close();
   console.log('target assignments check: PASS');

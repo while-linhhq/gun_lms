@@ -28,6 +28,12 @@ import {
   normalizeRfpPayload,
   parseRfpConfig,
 } from './templates/rfp';
+import {
+  emptyPairMember,
+  normalizePairPayload,
+  pairMemberTotal,
+  parsePairConfig,
+} from './templates/pair';
 
 export interface TemplateDefinition {
   id: ScoringTemplateId;
@@ -125,6 +131,24 @@ export const SCORING_TEMPLATES: Record<ScoringTemplateId, TemplateDefinition> = 
       return computeRfp(normalizeRfpPayload(payload), cfg) as unknown as Record<string, unknown>;
     },
     rankValue: (c) => Number(c.grand_total ?? 0),
+    rankTieBreak: () => 0,
+  },
+  PAIR: {
+    id: 'PAIR',
+    label: 'Bắn cặp song song 25m (PAIR)',
+    implemented: true,
+    emptyPayload: () => emptyPairMember(),
+    normalizePayload: (raw, configJson, target) => normalizePairPayload(raw, singleTarget(target)),
+    compute: (payload, configJson) => {
+      const cfg = parsePairConfig(configJson);
+      const member_total = pairMemberTotal(payload as Parameters<typeof pairMemberTotal>[0]);
+      return {
+        member_total,
+        grand_total: member_total,
+        passed: member_total >= cfg.pass_threshold,
+      };
+    },
+    rankValue: (c) => Number(c.member_total ?? 0),
     rankTieBreak: () => 0,
   },
 };

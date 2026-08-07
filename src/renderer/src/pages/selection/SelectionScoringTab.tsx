@@ -6,6 +6,7 @@ import { ipc } from '@/lib/ipc';
 import { genderDisplay } from '@/lib/gender';
 import { useSelectionNav } from './selection-context';
 import { SelectionExamDetailView } from './SelectionExamDetailPage';
+import { Avatar } from '@/components/ui';
 import {
   Badge, Button, Card, EmptyState, Input, Label, Modal, Spinner, Textarea, cn,
 } from '@/components/ui';
@@ -29,6 +30,7 @@ interface ContentContext {
   gender: string;
   year: number;
   is_active: number;
+  scoring_template: string;
 }
 
 export function SelectionScoringTab({
@@ -59,6 +61,7 @@ export function SelectionScoringTab({
   });
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [pairIds, setPairIds] = useState<number[]>([]);
 
   const { data: content } = useQuery({
     queryKey: ['selectionContents', 'getWithContext', nav.contentId],
@@ -72,6 +75,17 @@ export function SelectionScoringTab({
     enabled: !!nav.contentId,
   });
 
+  const { data: poolMembers } = useQuery({
+    queryKey: ['selectionPool', 'listDetailed', content?.gender],
+    queryFn: () => ipc<{ athlete_id: number; full_name: string; gender: string | null }[]>(
+      'selectionPool:listDetailed',
+      { gender: (content?.gender ?? 'all') as 'male' | 'female' | 'all' },
+    ),
+    enabled: !!content && content.scoring_template === 'PAIR',
+  });
+
+  const isPair = content?.scoring_template === 'PAIR';
+
   const tryOpenCreate = () => {
     if (formDisabled) {
       onRequestEnableForm?.();
@@ -79,6 +93,7 @@ export function SelectionScoringTab({
     }
     setOpen(true);
     setErr(null);
+    setPairIds([]);
   };
 
   const tryOpenExam = (examId: number) => {
@@ -95,6 +110,12 @@ export function SelectionScoringTab({
       onRequestEnableForm?.();
       return;
     }
+    if (content?.scoring_template === 'PAIR') {
+      if (pairIds.length !== 2) {
+        setErr('Chọn đúng 2 thành viên cho phiên chấm cặp.');
+        return;
+      }
+    }
     setErr(null);
     setSaving(true);
     try {
@@ -104,9 +125,11 @@ export function SelectionScoringTab({
         name: form.name.trim() || null,
         location: form.location.trim() || null,
         note: form.note.trim() || null,
+        athlete_ids: content?.scoring_template === 'PAIR' ? pairIds : undefined,
       });
       await qc.invalidateQueries({ queryKey: ['selectionExams'] });
       setOpen(false);
+      setPairIds([]);
       if (embedded && onCreateExam) onCreateExam(detail.exam.id);
       else tryOpenExam(detail.exam.id);
     } catch (e) {
@@ -202,9 +225,51 @@ export function SelectionScoringTab({
             <Label>Ghi chú</Label>
             <Textarea value={form.note} onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))} rows={2} />
           </div>
-          <p className="text-xs text-[var(--text-muted)]">
-            VĐV trong pool ({content?.gender ? genderDisplay(content.gender) : ''}) sẽ được thêm tự động — mỗi người một phiếu.
-          </p>
+          {isPair ? (
+            <div>
+              <Label>Chọn 2 thành viên (bắn cặp) *</Label>
+              {!poolMembers?.length ? (
+                <p className="text-xs text-[var(--text-muted)]">
+                  Chưa có VĐV trong pool {content?.gender ? genderDisplay(content.gender) : ''}. Thêm VĐV vào pool trước.
+                </p>
+              ) : (
+                <>
+                  <ul className="max-h-52 space-y-1 overflow-y-auto rounded-lg border border-[var(--border)] p-2">
+                    {poolMembers.map((m) => {
+                      const sel = pairIds.includes(m.athlete_id);
+                      return (
+                        <li key={m.athlete_id}>
+                          <label className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 hover:bg-[var(--bg-subtle)]">
+                            <input
+                              type="checkbox"
+                              checked={sel}
+                              disabled={!sel && pairIds.length >= 2}
+                              onChange={(e) => {
+                                setPairIds((prev) =>
+                                  e.target.checked
+                                    ? [...prev, m.athlete_id].slice(0, 2)
+                                    : prev.filter((id) => id !== m.athlete_id),
+                                );
+                              }}
+                            />
+                            <Avatar name={m.full_name} size={24} />
+                            <span className="text-sm">{m.full_name}</span>
+                          </label>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <p className="mt-1 text-xs text-[var(--text-muted)]">
+                    Đã chọn {pairIds.length}/2.
+                  </p>
+                </>
+              )}
+            </div>
+          ) : (
+            <p className="text-xs text-[var(--text-muted)]">
+              VĐV trong pool ({content?.gender ? genderDisplay(content.gender) : ''}) sẽ được thêm tự động — mỗi người một phiếu.
+            </p>
+          )}
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setOpen(false)}>Hủy</Button>
             <Button onClick={submit} disabled={saving || !form.exam_date}>{saving ? 'Đang tạo…' : 'Tạo'}</Button>

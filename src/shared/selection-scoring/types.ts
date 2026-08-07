@@ -1,6 +1,6 @@
 /** Selection-test scoring — shared types for templates, payloads, and computed results. */
 
-export type ScoringTemplateId = 'APM' | 'RFP' | 'STP' | 'SPP';
+export type ScoringTemplateId = 'APM' | 'RFP' | 'STP' | 'SPP' | 'PAIR';
 
 export type CompetitionGender = 'male' | 'female';
 

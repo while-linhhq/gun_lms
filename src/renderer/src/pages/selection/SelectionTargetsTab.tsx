@@ -1,4 +1,4 @@
-// Catalog tab: list standard targets + practice face + assign target per form/stage.
+// Catalog tab: list standard targets + practice face. Bia gán riêng theo nội dung ở Form điểm.
 import { useMemo, useState, type MouseEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Pencil } from 'lucide-react';
@@ -7,27 +7,15 @@ import {
   type SimulatedTargetDef,
 } from '@shared/selection-scoring/simulated-targets';
 import {
-  DEFAULT_TARGET_ASSIGNMENTS,
   displayNameForTarget,
-  type TargetAssignmentKey,
-  type TargetAssignmentMap,
   type TargetDisplayNameMap,
 } from '@shared/selection-target-assignments';
 import type { SimShotMark } from '@shared/selection-scoring/types';
 import { SimulatedTargetFace } from '@/components/selection/SimulatedTargetFace';
 import { ipc } from '@/lib/ipc';
-import { Badge, Button, Card, cn, Input, Modal, Select } from '@/components/ui';
-
-const ASSIGNMENT_LABEL: Record<TargetAssignmentKey, string> = {
-  APM: 'APM · 10m hơi',
-  SPP_S1: 'SPP · Stage 1',
-  SPP_S2: 'SPP · Stage 2',
-  STP: 'STP · Standard 25m',
-  RFP: 'RFP · Rapid 25m',
-};
+import { Badge, Button, Card, cn, Input, Modal } from '@/components/ui';
 
 type TargetsPayload = {
-  assignments: TargetAssignmentMap;
   displayNames: TargetDisplayNameMap;
 };
 
@@ -42,7 +30,6 @@ export function SelectionTargetsTab() {
     queryFn: () => ipc<TargetsPayload>('selectionTargets:get'),
     staleTime: 30_000,
   });
-  const assignments = data?.assignments ?? {};
   const displayNames = data?.displayNames ?? {};
   const active: SimulatedTargetDef | undefined = useMemo(
     () => SIMULATED_TARGETS.find((t) => t.id === activeId) ?? SIMULATED_TARGETS[0],
@@ -51,15 +38,6 @@ export function SelectionTargetsTab() {
   const renameTarget = renameId ? SIMULATED_TARGETS.find((t) => t.id === renameId) : undefined;
 
   const labelOf = (t: SimulatedTargetDef) => displayNameForTarget(t, displayNames);
-
-  const setAssignment = async (key: TargetAssignmentKey, targetId: string) => {
-    try {
-      await ipc('selectionTargets:set', key, targetId);
-      await qc.invalidateQueries({ queryKey: ['selectionTargets'] });
-    } catch (err) {
-      alert(err instanceof Error ? err.message : 'Không lưu được gán bia');
-    }
-  };
 
   const openRename = (e: MouseEvent, t: SimulatedTargetDef) => {
     e.stopPropagation();
@@ -90,8 +68,9 @@ export function SelectionTargetsTab() {
   return (
     <div className="space-y-4">
       <p className="text-sm text-[var(--text-muted)]">
-        Bia chuẩn dùng khi chấm điểm (thay upload ảnh). Trong form phiếu: mở ô Bia → click phát → điểm tự điền.
-        SPP gán bia riêng cho từng stage. RIF50 / AR10 chấm điểm thập phân (.0–.9).
+        Danh mục bia chuẩn dùng khi chấm điểm (thay upload ảnh). Gán bia cho từng nội dung tại{' '}
+        <span className="font-medium text-[var(--text)]">Thiết lập → Nội dung → Form điểm</span>. RIF50 / AR10
+        chấm điểm thập phân (.0–.9).
       </p>
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(520px,640px)]">
@@ -142,70 +121,6 @@ export function SelectionTargetsTab() {
               );
             })}
           </div>
-
-          <Card className="p-4">
-            <h3 className="mb-1 text-sm font-semibold">Gán bia cho form điểm</h3>
-            <p className="mb-3 text-xs text-[var(--text-muted)]">
-              Bia gán dùng khi chấm trên form tương ứng. RIF50 / AR10 chấm điểm thập phân (.0–.9).
-            </p>
-            <div className="space-y-2">
-              {(['APM', 'STP', 'RFP'] as const).map((key) => {
-                const current = assignments[key] ?? DEFAULT_TARGET_ASSIGNMENTS[key];
-                const isDefault = current === DEFAULT_TARGET_ASSIGNMENTS[key];
-                return (
-                  <div key={key} className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-medium">{ASSIGNMENT_LABEL[key]}</span>
-                      {isDefault ? (
-                        <Badge color="gray" className="text-[10px]">mặc định</Badge>
-                      ) : null}
-                    </div>
-                    <Select
-                      value={current}
-                      onChange={(e) => setAssignment(key, e.target.value)}
-                      className="max-w-[280px]"
-                    >
-                      {SIMULATED_TARGETS.map((t) => (
-                        <option key={t.id} value={t.id}>{labelOf(t)}</option>
-                      ))}
-                    </Select>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="mt-4 rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] p-3">
-              <h4 className="mb-1 text-sm font-semibold">SPP — bia theo stage</h4>
-              <p className="mb-3 text-xs text-[var(--text-muted)]">
-                Mỗi stage chọn một bia (tùy chọn). Stage 1 và Stage 2 có thể khác nhau.
-              </p>
-              <div className="space-y-2">
-                {(['SPP_S1', 'SPP_S2'] as const).map((key) => {
-                  const current = assignments[key] ?? DEFAULT_TARGET_ASSIGNMENTS[key];
-                  const isDefault = current === DEFAULT_TARGET_ASSIGNMENTS[key];
-                  return (
-                    <div key={key} className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-medium">{ASSIGNMENT_LABEL[key]}</span>
-                        {isDefault ? (
-                          <Badge color="gray" className="text-[10px]">mặc định</Badge>
-                        ) : null}
-                      </div>
-                      <Select
-                        value={current}
-                        onChange={(e) => setAssignment(key, e.target.value)}
-                        className="max-w-[280px]"
-                      >
-                        {SIMULATED_TARGETS.map((t) => (
-                          <option key={t.id} value={t.id}>{labelOf(t)}</option>
-                        ))}
-                      </Select>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </Card>
         </div>
 
         <Card className="h-fit p-4">

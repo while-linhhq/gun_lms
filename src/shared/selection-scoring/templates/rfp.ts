@@ -38,7 +38,7 @@ function emptyPhaseSlots() {
   return { l1: emptySlot(), l2: emptySlot() };
 }
 
-function emptyRound(): RfpRoundInput {
+export function emptyRound(): RfpRoundInput {
   return {
     trial: emptySlot(),
     s8: emptyPhaseSlots(),
@@ -106,7 +106,7 @@ function normPhaseSlots(src: unknown, target?: SimulatedTargetDef): RfpRoundInpu
   };
 }
 
-function normRound(src: unknown, target?: SimulatedTargetDef): RfpRoundInput {
+export function normRound(src: unknown, target?: SimulatedTargetDef): RfpRoundInput {
   const base = emptyRound();
   if (!src || typeof src !== 'object') return base;
   const r = src as Partial<RfpRoundInput> & {

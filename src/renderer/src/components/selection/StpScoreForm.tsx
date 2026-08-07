@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import type { StpScorePayload, StpSeriesInput } from '@shared/selection-scoring/types';
+import type { TargetAssignmentMap } from '@shared/selection-target-assignments';
 import { parseStpConfig } from '@shared/selection-scoring/templates/stp';
 import { formatDurationSeconds } from '@shared/selection-scoring/format-time';
 import { mergeSimShotsForOverview } from '@shared/selection-scoring/simulated-targets';
@@ -22,6 +23,7 @@ interface Props {
   computed: Record<string, unknown> | null;
   onChange: (payload: StpScorePayload) => void;
   readOnly?: boolean;
+  simTargets?: TargetAssignmentMap | null;
 }
 
 const numInputCls =
@@ -36,7 +38,7 @@ const PHASE_META: { key: 'phase1' | 'phase2' | 'phase3'; label: string }[] = [
   { key: 'phase3', label: 'GĐ 3: 10 giây' },
 ];
 
-export function StpScoreForm({ payload, configJson, computed, onChange, readOnly = false }: Props) {
+export function StpScoreForm({ payload, configJson, computed, onChange, readOnly = false, simTargets }: Props) {
   const config = useMemo(() => parseStpConfig(configJson), [configJson]);
   const passed = computed?.passed;
   const totalElapsed = computed?.total_elapsed_seconds as number | null | undefined;
@@ -197,6 +199,7 @@ export function StpScoreForm({ payload, configJson, computed, onChange, readOnly
                 <SimTargetCell
                   cell
                   templateId="STP"
+                  simTargets={simTargets}
                   trial
                   maxShots={5}
                   label="Bắn thử"
@@ -218,6 +221,7 @@ export function StpScoreForm({ payload, configJson, computed, onChange, readOnly
                     <SimTargetCell
                       cell
                       templateId="STP"
+                      simTargets={simTargets}
                       withInnerTens
                       maxShots={5}
                       label={`${key === 'phase1' ? '150' : key === 'phase2' ? '20' : '10'}-L${i + 1}`}
@@ -233,7 +237,7 @@ export function StpScoreForm({ payload, configJson, computed, onChange, readOnly
                 )),
               )}
               <ScoreSheetCell rowSpan={2} className="!px-1 align-middle">
-                <SimOverviewTargetCell templateId="STP" shots={overviewShots} />
+                <SimOverviewTargetCell templateId="STP" simTargets={simTargets} shots={overviewShots} />
               </ScoreSheetCell>
               <ScoreSheetCell colSpan={3}><span className="text-xs text-[var(--text-faint)]">—</span></ScoreSheetCell>
             </ScoreSheetBodyRow>

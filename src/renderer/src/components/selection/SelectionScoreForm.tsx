@@ -1,10 +1,14 @@
 import type { ReactNode } from 'react';
 
+import { useMemo } from 'react';
+
 import { computeScoreSheet } from '@shared/selection-scoring/compute';
 
 import { getTemplate } from '@shared/selection-scoring/registry';
 
 import type { ScoringTemplateId } from '@shared/selection-scoring/types';
+
+import { parseContentTargetOverrides } from '@shared/selection-target-assignments';
 
 import { ApmScoreForm } from '@/components/selection/ApmScoreForm';
 
@@ -14,7 +18,9 @@ import { StpScoreForm } from '@/components/selection/StpScoreForm';
 
 import { RfpScoreForm } from '@/components/selection/RfpScoreForm';
 
-import type { ApmScorePayload, SppScorePayload, StpScorePayload, RfpScorePayload } from '@shared/selection-scoring/types';
+import { emptyPairMember } from '@shared/selection-scoring/templates/pair';
+
+import type { ApmScorePayload, SppScorePayload, StpScorePayload, RfpScorePayload, RfpRoundInput } from '@shared/selection-scoring/types';
 
 
 
@@ -38,6 +44,10 @@ interface Props {
 
   readOnly?: boolean;
 
+  /** Content id — enables per-content target override (SPP inline picker). */
+
+  contentId?: number | null;
+
 }
 
 
@@ -58,7 +68,11 @@ export function SelectionScoreForm({
 
   readOnly = false,
 
+  contentId,
+
 }: Props) {
+
+  const simTargets = useMemo(() => parseContentTargetOverrides(configJson), [configJson]);
 
   const tpl = getTemplate(templateId);
 
@@ -94,6 +108,8 @@ export function SelectionScoreForm({
 
           readOnly={readOnly}
 
+          simTargets={simTargets}
+
         />
 
       );
@@ -115,6 +131,10 @@ export function SelectionScoreForm({
           onChange={onChange as (p: SppScorePayload) => void}
 
           readOnly={readOnly}
+
+          simTargets={simTargets}
+
+          contentId={contentId}
 
         />
 
@@ -140,6 +160,8 @@ export function SelectionScoreForm({
 
             readOnly={readOnly}
 
+            simTargets={simTargets}
+
           />
 
         </div>
@@ -164,11 +186,32 @@ export function SelectionScoreForm({
 
           readOnly={readOnly}
 
+          simTargets={simTargets}
+
         />
 
       );
 
       break;
+
+    case 'PAIR': {
+
+      // Preview-only: 1 người = 1 RFP round. onChange unwrap round 0.
+      const member = payload as RfpRoundInput;
+      const wrapped: RfpScorePayload = { rounds: [member, emptyPairMember()], note: null };
+      form = (
+        <RfpScoreForm
+          payload={wrapped}
+          configJson={configJson}
+          computed={computed}
+          onChange={(p: RfpScorePayload) => onChange(p.rounds[0])}
+          readOnly={readOnly}
+          simTargets={simTargets}
+          pairMode={{ memberNames: ['Người 1', 'Người 2'], columnLabels: ['Cột 1', 'Cột 2', 'Cột 3'] }}
+        />
+      );
+      break;
+    }
 
     default:
 

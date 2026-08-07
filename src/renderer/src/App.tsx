@@ -1,4 +1,5 @@
 // App shell: Olympic-themed dark sidebar + routed content.
+import { useState, useCallback } from 'react';
 import { NavLink, Route, Routes, Navigate, useLocation, useParams } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -12,6 +13,8 @@ import {
   UsersRound,
   ClipboardList,
   Trophy,
+  PanelLeftClose,
+  PanelLeftOpen,
   type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/components/ui';
@@ -37,6 +40,7 @@ import { SelectionModulePage } from '@/pages/selection/SelectionModulePage';
 import { SelectionExplorerPage } from '@/pages/selection/SelectionExplorerPage';
 import { SelectionExamDetailPage } from '@/pages/selection/SelectionExamDetailPage';
 import { SelectionTargetsTab } from '@/pages/selection/SelectionTargetsTab';
+import { SelectionFormsCatalogTab } from '@/pages/selection/SelectionFormsCatalogTab';
 
 interface NavItem {
   to: string;
@@ -74,39 +78,51 @@ function OlympicRings({ className }: { className?: string }) {
   );
 }
 
-function Sidebar() {
+function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
   return (
-    <aside className="relative flex h-full w-64 shrink-0 flex-col overflow-hidden bg-[var(--navy)] text-white/90">
+    <aside className="relative flex h-full shrink-0 flex-col overflow-hidden bg-[var(--navy)] text-white/90 transition-all duration-200" style={{ width: collapsed ? 64 : 256 }}>
       {/* subtle ambient glow */}
       <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-[var(--ring-blue)]/20 blur-3xl" />
       <div className="pointer-events-none absolute -bottom-20 -left-16 h-56 w-56 rounded-full bg-[var(--gold)]/10 blur-3xl" />
 
-      {/* Brand */}
-      <div className="relative flex items-center gap-3 px-5 pb-4 pt-5">
-        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 ring-1 ring-white/15 backdrop-blur">
-          <Crosshair size={22} className="text-[var(--gold)]" />
+      {/* Brand + Toggle */}
+      <div className={cn('relative flex pt-5 pb-4', collapsed ? 'flex-col items-center gap-2 px-2' : 'items-center gap-3 px-4')}>
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/10 ring-1 ring-white/15 backdrop-blur">
+          <Crosshair size={18} className="text-[var(--gold)]" />
         </div>
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 text-[15px] font-bold leading-tight tracking-tight">
-            Gun<span className="text-[var(--gold)]">LMS</span>
+        {!collapsed && (
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 text-[15px] font-bold leading-tight tracking-tight">
+              Gun<span className="text-[var(--gold)]">LMS</span>
+            </div>
+            <div className="truncate text-[11px] font-medium uppercase tracking-[0.14em] text-white/45">
+              Shooting Team
+            </div>
           </div>
-          <div className="truncate text-[11px] font-medium uppercase tracking-[0.14em] text-white/45">
-            Shooting Team
-          </div>
-        </div>
+        )}
+        <button
+          onClick={onToggle}
+          className={cn('shrink-0 rounded-md p-1.5 text-white/50 transition-colors hover:bg-white/10 hover:text-white', !collapsed && 'ml-auto')}
+          title={collapsed ? 'Mở sidebar' : 'Ẩn sidebar'}
+        >
+          {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+        </button>
       </div>
 
       {/* Olympic ring strip */}
-      <div className="ring-strip mx-5 h-1 rounded-full opacity-90" />
+      {!collapsed && <div className="ring-strip mx-5 h-1 rounded-full opacity-90" />}
 
       <nav className="relative mt-4 flex-1 space-y-1 overflow-y-auto px-3 pb-4">
         {NAV.map((item) => (
           <NavLink
             key={item.to}
             to={item.to}
+            title={collapsed ? item.label : undefined}
             className={({ isActive }) =>
               cn(
-                'group relative flex items-center gap-3 rounded-lg border px-3 py-2 text-sm transition-colors',
+                'group relative flex items-center gap-3 rounded-lg border px-3 transition-colors',
+                collapsed ? 'justify-center py-2' : 'py-2',
+                'text-sm',
                 isActive
                   ? 'border-white/20 bg-white/15 font-bold text-white shadow-[inset_3px_0_0_var(--gold)]'
                   : 'border-transparent font-medium text-white/60 hover:bg-white/5 hover:text-white',
@@ -115,12 +131,14 @@ function Sidebar() {
           >
             {({ isActive }) => (
               <>
-                <span
-                  className={cn(
-                    'absolute left-0 top-1/2 h-6 w-1 -translate-y-1/2 rounded-r-full bg-[var(--gold)] transition-opacity',
-                    isActive ? 'opacity-100' : 'opacity-0',
-                  )}
-                />
+                {!collapsed && (
+                  <span
+                    className={cn(
+                      'absolute left-0 top-1/2 h-6 w-1 -translate-y-1/2 rounded-r-full bg-[var(--gold)] transition-opacity',
+                      isActive ? 'opacity-100' : 'opacity-0',
+                    )}
+                  />
+                )}
                 <item.icon
                   size={18}
                   className={cn(
@@ -128,19 +146,21 @@ function Sidebar() {
                     isActive ? 'text-[var(--gold)]' : 'text-white/50 group-hover:text-white/80',
                   )}
                 />
-                {item.label}
+                {!collapsed && item.label}
               </>
             )}
           </NavLink>
         ))}
       </nav>
 
-      <div className="relative border-t border-white/10 px-5 py-3">
-        <div className="flex items-center gap-2 text-[11px] font-medium text-white/45">
-          <span className="h-1.5 w-1.5 rounded-full bg-[var(--ring-green)] shadow-[0_0_8px] shadow-[var(--ring-green)]" />
-          Offline • Dữ liệu lưu cục bộ
+      {!collapsed && (
+        <div className="relative border-t border-white/10 px-5 py-3">
+          <div className="flex items-center gap-2 text-[11px] font-medium text-white/45">
+            <span className="h-1.5 w-1.5 rounded-full bg-[var(--ring-green)] shadow-[0_0_8px] shadow-[var(--ring-green)]" />
+            Offline • Dữ liệu lưu cục bộ
+          </div>
         </div>
-      </div>
+      )}
     </aside>
   );
 }
@@ -161,11 +181,14 @@ function RedirectScoringDetail() {
 }
 
 export function App() {
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const toggleSidebar = useCallback(() => setSidebarCollapsed((v) => !v), []);
+
   return (
     <div className="flex h-full">
-      <Sidebar />
-      <main className="h-full flex-1 overflow-auto">
-        <div className="mx-auto w-full max-w-[1800px] px-5 py-8 xl:px-8">
+      <Sidebar collapsed={sidebarCollapsed} onToggle={toggleSidebar} />
+      <main className="h-full min-w-0 flex-1 overflow-auto">
+        <div className="mx-auto w-full max-w-[1800px] px-4 py-6 sm:px-5 sm:py-8 lg:px-8">
           <Routes>
             <Route path="/" element={<Navigate to="/dashboard" replace />} />
             <Route path="/dashboard" element={<DashboardPage />} />
@@ -192,10 +215,10 @@ export function App() {
               <Route path="setup" element={<SelectionExplorerPage mode="setup" />} />
               <Route path="results" element={<SelectionExplorerPage mode="results" />} />
               <Route path="targets" element={<SelectionTargetsTab />} />
+              <Route path="forms" element={<SelectionFormsCatalogTab />} />
               <Route path="specialty" element={<RedirectToSetup />} />
               <Route path="competitions" element={<RedirectToSetup />} />
               <Route path="contents" element={<RedirectToSetup />} />
-              <Route path="forms" element={<RedirectToSetup />} />
               <Route path="scoring" element={<RedirectToSetup />} />
               <Route path="scoring/:id" element={<RedirectScoringDetail />} />
             </Route>

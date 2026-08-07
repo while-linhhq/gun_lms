@@ -33,6 +33,9 @@ const SPECIAL_MUTATING_CHANNELS = new Set([
   'selectionTargets:set',
   'selectionTargets:setDisplayName',
   'selectionTargets:clearDisplayName',
+  'selectionContents:setTarget',
+  'selectionForms:setDisplayName',
+  'selectionForms:clearDisplayName',
   'athleteTags:archive',
   'sessionRecords:saveBatch',
 ]);

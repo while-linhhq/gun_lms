@@ -189,7 +189,7 @@ export function AthletesPage() {
       </div>
 
       {/* Search + filter */}
-      <div className="mb-3 flex items-center gap-2">
+      <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center">
         <div className="relative flex-1">
           <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-faint)]" />
           <Input
@@ -199,7 +199,7 @@ export function AthletesPage() {
             onChange={(e) => setQ(e.target.value)}
           />
         </div>
-        <div className="w-40">
+        <div className="w-full sm:w-40">
           <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}>
             <option value="all">Tất cả trạng thái</option>
             <option value="active">Đang tập</option>

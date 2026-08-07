@@ -14,6 +14,7 @@ import {
   normalizePayloadForTemplate,
   SelectionScoreForm,
 } from '@/components/selection/SelectionScoreForm';
+import { PairExamPanel } from '@/components/selection/PairExamPanel';
 import {
   Avatar, Badge, Button, Card, EmptyState, Input, Modal, Select, Spinner, Textarea, Toast, cn,
 } from '@/components/ui';
@@ -395,6 +396,13 @@ export function SelectionExamDetailView({
         </div>
       </div>
 
+      {exam.scoring_template === 'PAIR' ? (
+        <PairExamPanel
+          exam={exam}
+          participants={participants as unknown as Parameters<typeof PairExamPanel>[0]['participants']}
+          readOnly={readOnly}
+        />
+      ) : (
       <div className={cn(
         'grid gap-4',
         embedded ? 'xl:grid-cols-[220px_minmax(0,1fr)]' : 'xl:grid-cols-[260px_minmax(0,1fr)]',
@@ -502,6 +510,7 @@ export function SelectionExamDetailView({
                     livePreview={!readOnly}
                     savedComputed={parseComputed(activeParticipant.score_computed_json)}
                     readOnly={readOnly}
+                    contentId={exam.content_id}
                   />
 
                   {readOnly ? (
@@ -553,6 +562,7 @@ export function SelectionExamDetailView({
           )}
         </Card>
       </div>
+      )}
 
       {!readOnly && (
         <>

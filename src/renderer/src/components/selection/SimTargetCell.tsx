@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { Crosshair } from 'lucide-react';
 import type { ScoringTemplateId, SimShotMark } from '@shared/selection-scoring/types';
+import type { TargetAssignmentMap } from '@shared/selection-target-assignments';
 import {
   sumSimShotScores,
   countSimInnerTens,
@@ -16,6 +17,8 @@ interface SimTargetCellProps {
   templateId: ScoringTemplateId;
   /** SPP: stage 0/1 chọn bia gán riêng. */
   stage?: 0 | 1;
+  /** Per-content target overrides (config_json.sim_targets). */
+  simTargets?: TargetAssignmentMap | null;
   shots: SimShotMark[] | null | undefined;
   onChange: (shots: SimShotMark[] | null, derived: { score: number | null; innerTens: number | null }) => void;
   /** Trial series: no series score required. */
@@ -32,6 +35,7 @@ interface SimTargetCellProps {
 export function SimTargetCell({
   templateId,
   stage,
+  simTargets,
   shots,
   onChange,
   trial = false,
@@ -44,7 +48,7 @@ export function SimTargetCell({
 }: SimTargetCellProps) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<SimShotMark[]>([]);
-  const target = useSimTargetAssignment(templateId, stage);
+  const target = useSimTargetAssignment(templateId, stage, simTargets);
   const list = shots ?? [];
   const sum = sumSimShotScores(list);
   const has = list.length > 0;

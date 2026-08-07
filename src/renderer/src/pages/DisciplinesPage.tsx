@@ -77,7 +77,7 @@ export function DisciplinesPage() {
       ) : !data || data.length === 0 ? (
         <EmptyState title="Chưa có nội dung bắn" hint="Tạo nội dung đầu tiên (VD: 10m súng ngắn hơi)" />
       ) : (
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {data.map((d) => (
             <Card key={d.id} className="flex items-start justify-between p-4">
               <div>
