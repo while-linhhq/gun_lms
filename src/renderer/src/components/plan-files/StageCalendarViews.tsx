@@ -268,12 +268,6 @@ function TimeGrid({
 }) {
   const gridHeight = TIME_SLOTS.length * SLOT_HEIGHT_PX;
   const hourLabels = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, '0')}:00`);
-  // Outline theo biên ngoài khối ngày trong giai đoạn — không bo từng ô.
-  const stageCols = days
-    .map((d, i) => (d && d >= stageStart && d <= stageEnd ? i : -1))
-    .filter((i) => i >= 0);
-  const firstCol = stageCols[0];
-  const lastCol = stageCols[stageCols.length - 1];
 
   return (
     <div className={`flex min-h-0 flex-1 overflow-auto rounded-lg border border-[var(--border)] ${className ?? ''}`}>
@@ -289,14 +283,14 @@ function TimeGrid({
         <div className="grid border-b border-[var(--border)] bg-[var(--surface)]" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(80px, 1fr))` }}>
           {days.map((date, di) => {
             const inStage = !!date && date >= stageStart && date <= stageEnd;
-            const isLeft = inStage && di === firstCol;
-            const isRight = inStage && di === lastCol;
             return (
               <div
                 key={date || 'empty'}
-                className={`px-2 py-1 text-center text-[10px] font-semibold ${inStage
-                  ? `bg-[var(--accent)]/10 text-[var(--accent)] border-t-2 border-t-[var(--accent)] ${isLeft ? 'border-l-2 border-l-[var(--accent)]' : ''} ${isRight ? 'border-r-2 border-r-[var(--accent)]' : ''}`
-                  : `text-[var(--text-muted)] opacity-50 ${di === 0 ? '' : 'border-l border-[var(--border)]'}`}`}
+                className={`px-2 py-1 text-center text-[10px] font-semibold ${
+                  inStage
+                    ? 'bg-[var(--accent)]/15 text-[var(--accent)]'
+                    : `text-[var(--text-muted)] opacity-50 ${di === 0 ? '' : 'border-l border-[var(--border)]'}`
+                }`}
               >
                 {date ? `${weekday(date)} ${dateLabel(date)}` : '—'}
               </div>
@@ -307,8 +301,6 @@ function TimeGrid({
           {days.map((date, di) => {
             const inStage = !!date && date >= stageStart && date <= stageEnd;
             const dayItems = date ? items.filter((item) => itemAppliesOnDate(item, date)) : [];
-            const isLeft = inStage && di === firstCol;
-            const isRight = inStage && di === lastCol;
             return (
               <DropCell
                 key={date || 'empty-col'}
@@ -316,7 +308,7 @@ function TimeGrid({
                 inStage={inStage}
                 onDrop={onDrop}
                 className={`relative ${inStage
-                  ? `border-b-2 border-b-[var(--accent)] ${isLeft ? 'border-l-2 border-l-[var(--accent)]' : ''} ${isRight ? 'border-r-2 border-r-[var(--accent)]' : ''}`
+                  ? 'bg-[var(--accent)]/[0.06]'
                   : `border-l border-[var(--border)] opacity-50 ${di === 0 ? 'border-l-0' : ''}`}`}
                 style={{ height: gridHeight }}
               >
@@ -387,24 +379,12 @@ export function MonthCalendarView(props: ViewProps) {
         {['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((d) => <div key={d} className="px-2 py-2 text-center">{d}</div>)}
       </div>
       <div className="min-h-0 flex-1">
-      {rows.map((week, wi) => {
-        const stageCells = week
-          .map((d, i) => (d && d >= props.stageStart && d <= props.stageEnd ? i : -1))
-          .filter((i) => i >= 0);
-        const firstStageDi = stageCells[0];
-        const lastStageDi = stageCells[stageCells.length - 1];
-        const rowIsFirst = stageCells.some((i) => week[i] === props.stageStart);
-        const rowIsLast = stageCells.some((i) => week[i] === props.stageEnd);
-        return (
+      {rows.map((week, wi) => (
         <div key={wi} className="grid grid-cols-7 border-b border-[var(--border)] last:border-b-0">
           {week.map((date, di) => {
             const inStage = !!date && date >= props.stageStart && date <= props.stageEnd;
             const dayItems = date ? props.items.filter((item) => itemAppliesOnDate(item, date)) : [];
             const isToday = date === props.today;
-            const edge =
-              inStage
-                ? `${rowIsFirst ? 'border-t-2 border-t-[var(--accent)]' : ''} ${rowIsLast ? 'border-b-2 border-b-[var(--accent)]' : ''} ${di === firstStageDi ? 'border-l-2 border-l-[var(--accent)]' : ''} ${di === lastStageDi ? 'border-r-2 border-r-[var(--accent)]' : ''}`
-                : '';
             return (
               <DropCell
                 key={`${wi}-${di}`}
@@ -412,9 +392,7 @@ export function MonthCalendarView(props: ViewProps) {
                 inStage={inStage}
                 onDrop={props.onDrop}
                 className={`min-h-[88px] border-r border-[var(--border)] p-1 last:border-r-0 ${!date ? 'bg-[var(--bg-subtle)]/30' : ''} ${
-                  inStage
-                    ? `bg-[var(--accent)]/[0.04] ${edge}`
-                    : 'opacity-40'
+                  inStage ? 'bg-[var(--accent)]/[0.05]' : 'opacity-40'
                 } ${isToday && inStage ? 'ring-1 ring-inset ring-[var(--accent)]' : ''}`}
               >
                 {date && <div className={`mb-1 text-[10px] font-semibold ${isToday ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'}`}>{Number(date.slice(8, 10))}</div>}
@@ -435,8 +413,7 @@ export function MonthCalendarView(props: ViewProps) {
             );
           })}
         </div>
-        );
-      })}
+      ))}
       </div>
     </div>
   );
