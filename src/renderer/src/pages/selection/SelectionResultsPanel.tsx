@@ -9,6 +9,7 @@ import { useSelectionNav } from './selection-context';
 import { SelectionExamDetailView } from './SelectionExamDetailPage';
 import { SelectionResultsSummary } from './SelectionResultsSummary';
 import { Badge, Card, EmptyState, Spinner, cn } from '@/components/ui';
+import { formatDisplayDate } from '@shared/date-utils';
 
 type ResultsView = 'summary' | 'sessions';
 
@@ -161,7 +162,7 @@ export function SelectionResultsPanel() {
                   <div>
                     <h3 className="font-semibold">{ex.name}</h3>
                     <p className="text-sm text-[var(--text-muted)]">
-                      {ex.exam_date} · {ex.participant_count} phiếu · {ex.scoring_template}
+                      {formatDisplayDate(ex.exam_date)} · {ex.participant_count} phiếu · {ex.scoring_template}
                     </p>
                   </div>
                   <ChevronRight size={18} className="text-[var(--text-muted)]" />

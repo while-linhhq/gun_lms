@@ -12,6 +12,7 @@ import type { ScheduleEventRow, DisciplineRow, TeamRow, TrainingPlanRow } from '
 import {
   Card, PageHeader, Button, Input, Select, Label, Modal, Badge, Spinner,
 } from '@/components/ui';
+import { DatePicker } from '@/components/DatePicker';
 
 const TYPE_META: Record<string, { label: string; color: string; badge: 'blue' | 'red' | 'green' | 'amber' | 'gray' | 'purple' }> = {
   training: { label: 'Tập luyện', color: '#2563eb', badge: 'blue' },
@@ -236,7 +237,7 @@ export function CalendarPage() {
             </Select>
           </div>
           <div className="grid grid-cols-3 gap-3">
-            <div><Label>Ngày</Label><Input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></div>
+            <div><Label>Ngày</Label><DatePicker value={f.date} onChange={(date) => setF({ ...f, date })} /></div>
             <div><Label>Bắt đầu</Label><Input type="time" value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })} /></div>
             <div><Label>Kết thúc</Label><Input type="time" value={f.endTime} onChange={(e) => setF({ ...f, endTime: e.target.value })} /></div>
           </div>

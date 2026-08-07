@@ -68,8 +68,8 @@ function TagSummaryAndHistory({ athleteId }: { athleteId: number }) {
         ) : (
           <Card className="overflow-hidden">
             {!historyQuery.data?.selection.length && !historyQuery.data?.training.length ? <p className="p-6 text-center text-sm text-[var(--text-muted)]">Chưa có lịch sử đánh giá gắn tag.</p> : <div className="divide-y divide-[var(--border)]">
-              {historyQuery.data.selection.map((row) => <div key={`selection-${row.participant_id}`} className="p-4 text-sm"><div className="flex flex-wrap justify-between gap-2"><span className="font-medium">Thi tuyển · {row.exam_name}</span><span className="text-[var(--text-muted)]">{row.exam_date}</span></div><p className="text-[var(--text-muted)]">{row.content_name || '—'}{row.note ? ` · ${row.note}` : ''}</p><HistoryTags tags={row.tags} /></div>)}
-              {historyQuery.data.training.map((row) => <div key={`training-${row.session_record_id}`} className="p-4 text-sm"><div className="flex flex-wrap justify-between gap-2"><span className="font-medium">Tập luyện · {row.discipline_name || 'Buổi tập'}</span><span className="text-[var(--text-muted)]">{row.session_date}</span></div>{row.performance_score != null && <p className="text-[var(--text-muted)]">Điểm: {row.performance_score}{row.coach_comment ? ` · ${row.coach_comment}` : ''}</p>}<HistoryTags tags={row.tags} /></div>)}
+              {historyQuery.data.selection.map((row) => <div key={`selection-${row.participant_id}`} className="p-4 text-sm"><div className="flex flex-wrap justify-between gap-2"><span className="font-medium">Thi tuyển · {row.exam_name}</span><span className="text-[var(--text-muted)]">{formatDisplayDate(row.exam_date)}</span></div><p className="text-[var(--text-muted)]">{row.content_name || '—'}{row.note ? ` · ${row.note}` : ''}</p><HistoryTags tags={row.tags} /></div>)}
+              {historyQuery.data.training.map((row) => <div key={`training-${row.session_record_id}`} className="p-4 text-sm"><div className="flex flex-wrap justify-between gap-2"><span className="font-medium">Tập luyện · {row.discipline_name || 'Buổi tập'}</span><span className="text-[var(--text-muted)]">{formatDisplayDate(row.session_date)}</span></div>{row.performance_score != null && <p className="text-[var(--text-muted)]">Điểm: {row.performance_score}{row.coach_comment ? ` · ${row.coach_comment}` : ''}</p>}<HistoryTags tags={row.tags} /></div>)}
             </div>}
           </Card>
         )}
@@ -91,6 +91,8 @@ import {
   Badge, Spinner, Avatar, AvatarUpload, SectionLabel, cn,
 } from '@/components/ui';
 import { fileToAvatarDataUrl } from '@/lib/image';
+import { DatePicker } from '@/components/DatePicker';
+import { formatDisplayDate } from '@shared/date-utils';
 import {
   ATHLETE_GEAR_GROUPS,
   athleteGearFromRow,
@@ -289,7 +291,7 @@ export function AthleteDetailPage() {
                   {age != null && (
                     <>
                       <span aria-hidden="true">·</span>
-                      <span>{age} tuổi ({athlete.dob})</span>
+                      <span>{age} tuổi ({formatDisplayDate(athlete.dob)})</span>
                     </>
                   )}
                   {athlete.phone && (
@@ -299,7 +301,7 @@ export function AthleteDetailPage() {
                     </>
                   )}
                   <span aria-hidden="true">·</span>
-                  <span>Vào đội {athlete.join_date || '—'}</span>
+                  <span>Vào đội {formatDisplayDate(athlete.join_date) || '—'}</span>
                   {athlete.team_names && (
                     <>
                       <span aria-hidden="true">·</span>
@@ -522,7 +524,7 @@ function OverviewTab({
                       {ex.competition_name ?? '—'}
                       {ex.season_year ? ` (${ex.season_year})` : ''}
                     </td>
-                    <td className="px-4 py-2.5 tabular-nums text-[var(--text-muted)]">{ex.exam_date}</td>
+                    <td className="px-4 py-2.5 tabular-nums text-[var(--text-muted)]">{formatDisplayDate(ex.exam_date)}</td>
                     <td className="px-4 py-2.5 text-center">
                       {ex.rank != null ? (
                         <Badge color={ex.rank <= 3 ? 'gold' : 'gray'}>#{ex.rank}</Badge>
@@ -931,10 +933,10 @@ function EditModal({
           <h3 className="mb-4 text-sm font-bold text-[var(--text)]">Thông tin cá nhân</h3>
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             <div><Label htmlFor="athlete-gender">Giới tính</Label><Select id="athlete-gender" value={f.gender} onChange={(e) => setF({ ...f, gender: e.target.value })}><option value="male">Nam</option><option value="female">Nữ</option></Select></div>
-            <div><Label htmlFor="athlete-dob">Ngày sinh</Label><Input id="athlete-dob" type="date" value={f.dob} onChange={(e) => setF({ ...f, dob: e.target.value })} /></div>
-            <div><Label htmlFor="athlete-join-date">Ngày vào đội</Label><Input id="athlete-join-date" type="date" value={f.join_date} onChange={(e) => setF({ ...f, join_date: e.target.value })} /></div>
+            <div><Label htmlFor="athlete-dob">Ngày sinh</Label><DatePicker id="athlete-dob" value={f.dob} onChange={(dob) => setF({ ...f, dob })} /></div>
+            <div><Label htmlFor="athlete-join-date">Ngày vào đội</Label><DatePicker id="athlete-join-date" value={f.join_date} onChange={(join_date) => setF({ ...f, join_date })} /></div>
             <div><Label htmlFor="athlete-id-card">CMND/CCCD</Label><Input id="athlete-id-card" value={f.id_card} onChange={(e) => setF({ ...f, id_card: e.target.value })} /></div>
-            <div><Label htmlFor="athlete-id-card-date">Ngày cấp</Label><Input id="athlete-id-card-date" type="date" value={f.id_card_issue_date} onChange={(e) => setF({ ...f, id_card_issue_date: e.target.value })} /></div>
+            <div><Label htmlFor="athlete-id-card-date">Ngày cấp</Label><DatePicker id="athlete-id-card-date" value={f.id_card_issue_date} onChange={(id_card_issue_date) => setF({ ...f, id_card_issue_date })} /></div>
             <div><Label htmlFor="athlete-id-card-place">Nơi cấp</Label><Input id="athlete-id-card-place" value={f.id_card_issue_place} onChange={(e) => setF({ ...f, id_card_issue_place: e.target.value })} placeholder="Công an quận/huyện..." /></div>
             <div><Label htmlFor="athlete-ethnic-group">Dân tộc</Label><Input id="athlete-ethnic-group" value={f.ethnic_group} onChange={(e) => setF({ ...f, ethnic_group: e.target.value })} /></div>
             <div><Label>Đẳng cấp</Label><SkillGroupSelect value={f.skill_group} disabled={update.isPending} onChange={(next) => setF({ ...f, skill_group: next })} /></div>
@@ -1163,7 +1165,7 @@ function PsychologyTab({ athleteId }: { athleteId: number }) {
       )}
       <Modal open={open} onClose={() => setOpen(false)} title="Đánh giá tâm lý">
         <div className="space-y-3">
-          <div><Label>Ngày đánh giá</Label><Input type="date" value={f.assessed_at} onChange={(e) => setF({ ...f, assessed_at: e.target.value })} /></div>
+          <div><Label>Ngày đánh giá</Label><DatePicker value={f.assessed_at} onChange={(assessed_at) => setF({ ...f, assessed_at })} /></div>
           <div className="grid grid-cols-2 gap-3">
             {(['confidence', 'anxiety', 'focus', 'motivation'] as const).map((k) => (
               <div key={k}>
@@ -1255,7 +1257,7 @@ function HealthTab({ athleteId }: { athleteId: number }) {
       )}
       <Modal open={open} onClose={() => setOpen(false)} title="Bản ghi y sinh / sức khỏe">
         <div className="space-y-3">
-          <div><Label>Ngày ghi nhận</Label><Input type="date" value={f.recorded_at} onChange={(e) => setF({ ...f, recorded_at: e.target.value })} /></div>
+          <div><Label>Ngày ghi nhận</Label><DatePicker value={f.recorded_at} onChange={(recorded_at) => setF({ ...f, recorded_at })} /></div>
           <div className="grid grid-cols-3 gap-3">
             <div><Label>Chiều cao (cm)</Label><Input type="number" value={f.height} onChange={(e) => setF({ ...f, height: e.target.value })} /></div>
             <div><Label>Cân nặng (kg)</Label><Input type="number" value={f.weight} onChange={(e) => setF({ ...f, weight: e.target.value })} /></div>
@@ -1355,7 +1357,7 @@ function FitnessTab({ athleteId }: { athleteId: number }) {
       )}
       <Modal open={open} onClose={() => setOpen(false)} title="Đánh giá thể lực">
         <div className="space-y-3">
-          <div><Label>Ngày đánh giá</Label><Input type="date" value={f.assessed_at} onChange={(e) => setF({ ...f, assessed_at: e.target.value })} /></div>
+          <div><Label>Ngày đánh giá</Label><DatePicker value={f.assessed_at} onChange={(assessed_at) => setF({ ...f, assessed_at })} /></div>
           <div className="grid grid-cols-2 gap-3">
             {FITNESS_KEYS.map((k) => (
               <div key={k}>

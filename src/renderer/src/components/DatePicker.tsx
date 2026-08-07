@@ -1,0 +1,159 @@
+import { useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { DayPicker } from 'react-day-picker';
+import { vi } from 'date-fns/locale';
+import { ChevronLeft, ChevronRight, CalendarDays } from 'lucide-react';
+import { Input, Button, cn } from '@/components/ui';
+import { formatDisplayDate } from '@shared/date-utils';
+
+const POPOVER_W = 288;
+const POPOVER_PAD = 8;
+
+const isoToDate = (iso?: string | null) => (iso ? new Date(`${iso}T00:00:00Z`) : undefined);
+const dateToIso = (d: Date) => d.toISOString().slice(0, 10);
+
+export function DatePicker({
+  value,
+  onChange,
+  min,
+  max,
+  placeholder = 'Chọn ngày',
+  disabled,
+  id,
+  className,
+}: {
+  value?: string | null;
+  onChange: (iso: string) => void;
+  min?: string;
+  max?: string;
+  placeholder?: string;
+  disabled?: boolean;
+  id?: string;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const triggerRef = useRef<HTMLDivElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
+
+  const selected = isoToDate(value);
+  const minDate = isoToDate(min);
+  const maxDate = isoToDate(max);
+  const todayIso = dateToIso(new Date());
+
+  const openAt = () => {
+    const el = triggerRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const left = Math.min(rect.left, window.innerWidth - POPOVER_W - POPOVER_PAD);
+    let top = rect.bottom + 4;
+    const popH = 330;
+    if (top + popH > window.innerHeight - POPOVER_PAD) top = Math.max(POPOVER_PAD, rect.top - popH - 4);
+    setPos({ left: Math.max(POPOVER_PAD, left), top });
+    setOpen(true);
+  };
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (triggerRef.current?.contains(t) || popRef.current?.contains(t)) return;
+      setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const pick = (d: Date | undefined) => {
+    if (d) onChange(dateToIso(d));
+    setOpen(false);
+  };
+
+  const todayInRange = !minDate || !maxDate || (isoToDate(todayIso)! >= minDate && isoToDate(todayIso)! <= maxDate);
+
+  return (
+    <div ref={triggerRef} className={cn('relative', className)}>
+      <Input
+        id={id}
+        readOnly
+        disabled={disabled}
+        value={value ? formatDisplayDate(value) : ''}
+        placeholder={placeholder}
+        onClick={openAt}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            openAt();
+          }
+        }}
+        className="cursor-pointer pr-9"
+      />
+      <button
+        type="button"
+        tabIndex={-1}
+        disabled={disabled}
+        aria-label="Chọn ngày"
+        onClick={openAt}
+        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text)]"
+      >
+        <CalendarDays size={15} />
+      </button>
+      {open && pos && typeof document !== 'undefined' && createPortal(
+        <div
+          ref={popRef}
+          style={{ left: pos.left, top: pos.top, width: POPOVER_W }}
+          className="fixed z-[70] rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2 shadow-[var(--shadow-lg)]"
+        >
+          <DayPicker
+            mode="single"
+            selected={selected}
+            onSelect={pick}
+            locale={vi}
+            weekStartsOn={1}
+            disabled={(d) => !!((minDate && d < minDate) || (maxDate && d > maxDate))}
+            defaultMonth={selected}
+            classNames={{
+              root: 'm-0 w-full p-0',
+              month_grid: 'w-full border-collapse',
+              weekday: 'py-1 text-[10px] font-semibold uppercase text-[var(--text-muted)]',
+              day: 'text-sm',
+              day_button: 'm-0 h-8 w-8 rounded-md p-0 text-center text-sm text-[var(--text)] transition-colors hover:bg-[var(--bg-hover)]',
+              selected: 'bg-[var(--accent)] text-white hover:bg-[var(--accent)]',
+              today: 'ring-1 ring-inset ring-[var(--accent)] text-[var(--accent)]',
+              disabled: 'opacity-30',
+              outside: 'opacity-30',
+              nav: 'flex items-center justify-between',
+              button_previous: 'flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]',
+              button_next: 'flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]',
+              caption_label: 'text-sm font-bold text-[var(--text)]',
+            }}
+            components={{
+              Chevron: ({ orientation }) =>
+                orientation === 'left' ? <ChevronLeft size={16} /> : <ChevronRight size={16} />,
+            }}
+            footer={
+              <div className="mt-1 flex justify-center border-t border-[var(--border)] pt-2">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={!todayInRange}
+                  onClick={() => pick(isoToDate(todayIso))}
+                >
+                  Hôm nay
+                </Button>
+              </div>
+            }
+          />
+        </div>,
+        document.body,
+      )}
+    </div>
+  );
+}

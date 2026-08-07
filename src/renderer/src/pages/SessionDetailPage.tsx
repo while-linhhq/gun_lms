@@ -7,6 +7,8 @@ import { ipc } from '@/lib/ipc';
 import { useList } from '@/lib/hooks';
 import type { SessionRow, DisciplineRow, TeamRow, TrainingPlanRow, SessionEquipmentLine } from '@/lib/types';
 import { Spinner, Input, Label, Select, Textarea, Toast, Modal, cn } from '@/components/ui';
+import { DatePicker } from '@/components/DatePicker';
+import { formatDisplayDate } from '@shared/date-utils';
 import { SessionEvaluation } from '@/components/SessionEvaluation';
 import { SessionEquipmentPanel } from '@/components/SessionEquipmentPanel';
 import { CollapsibleSection } from '@/components/CollapsibleSection';
@@ -92,7 +94,7 @@ export function SessionDetailPage() {
   const saveMeta = async () => {
     if (!form.session_date) return;
     await ipc('teams:updateSession', sessionId, {
-      title: form.title || `Buổi tập ngày ${form.session_date}`,
+      title: form.title || `Buổi tập ngày ${formatDisplayDate(form.session_date)}`,
       session_date: form.session_date,
       discipline_id: form.discipline_id || null,
       plan_id: form.plan_id || null,
@@ -160,7 +162,7 @@ export function SessionDetailPage() {
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1 space-y-1">
           <h1 className="text-2xl font-bold tracking-tight text-[var(--text)]">
-            {session.title?.trim() || `Buổi tập ngày ${session.session_date}`}
+            {session.title?.trim() || `Buổi tập ngày ${formatDisplayDate(session.session_date)}`}
           </h1>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
             {team?.name && (
@@ -172,7 +174,7 @@ export function SessionDetailPage() {
             {session.session_date && (
               <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
                 <Calendar size={15} className="shrink-0 text-[var(--accent)]" aria-hidden />
-                {session.session_date}
+                {formatDisplayDate(session.session_date)}
               </span>
             )}
             {(session.location || form.location) && (
@@ -307,7 +309,7 @@ export function SessionDetailPage() {
           </div>
           <div>
             <Label>Ngày tập</Label>
-            <Input type="date" value={form.session_date} onChange={(e) => setForm({ ...form, session_date: e.target.value })} />
+            <DatePicker value={form.session_date} onChange={(session_date) => setForm({ ...form, session_date })} />
           </div>
           <div>
             <Label>Nội dung</Label>

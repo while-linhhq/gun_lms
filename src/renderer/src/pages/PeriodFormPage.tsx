@@ -14,6 +14,7 @@ import { ArrowLeft, Save } from 'lucide-react';
 import { useCreate, useGet, useList, useUpdate } from '@/lib/hooks';
 import type { TeamRow, PlanPeriodRow } from '@/lib/types';
 import { Button, Card, Input, Label, PageHeader, Select, Spinner } from '@/components/ui';
+import { DatePicker } from '@/components/DatePicker';
 
 const quillModules = {
   toolbar: {
@@ -196,12 +197,12 @@ export function PeriodFormPage() {
 
             <div>
               <Label>Từ ngày</Label>
-              <Input type="date" value={form.period_start} onChange={(e) => setForm({ ...form, period_start: e.target.value })} />
+              <DatePicker value={form.period_start} onChange={(period_start) => setForm({ ...form, period_start })} />
             </div>
 
             <div>
               <Label>Đến ngày</Label>
-              <Input type="date" value={form.period_end} onChange={(e) => setForm({ ...form, period_end: e.target.value })} />
+              <DatePicker value={form.period_end} onChange={(period_end) => setForm({ ...form, period_end })} />
             </div>
           </aside>
         </div>

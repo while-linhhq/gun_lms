@@ -10,6 +10,7 @@ import type { AthleteRow, TeamDetailed } from '@/lib/types';
 import {
   Card, PageHeader, Button, Input, Label, Textarea, Modal, Badge, Spinner, EmptyState, Select,
 } from '@/components/ui';
+import { DatePicker } from '@/components/DatePicker';
 
 export function TeamsPage() {
   const nav = useNavigate();
@@ -325,7 +326,7 @@ function CreateTeamModal({ open, onClose, onCreated }: { open: boolean; onClose:
                   <option value="">— Chọn nội dung —</option>
                   {disciplines.filter((d) => d.name.trim()).map((d) => <option key={d.name} value={d.name}>{d.name}</option>)}
                 </Select>
-                <Input type="date" value={s.session_date} onChange={(e) => setSessions(sessions.map((x, i) => i === idx ? { ...x, session_date: e.target.value } : x))} />
+                <DatePicker value={s.session_date} onChange={(session_date) => setSessions(sessions.map((x, i) => i === idx ? { ...x, session_date } : x))} />
                 <Input value={s.title} onChange={(e) => setSessions(sessions.map((x, i) => i === idx ? { ...x, title: e.target.value } : x))} placeholder="Tên buổi tập" />
                 <Input value={s.location} onChange={(e) => setSessions(sessions.map((x, i) => i === idx ? { ...x, location: e.target.value } : x))} placeholder="Địa điểm" />
                 <Button onClick={() => setSessions(sessions.filter((_, i) => i !== idx))}><Trash2 size={14} /></Button>

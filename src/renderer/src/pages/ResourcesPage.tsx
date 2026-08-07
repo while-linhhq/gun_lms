@@ -11,6 +11,7 @@ import { parseCompatibleAmmoIds } from '@shared/equipment-inventory';
 import {
   Card, PageHeader, Button, Input, Select, Label, Modal, Badge, Spinner, EmptyState,
 } from '@/components/ui';
+import { formatDisplayDate } from '@shared/date-utils';
 
 const TYPE_LABEL: Record<string, string> = {
   ammo: 'Đạn', gun: 'Súng', target: 'Bia', accessory: 'Phụ kiện',
@@ -344,7 +345,7 @@ export function ResourcesPage() {
                           </td>
                         )}
                         <td className="px-3 py-2">{row.team_name ?? '—'}</td>
-                        <td className="px-3 py-2 whitespace-nowrap">{row.session_date ?? '—'}</td>
+                        <td className="px-3 py-2 whitespace-nowrap">{formatDisplayDate(row.session_date) || '—'}</td>
                         <td className="px-3 py-2">
                           <Badge color={milestoneStatusColor(row.status)}>{row.status}</Badge>
                         </td>

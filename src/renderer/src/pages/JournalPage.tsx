@@ -4,8 +4,10 @@ import { Plus, NotebookPen } from 'lucide-react';
 import { useList, useCreate } from '@/lib/hooks';
 import type { CoachJournalRow } from '@/lib/types';
 import {
-  Card, PageHeader, Button, Textarea, Input, Select, Label, Modal, Badge, Spinner, EmptyState,
+  Card, PageHeader, Button, Textarea, Select, Label, Modal, Badge, Spinner, EmptyState,
 } from '@/components/ui';
+import { DatePicker } from '@/components/DatePicker';
+import { formatDisplayDate } from '@shared/date-utils';
 
 const MOODS: Record<string, { label: string; color: 'green' | 'gray' | 'red' }> = {
   positive: { label: 'Tích cực', color: 'green' },
@@ -44,7 +46,7 @@ export function JournalPage() {
               <div className="mb-2 flex items-center justify-between">
                 <div className="flex items-center gap-2 text-sm font-medium">
                   <NotebookPen size={15} className="text-[var(--text-muted)]" />
-                  {j.journal_date}
+                  {formatDisplayDate(j.journal_date)}
                 </div>
                 {j.mood && <Badge color={MOODS[j.mood]?.color ?? 'gray'}>{MOODS[j.mood]?.label ?? j.mood}</Badge>}
               </div>
@@ -55,7 +57,7 @@ export function JournalPage() {
       )}
       <Modal open={open} onClose={() => setOpen(false)} title="Ghi chú nhật ký">
         <div className="space-y-3">
-          <div><Label>Ngày</Label><Input type="date" value={f.journal_date} onChange={(e) => setF({ ...f, journal_date: e.target.value })} /></div>
+          <div><Label>Ngày</Label><DatePicker value={f.journal_date} onChange={(journal_date) => setF({ ...f, journal_date })} /></div>
           <div>
             <Label>Trạng thái</Label>
             <Select value={f.mood} onChange={(e) => setF({ ...f, mood: e.target.value })}>

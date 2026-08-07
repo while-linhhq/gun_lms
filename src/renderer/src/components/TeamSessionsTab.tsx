@@ -22,6 +22,8 @@ import {
 import type { DisciplineRow, SessionRow, TrainingPlanRow } from '@/lib/types';
 import { Badge, Button, Card, EmptyState, Input, Label, Select, cn } from '@/components/ui';
 import { useAppDialog } from '@/lib/app-dialog';
+import { DatePicker } from '@/components/DatePicker';
+import { formatDisplayDate } from '@shared/date-utils';
 
 const ATTENDANCE_SHORT: Record<SessionLifecycleStatus, string> = {
   upcoming: 'Sắp tới',
@@ -140,7 +142,7 @@ export function TeamSessionsTab({
 
   const remove = async (session: TeamSession) => {
     if (!(await confirm({
-      message: `Xóa buổi tập "${session.title || session.session_date}"?`,
+      message: `Xóa buổi tập "${session.title || formatDisplayDate(session.session_date)}"?`,
       danger: true,
       confirmLabel: 'Xóa',
     }))) return;
@@ -195,11 +197,11 @@ export function TeamSessionsTab({
             </div>
             <div>
               <Label className="text-xs">Từ ngày</Label>
-              <Input className="h-9" type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
+              <DatePicker className="h-9" value={dateFrom} onChange={setDateFrom} />
             </div>
             <div>
               <Label className="text-xs">Đến ngày</Label>
-              <Input className="h-9" type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
+              <DatePicker className="h-9" value={dateTo} onChange={setDateTo} />
             </div>
             <div>
               <Label className="text-xs">Giáo án</Label>
@@ -309,7 +311,7 @@ export function TeamSessionsTab({
                       style={{ boxShadow: `inset 3px 0 0 ${EQUIPMENT_BORDER[s.equipmentMeta.status]}` }}
                       onClick={() => nav(`/sessions/${s.id}`, { state: { from: 'team', teamTab: 'sessions', teamId } })}
                     >
-                      <td className="whitespace-nowrap px-3 py-2.5 tabular-nums font-medium">{s.session_date}</td>
+                      <td className="whitespace-nowrap px-3 py-2.5 tabular-nums font-medium">{formatDisplayDate(s.session_date)}</td>
                       <td className="max-w-[180px] px-3 py-2.5">
                         <div className="truncate font-semibold" title={s.title || 'Buổi tập'}>
                           {s.title || 'Buổi tập'}

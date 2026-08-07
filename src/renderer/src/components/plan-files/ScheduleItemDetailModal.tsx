@@ -1,5 +1,6 @@
 import { Plus, Trash2 } from 'lucide-react';
 import { Badge, Button, Input, Label, Modal, Select, Textarea } from '@/components/ui';
+import { DatePicker } from '@/components/DatePicker';
 import type { ResourceRow, TrainingPlanRow } from '@/lib/types';
 import { TimeSelect } from './TimeSelect';
 
@@ -84,22 +85,20 @@ export function ScheduleItemDetailModal({
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <Label>Ngày bắt đầu</Label>
-            <Input
-              type="date"
+            <DatePicker
               min={stageStart}
               max={stageEnd}
               value={draft.start}
-              onChange={(e) => update({ start: e.target.value })}
+              onChange={(start) => update({ start })}
             />
           </div>
           <div>
             <Label>Ngày kết thúc</Label>
-            <Input
-              type="date"
+            <DatePicker
               min={stageStart}
               max={stageEnd}
               value={draft.end}
-              onChange={(e) => update({ end: e.target.value })}
+              onChange={(end) => update({ end })}
             />
           </div>
         </div>

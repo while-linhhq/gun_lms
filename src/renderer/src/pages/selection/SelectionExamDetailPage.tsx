@@ -17,6 +17,8 @@ import {
 import {
   Avatar, Badge, Button, Card, EmptyState, Input, Modal, Select, Spinner, Textarea, Toast, cn,
 } from '@/components/ui';
+import { DatePicker } from '@/components/DatePicker';
+import { formatDisplayDate } from '@shared/date-utils';
 
 interface ParticipantRow {
   id: number;
@@ -374,7 +376,7 @@ export function SelectionExamDetailView({
           <h2 className={embedded ? 'text-lg font-bold' : 'text-xl font-bold'}>{exam.name}</h2>
           <p className="text-sm text-[var(--text-muted)]">
             {exam.competition_name ? `${exam.competition_name} · ` : ''}
-            {exam.event_name} · {genderDisplay(exam.event_gender)} · {exam.exam_date}
+            {exam.event_name} · {genderDisplay(exam.event_gender)} · {formatDisplayDate(exam.exam_date)}
             {exam.team_name ? ` · ${exam.team_name}` : ''}
           </p>
           {exam.location && (
@@ -602,7 +604,7 @@ export function SelectionExamDetailView({
               </div>
               <div>
                 <span className="mb-1 block text-xs font-medium text-[var(--text-muted)]">Ngày thi</span>
-                <Input type="date" value={editForm.exam_date} onChange={(e) => setEditForm({ ...editForm, exam_date: e.target.value })} />
+                <DatePicker value={editForm.exam_date} onChange={(exam_date) => setEditForm({ ...editForm, exam_date })} />
               </div>
               <div>
                 <span className="mb-1 block text-xs font-medium text-[var(--text-muted)]">Địa điểm</span>

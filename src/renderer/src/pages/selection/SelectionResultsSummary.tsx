@@ -4,6 +4,7 @@ import { ChevronDown, ChevronRight, TrendingUp, Users, Trophy, Target, BarChart3
 import { ipc } from '@/lib/ipc';
 import type { ContentResultsAggregate, ContentLeaderboardRow } from '@shared/selection-scoring/aggregate-results';
 import { Avatar, Badge, EmptyState, Spinner, cn } from '@/components/ui';
+import { formatDisplayDate } from '@shared/date-utils';
 import {
   CompareProgressChart,
   PassRatePie,
@@ -113,7 +114,7 @@ function LeaderboardRow({
         <td className="px-3 py-2.5 text-sm text-[var(--text-muted)]">
           {row.last_exam_date ? (
             <div>
-              <div>{row.last_exam_date}</div>
+              <div>{formatDisplayDate(row.last_exam_date)}</div>
               <div className="truncate text-xs text-[var(--text-faint)]">{row.last_exam_name}</div>
             </div>
           ) : '—'}
@@ -150,7 +151,7 @@ function LeaderboardRow({
                   {row.attempts.map((a) => (
                     <tr key={a.participant_id} className="border-t border-[var(--border)]/60">
                       <td className="py-1.5 pr-2">{a.exam_name}</td>
-                      <td className="py-1.5">{a.exam_date}</td>
+                      <td className="py-1.5">{formatDisplayDate(a.exam_date)}</td>
                       <td className="py-1.5 text-center tabular-nums font-medium">
                         {a.score > 0 ? a.score : '—'}
                       </td>

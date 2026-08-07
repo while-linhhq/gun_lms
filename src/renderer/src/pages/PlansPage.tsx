@@ -22,6 +22,8 @@ import {
   Card, Button, Badge, Spinner, EmptyState, PageHeader,
   Modal, Input, Label, Textarea, Select,
 } from '@/components/ui';
+import { DatePicker } from '@/components/DatePicker';
+import { formatDisplayDate, formatShortDate } from '@shared/date-utils';
 import { PlanFileList } from '@/components/plan-files/PlanFileList';
 import { PlanPrintDialog } from '@/components/plan-files/PlanPrintDialog';
 import { CopyPlanModal } from '@/components/plan-files/CopyPlanModal';
@@ -261,11 +263,11 @@ function AmmoPlanTab({ year }: { year: TrainingYearRow }) {
           </div>
           <div>
             <Label>Từ ngày</Label>
-            <Input type="date" min={yearStart} max={yearEnd} value={from} onChange={(e) => setFrom(e.target.value)} />
+            <DatePicker min={yearStart} max={yearEnd} value={from} onChange={setFrom} />
           </div>
           <div>
             <Label>Đến ngày</Label>
-            <Input type="date" min={yearStart} max={yearEnd} value={to} onChange={(e) => setTo(e.target.value)} />
+            <DatePicker min={yearStart} max={yearEnd} value={to} onChange={setTo} />
           </div>
           <div className="flex items-end">
             <Button
@@ -549,8 +551,7 @@ function PlanBoardTab({ yearId }: { yearId: number }) {
 
   const stageDateLabel = (stage: PlanBoardStage) => {
     if (!stage.start_date || !stage.end_date) return 'Chưa có ngày';
-    const fmt = (value: string) => `${value.slice(8, 10)}/${value.slice(5, 7)}/${value.slice(0, 4)}`;
-    return `${fmt(stage.start_date)}–${fmt(stage.end_date)} · ${stage.week_count ?? '—'} tuần`;
+    return `${formatShortDate(stage.start_date)}–${formatShortDate(stage.end_date)} · ${stage.week_count ?? '—'} tuần`;
   };
 
   const [stageStart, setStageStart] = useState('');
@@ -961,8 +962,8 @@ function PlanBoardTab({ yearId }: { yearId: number }) {
           </div>
           {(nameModal?.kind === 'create-stage' || nameModal?.kind === 'edit-stage') && (
             <div className="grid gap-3 sm:grid-cols-2">
-              <div><Label>Ngày bắt đầu</Label><Input type="date" value={stageStart} onChange={(e) => setStageStart(e.target.value)} /></div>
-              <div><Label>Ngày kết thúc</Label><Input type="date" value={stageEnd} onChange={(e) => setStageEnd(e.target.value)} /></div>
+              <div><Label>Ngày bắt đầu</Label><DatePicker value={stageStart} onChange={setStageStart} /></div>
+              <div><Label>Ngày kết thúc</Label><DatePicker value={stageEnd} onChange={setStageEnd} /></div>
             </div>
           )}
           <div>

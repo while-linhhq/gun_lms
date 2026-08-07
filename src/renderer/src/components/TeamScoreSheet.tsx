@@ -6,6 +6,7 @@ import { ipc } from '@/lib/ipc';
 import { useAppDialog } from '@/lib/app-dialog';
 import { exportScoreExcel, exportScorePdf } from '@/lib/score-export';
 import { Button, Modal, Spinner } from '@/components/ui';
+import { DatePicker } from '@/components/DatePicker';
 import type { TeamScoreColumnRow, AthleteScoreRow, TeamMemberRow } from '@/lib/types';
 
 interface TeamScoreSheetProps {
@@ -171,21 +172,11 @@ export function TeamScoreSheet({ formId, teamId, formTitle, formNote, teamName }
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex items-center gap-2">
           <label className="text-xs font-medium">Từ</label>
-          <input
-            type="date"
-            className="rounded-lg border border-[var(--border)] bg-[var(--input-bg)] px-2 py-1 text-xs outline-none focus:border-[var(--primary)]"
-            value={periodStart}
-            onChange={(e) => setPeriodStart(e.target.value)}
-          />
+          <DatePicker value={periodStart} onChange={setPeriodStart} />
         </div>
         <div className="flex items-center gap-2">
           <label className="text-xs font-medium">Đến</label>
-          <input
-            type="date"
-            className="rounded-lg border border-[var(--border)] bg-[var(--input-bg)] px-2 py-1 text-xs outline-none focus:border-[var(--primary)]"
-            value={periodEnd}
-            onChange={(e) => setPeriodEnd(e.target.value)}
-          />
+          <DatePicker value={periodEnd} onChange={setPeriodEnd} />
         </div>
         <span className="text-xs text-[var(--text-muted)]">
           {columns?.length ?? 0} cột &middot; {members?.length ?? 0} VĐV

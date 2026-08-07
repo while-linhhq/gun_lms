@@ -15,6 +15,8 @@ import {
   Avatar, Badge, Button, Card, EmptyState, Input, Label, Modal, PageHeader, Select, Spinner,
   Textarea, cn,
 } from '@/components/ui';
+import { DatePicker } from '@/components/DatePicker';
+import { formatDisplayDate } from '@shared/date-utils';
 import { TeamScoresTab } from '@/components/TeamScoresTab';
 import { TeamStatsTab } from '@/components/TeamStatsTab';
 import { TeamEditModal } from '@/components/TeamEditModal';
@@ -586,7 +588,7 @@ function CreateSessionModal({
       return;
     }
     const session = await ipc<SessionRow>('teams:createSession', teamId, {
-      title: form.title || `Buổi tập ngày ${form.session_date}`,
+      title: form.title || `Buổi tập ngày ${formatDisplayDate(form.session_date)}`,
       session_date: form.session_date,
       discipline_id: form.discipline_id || null,
       plan_id: form.plan_id || null,
@@ -612,18 +614,17 @@ function CreateSessionModal({
           <Input
             value={form.title}
             onChange={(e) => setForm({ ...form, title: e.target.value })}
-            placeholder={`Buổi tập ngày ${form.session_date}`}
+            placeholder={`Buổi tập ngày ${formatDisplayDate(form.session_date)}`}
           />
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
             <Label>Ngày tập <span className="text-[var(--ring-red)]">*</span></Label>
-            <Input
-              type="date"
+            <DatePicker
               min={minSessionDate()}
               value={form.session_date}
-              onChange={(e) => {
-                setForm({ ...form, session_date: e.target.value });
+              onChange={(v) => {
+                setForm({ ...form, session_date: v });
                 setDateError(null);
               }}
             />

@@ -32,6 +32,7 @@ import {
   Select,
   Spinner,
 } from '@/components/ui';
+import { formatDisplayDate } from '@shared/date-utils';
 
 const CHART_COLORS = {
   training: '#2563eb',
@@ -105,7 +106,7 @@ function SelectionTooltip({ active, payload }: { active?: boolean; payload?: Arr
   return (
     <div className="rounded-md border border-[var(--border)] bg-[var(--surface)] p-3 text-xs shadow-lg">
       <p className="font-semibold text-[var(--text)]">{point.exam_name}</p>
-      <p className="mt-1 text-[var(--text-muted)]">Ngày thi: {point.exam_date}</p>
+      <p className="mt-1 text-[var(--text-muted)]">Ngày thi: {formatDisplayDate(point.exam_date)}</p>
       <p className="text-[var(--text-muted)]">Tỷ lệ: {displayNumber(point.percentage, '%')}</p>
       <p className="text-[var(--text-muted)]">Điểm: {formatScore(point.score, point.max_score)}</p>
       <p className={`mt-1 font-semibold ${point.passed ? 'text-emerald-700' : 'text-red-700'}`}>
@@ -375,7 +376,7 @@ function ProfileContent({ profile }: { profile: AthleteAnalyticsProfile }) {
               </ResponsiveContainer>
             </div>
             <ul id={`training-chart-summary-${profile.athlete.id}-${profile.content.id}`} className="sr-only">
-              {profile.training_trend.map((point) => <li key={`${point.session_id}-${point.session_date}`}>{point.session_date}: {point.score} điểm</li>)}
+              {profile.training_trend.map((point) => <li key={`${point.session_id}-${point.session_date}`}>{formatDisplayDate(point.session_date)}: {point.score} điểm</li>)}
             </ul>
           </>
         )}
@@ -404,7 +405,7 @@ function ProfileContent({ profile }: { profile: AthleteAnalyticsProfile }) {
               </ResponsiveContainer>
             </div>
             <ul id={`selection-chart-summary-${profile.athlete.id}-${profile.content.id}`} className="sr-only">
-              {profile.selection_trend.map((point) => <li key={point.participant_id}>{point.exam_name}, {point.exam_date}: {point.percentage}%, {formatScore(point.score, point.max_score)}, {point.passed ? 'Đạt' : 'Chưa đạt'}</li>)}
+              {profile.selection_trend.map((point) => <li key={point.participant_id}>{point.exam_name}, {formatDisplayDate(point.exam_date)}: {point.percentage}%, {formatScore(point.score, point.max_score)}, {point.passed ? 'Đạt' : 'Chưa đạt'}</li>)}
             </ul>
           </>
         )}

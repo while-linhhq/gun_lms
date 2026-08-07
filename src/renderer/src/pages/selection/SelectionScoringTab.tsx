@@ -9,6 +9,8 @@ import { SelectionExamDetailView } from './SelectionExamDetailPage';
 import {
   Badge, Button, Card, EmptyState, Input, Label, Modal, Spinner, Textarea, cn,
 } from '@/components/ui';
+import { DatePicker } from '@/components/DatePicker';
+import { formatDisplayDate } from '@shared/date-utils';
 
 interface ExamListRow {
   id: number;
@@ -157,7 +159,7 @@ export function SelectionScoringTab({
               <div>
                 <h3 className="font-semibold">{ex.name}</h3>
                 <p className="text-sm text-[var(--text-muted)]">
-                  {ex.exam_date} · {ex.participant_count} phiếu · {ex.scoring_template}
+                  {formatDisplayDate(ex.exam_date)} · {ex.participant_count} phiếu · {ex.scoring_template}
                 </p>
               </div>
               <ChevronRight size={18} className="text-[var(--text-muted)]" />
@@ -182,7 +184,7 @@ export function SelectionScoringTab({
           {err && <p className="text-sm text-red-500">{err}</p>}
           <div>
             <Label>Ngày thi *</Label>
-            <Input type="date" value={form.exam_date} onChange={(e) => setForm((f) => ({ ...f, exam_date: e.target.value }))} />
+            <DatePicker value={form.exam_date} onChange={(exam_date) => setForm((f) => ({ ...f, exam_date }))} />
           </div>
           <div>
             <Label>Tên phiên (tuỳ chọn)</Label>

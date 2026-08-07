@@ -3,6 +3,7 @@ import { format, parseISO } from 'date-fns';
 import { ipc } from '@/lib/ipc';
 import type { TeamActivityLogRow } from '@/lib/types';
 import { Badge, Card, EmptyState, Spinner } from '@/components/ui';
+import { formatDisplayDate } from '@shared/date-utils';
 
 const ACTION_LABEL: Record<string, string> = {
   updated: 'Cập nhật',
@@ -21,7 +22,7 @@ const ACTION_COLOR: Record<string, 'blue' | 'green' | 'red' | 'amber' | 'gray'> 
 };
 
 function fmtTime(iso: string) {
-  try { return format(parseISO(iso.replace(' ', 'T')), 'dd/MM/yyyy HH:mm'); }
+  try { return `${formatDisplayDate(iso.slice(0, 10))} ${format(parseISO(iso.replace(' ', 'T')), 'HH:mm')}`; }
   catch { return iso; }
 }
 

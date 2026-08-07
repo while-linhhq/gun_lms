@@ -12,6 +12,7 @@ import {
 } from '@/components/ui';
 import { fileToAvatarDataUrl } from '@/lib/image';
 import { useAppDialog } from '@/lib/app-dialog';
+import { DatePicker } from '@/components/DatePicker';
 import { genderDisplay, genderFilterLabel, matchesGenderFilter, type GenderFilter } from '@/lib/gender';
 import { skillGroupLabel, type SkillGroup } from '@/lib/skill-group';
 
@@ -351,11 +352,11 @@ export function AthletesPage() {
                 </div>
                 <div>
                   <Label>Ngày sinh</Label>
-                  <Input type="date" value={form.dob} onChange={e => setForm({...form, dob: e.target.value})} />
+                  <DatePicker value={form.dob} onChange={(dob) => setForm({...form, dob})} />
                 </div>
                 <div>
                   <Label>Ngày vào đội</Label>
-                  <Input type="date" value={form.join_date} onChange={e => setForm({...form, join_date: e.target.value})} />
+                  <DatePicker value={form.join_date} onChange={(join_date) => setForm({...form, join_date})} />
                 </div>
                 <div>
                   <Label>Số điện thoại</Label>
@@ -367,7 +368,7 @@ export function AthletesPage() {
                 </div>
                 <div>
                   <Label>Ngày cấp CMND/CCCD</Label>
-                  <Input type="date" value={form.id_card_issue_date} onChange={e => setForm({...form, id_card_issue_date: e.target.value})} />
+                  <DatePicker value={form.id_card_issue_date} onChange={(id_card_issue_date) => setForm({...form, id_card_issue_date})} />
                 </div>
                 <div>
                   <Label>Nơi cấp CMND/CCCD</Label>

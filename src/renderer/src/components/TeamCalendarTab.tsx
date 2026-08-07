@@ -13,6 +13,7 @@ import { ipc } from '@/lib/ipc';
 import { useCreate, useList } from '@/lib/hooks';
 import type { ScheduleEventRow, TrainingPlanRow } from '@/lib/types';
 import { Badge, Button, Card, Input, Label, Modal, Select, Spinner, cn } from '@/components/ui';
+import { DatePicker } from '@/components/DatePicker';
 
 const TYPE_META: Record<string, { label: string; badge: 'blue' | 'red' | 'green' | 'amber' | 'gray' | 'purple' }> = {
   training: { label: 'Tập luyện', badge: 'blue' },
@@ -388,7 +389,7 @@ export function TeamCalendarTab({ teamId }: { teamId: number }) {
           </div>
           <div><Label>Tiêu đề</Label><Input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></div>
           <div className="grid grid-cols-3 gap-2">
-            <div><Label>Ngày</Label><Input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></div>
+            <div><Label>Ngày</Label><DatePicker value={f.date} onChange={(date) => setF({ ...f, date })} /></div>
             <div><Label>Bắt đầu</Label><Input type="time" value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })} /></div>
             <div><Label>Kết thúc</Label><Input type="time" value={f.endTime} onChange={(e) => setF({ ...f, endTime: e.target.value })} /></div>
           </div>

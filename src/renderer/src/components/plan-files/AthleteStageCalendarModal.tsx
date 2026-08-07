@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, Plus } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
-import { parseWeekdays } from '@shared/date-utils';
+import { parseWeekdays, formatShortDate } from '@shared/date-utils';
 import type {
   AthleteAmmoSchedule,
   AthleteLessonSchedule,
@@ -359,7 +359,7 @@ export function AthleteStageCalendarModal({
   };
 
   const modalTitle = stageStart && stageEnd
-    ? `${athlete.full_name} · ${stage.name} · ${dateLabel(stageStart)}–${dateLabel(stageEnd)}`
+    ? `${athlete.full_name} · ${stage.name} · ${formatShortDate(stageStart)}–${formatShortDate(stageEnd)}`
     : `${athlete.full_name} · ${stage.name}`;
 
   return (

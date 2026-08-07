@@ -11,6 +11,8 @@ import { getSessionEquipmentStatus, matchesEquipmentFilter, type SessionEquipmen
 import {
   Card, PageHeader, Button, Input, Select, Label, Modal, Badge, Spinner, EmptyState,
 } from '@/components/ui';
+import { DatePicker } from '@/components/DatePicker';
+import { formatDisplayDate } from '@shared/date-utils';
 
 interface SessionDetailed extends SessionRow {
   discipline_name?: string | null;
@@ -62,7 +64,7 @@ export function SessionsPage() {
     }
     if (!f.team_id) return;
     const created = await ipc<SessionRow>('teams:createSession', f.team_id, {
-      title: f.title || `Buổi tập ${f.session_date}`,
+      title: f.title || `Buổi tập ${formatDisplayDate(f.session_date)}`,
       session_date: f.session_date,
       discipline_id: f.discipline_id || null,
       plan_id: f.plan_id || null,
@@ -133,7 +135,7 @@ export function SessionsPage() {
                   <div className="min-w-0">
                     <div className="truncate font-medium">{s.title || 'Buổi tập'}</div>
                     <div className="text-sm text-[var(--text-muted)]">
-                      {s.session_date} • {s.discipline_name || '—'}
+                      {formatDisplayDate(s.session_date)} • {s.discipline_name || '—'}
                       {s.location ? ` • ${s.location}` : ''}
                     </div>
                   </div>
@@ -164,12 +166,11 @@ export function SessionsPage() {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <Label>Ngày <span className="text-[var(--ring-red)]">*</span></Label>
-              <Input
-                type="date"
+              <DatePicker
                 min={minSessionDate()}
                 value={f.session_date}
-                onChange={(e) => {
-                  setF({ ...f, session_date: e.target.value });
+                onChange={(v) => {
+                  setF({ ...f, session_date: v });
                   setDateError(null);
                 }}
               />

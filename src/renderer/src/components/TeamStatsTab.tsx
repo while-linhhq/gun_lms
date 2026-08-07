@@ -10,6 +10,7 @@ import {
 import { ipc } from '@/lib/ipc';
 import type { TeamDashboardStats, SessionRow } from '@/lib/types';
 import { Card, Spinner, ProgressBar, Badge } from '@/components/ui';
+import { formatDisplayDate } from '@shared/date-utils';
 
 const C = {
   blue: '#0081c8',
@@ -325,7 +326,7 @@ export function TeamStatsTab({
                     <span className="ml-2 text-xs text-[var(--text-muted)]">{s.discipline_name}</span>
                   )}
                 </div>
-                <span className="tabular-nums text-[var(--text-muted)]">{s.session_date}</span>
+                <span className="tabular-nums text-[var(--text-muted)]">{formatDisplayDate(s.session_date)}</span>
               </div>
             ))}
           </div>

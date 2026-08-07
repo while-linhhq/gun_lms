@@ -9,6 +9,8 @@ import { genderDisplay } from '@/lib/gender';
 import {
   Button, Card, EmptyState, Input, Label, Modal, Select, Spinner, Textarea, Badge,
 } from '@/components/ui';
+import { DatePicker } from '@/components/DatePicker';
+import { formatDisplayDate } from '@shared/date-utils';
 import { CompetitionEventsConfig } from '@/components/selection/CompetitionEventsConfig';
 import type { TeamRow } from '@/lib/types';
 
@@ -130,7 +132,7 @@ export function SelectionExamsTab() {
                   <p>{ex.event_name} · {genderDisplay(ex.event_gender)}</p>
                   <p className="flex items-center gap-1">
                     <Calendar size={12} />
-                    {ex.exam_date} · {ex.team_name}
+                    {formatDisplayDate(ex.exam_date)} · {ex.team_name}
                   </p>
                   <p>{ex.participant_count} VĐV · Form {ex.scoring_template}</p>
                 </div>
@@ -169,10 +171,9 @@ export function SelectionExamsTab() {
             </div>
             <div>
               <Label>Ngày thi <span className="text-[var(--ring-red)]">*</span></Label>
-              <Input
-                type="date"
+              <DatePicker
                 value={form.exam_date}
-                onChange={(e) => setForm({ ...form, exam_date: e.target.value })}
+                onChange={(v) => setForm({ ...form, exam_date: v })}
               />
             </div>
           </div>

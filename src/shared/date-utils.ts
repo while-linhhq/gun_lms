@@ -50,3 +50,32 @@ export function weekdayOccurrenceCount(w: Weekdays | null, start: string, end: s
   }
   return count;
 }
+
+// ---- Display formatting (UTC-safe, index = getUTCDay 0=CN..6=T7) ----
+
+export const WEEKDAY_NAMES = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
+export const WEEKDAY_SHORT = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+
+/** "2026-08-07" → "Thứ 2". Empty/invalid → ''. */
+export function weekdayName(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const day = parseDate(iso).getUTCDay();
+  if (Number.isNaN(day)) return '';
+  return WEEKDAY_NAMES[day];
+}
+
+/** "2026-08-07" → "Thứ 2, 05/08/2026". Empty/invalid → ''. */
+export function formatDisplayDate(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = parseDate(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${weekdayName(iso)}, ${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()}`;
+}
+
+/** "2026-08-07" → "05/08/2026". Empty/invalid → ''. */
+export function formatShortDate(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = parseDate(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()}`;
+}

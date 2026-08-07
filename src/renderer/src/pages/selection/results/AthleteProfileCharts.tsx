@@ -13,6 +13,7 @@ import {
 import type { TemplateChartData } from '@shared/selection-scoring/result-charts';
 import type { AthleteResultProfile } from '@shared/selection-scoring/athlete-result-profile';
 import { Card } from '@/components/ui';
+import { formatDisplayDate } from '@shared/date-utils';
 import { RESULT_CHART, resultTooltipStyle } from './chart-theme';
 
 function BreakdownChart({ chart }: { chart: TemplateChartData }) {
@@ -117,7 +118,7 @@ export function AthleteProfileCharts({ profile }: { profile: AthleteResultProfil
         <Card className="p-4">
           <h3 className="text-[13px] font-bold uppercase tracking-wide">Phân tích phiên tốt nhất</h3>
           <p className="mb-3 text-xs text-[var(--text-muted)]">
-            {best_attempt.exam_name} · {best_attempt.exam_date} · {best_attempt.score} đ
+            {best_attempt.exam_name} · {formatDisplayDate(best_attempt.exam_date)} · {best_attempt.score} đ
             {best_attempt.chart.type === 'APM' && ` · ${best_attempt.chart.totalInnerTens} viên 10x`}
             {best_attempt.chart.type === 'STP' && ` · ${best_attempt.chart.totalInnerTens} viên 10x`}
           </p>
@@ -142,7 +143,7 @@ export function AthleteProfileCharts({ profile }: { profile: AthleteResultProfil
               <tbody>
                 {profile.attempts.map((a) => (
                   <tr key={a.participant_id} className="border-t border-[var(--border)]">
-                    <td className="py-1.5">{a.exam_date}</td>
+                    <td className="py-1.5">{formatDisplayDate(a.exam_date)}</td>
                     <td className="py-1.5">{a.exam_name}</td>
                     <td className="py-1.5 text-center tabular-nums font-semibold">{a.score > 0 ? a.score : '—'}</td>
                     <td className="py-1.5 text-center tabular-nums">{a.rank ?? '—'}</td>
