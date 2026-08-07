@@ -263,11 +263,9 @@ export function DashboardPage() {
         title="Tổng quan"
         actions={
           <div className="flex gap-2">
-            {import.meta.env.DEV && (
-              <Button variant="danger" onClick={() => void resetDb()}>
-                Reset Dữ liệu mẫu
-              </Button>
-            )}
+            <Button variant="danger" onClick={() => void resetDb()}>
+              Reset Dữ liệu mẫu
+            </Button>
             <Button variant="danger" onClick={() => void wipeDb()}>
               <Trash2 size={14} />
               Làm sạch dữ liệu
