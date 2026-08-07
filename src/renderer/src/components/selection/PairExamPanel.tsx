@@ -3,8 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { RfpRoundInput, RfpScorePayload } from '@shared/selection-scoring/types';
-import { parseRfpConfig, emptyRfpPayload } from '@shared/selection-scoring/templates/rfp';
-import { computeRfp } from '@shared/selection-scoring/templates/rfp';
+import { emptyRfpPayload, computeRfp } from '@shared/selection-scoring/templates/rfp';
+import { parsePairConfig, pairMemberTotal } from '@shared/selection-scoring/templates/pair';
 import { ipc } from '@/lib/ipc';
 import { SELECTION_ATTENDANCE_LABELS, SELECTION_ATTENDANCE_OPTIONS } from '@/lib/gender';
 import { RfpScoreForm } from '@/components/selection/RfpScoreForm';
@@ -80,7 +80,7 @@ export function PairExamPanel({
     }
   }, [participants]);
 
-  const config = useMemo(() => parseRfpConfig(exam.config_json), [exam.config_json]);
+  const config = useMemo(() => parsePairConfig(exam.config_json), [exam.config_json]);
   const computed = useMemo(
     () => (payload ? computeRfp(payload, config) : null),
     [payload, config],
@@ -93,6 +93,9 @@ export function PairExamPanel({
   const [a, b] = participants;
   const memberNames: [string, string] = [a.full_name, b.full_name];
   const memberTotal = (i: 0 | 1) => (computed?.round_totals?.[i] ?? 0);
+  const memberPassed = (i: 0 | 1) => (payload?.rounds[i]
+    ? pairMemberTotal(payload.rounds[i]) >= config.pass_threshold
+    : false);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -143,9 +146,16 @@ export function PairExamPanel({
                 <h3 className="font-semibold">{p.full_name}</h3>
                 <p className="text-xs text-[var(--text-muted)]">
                   {p.athlete_code ?? `VĐV-${p.athlete_id}`}
-                  {p.rank != null ? ` · Hạng ${p.rank}` : ''} · Tổng{' '}
-                  <span className="font-semibold tabular-nums">{memberTotal(i as 0 | 1)}</span>
+                  {p.rank != null ? ` · Hạng ${p.rank}` : ''}
                 </p>
+                <div className="mt-1 flex items-center gap-2">
+                  <Badge color={memberPassed(i as 0 | 1) ? 'green' : 'red'}>
+                    {memberPassed(i as 0 | 1) ? 'Đạt' : 'Không đạt'}
+                  </Badge>
+                  <span className="text-xs text-[var(--text-muted)]">
+                    Tổng <span className="font-semibold tabular-nums">{memberTotal(i as 0 | 1)}</span>
+                  </span>
+                </div>
               </div>
               <div className="w-40">
                 {readOnly ? (
@@ -168,9 +178,6 @@ export function PairExamPanel({
             </div>
           ))}
           <div className="ml-auto flex items-center gap-2">
-            <Badge color={computed?.passed ? 'green' : 'red'}>
-              {computed?.passed ? 'Đạt' : 'Không đạt'}
-            </Badge>
             {!readOnly && (
               <Button
                 variant={dirty ? 'primary' : 'ghost'}
