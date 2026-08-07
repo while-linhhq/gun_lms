@@ -432,14 +432,15 @@ CREATE TABLE IF NOT EXISTS selection_target_assignments (
   template TEXT PRIMARY KEY,
   target_id TEXT NOT NULL,
   updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
-  CHECK (template IN ('APM','SPP_S1','SPP_S2','STP','RFP'))
+  CHECK (template IN ('APM','SPP_S1','SPP_S2','STP','RFP','PAIR'))
 );
 INSERT OR IGNORE INTO selection_target_assignments (template, target_id) VALUES
   ('APM','issf-ap10'),
   ('SPP_S1','issf-pp25'),
   ('SPP_S2','issf-pp25'),
   ('STP','issf-pp25'),
-  ('RFP','issf-rfp25');
+  ('RFP','issf-rfp25'),
+  ('PAIR','issf-rfp25');
 
 -- Optional display-name overrides for catalog targets (id giữ nguyên).
 CREATE TABLE IF NOT EXISTS selection_target_display_names (

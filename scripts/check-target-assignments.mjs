@@ -47,6 +47,7 @@ try {
     SPP_S2: 'issf-pp25',
     STP: 'issf-pp25',
     RFP: 'issf-rfp25',
+    PAIR: 'issf-rfp25',
   });
 
   // 2. Assign APM -> RIF50 persists + reads back.
@@ -127,6 +128,36 @@ try {
   handlers['selectionForms:clearDisplayName']('APM');
   assert.equal(handlers['selectionForms:get']().displayNames.APM, undefined);
   assert.throws(() => handlers['selectionForms:setDisplayName']('NOPE', 'x'), /Template không hợp lệ/);
+
+  // 7. PAIR — form cặp: default bia rfp25, per-content override, compute member_total.
+  const pairTpl = getTemplate('PAIR');
+  assert.ok(pairTpl?.implemented, 'PAIR template implemented');
+
+  // 7a. Per-content target override cho PAIR.
+  handlers['selectionContents:setTarget'](contentA.id, 'PAIR', 'issf-rfp25');
+  const pairContent = handlers['selectionContents:getWithContext'](contentA.id);
+  assert.equal(JSON.parse(pairContent.config_json).sim_targets.PAIR, 'issf-rfp25');
+  assert.throws(() => handlers['selectionContents:setTarget'](contentA.id, 'PAIR', 'issf-bogus'), /Bia không tồn tại/);
+
+  // 7b. Compute: 1 người = 6 strings × 50 = 300.
+  const member = pairTpl.emptyPayload('{}');
+  for (const phase of ['s8', 's6', 's4']) {
+    member[phase].l1.score = 50;
+    member[phase].l2.score = 50;
+  }
+  const pairComp = pairTpl.compute(member, '{}');
+  assert.equal(pairComp.member_total, 300, 'PAIR member_total = 6 strings × 50');
+  assert.equal(pairTpl.rankValue(pairComp), 300);
+  assert.equal(pairComp.passed, true, '300 >= default pass_threshold 250');
+
+  const lowMember = pairTpl.emptyPayload('{}');
+  for (const phase of ['s8', 's6', 's4']) {
+    lowMember[phase].l1.score = 40;
+    lowMember[phase].l2.score = 40;
+  }
+  const pairCompLow = pairTpl.compute(lowMember, '{}');
+  assert.equal(pairCompLow.member_total, 240);
+  assert.equal(pairCompLow.passed, false, '240 < 250');
 
   db.close();
   console.log('target assignments check: PASS');

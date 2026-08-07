@@ -8,7 +8,7 @@ import {
 } from './selection-scoring/simulated-targets';
 
 /** DB / API keys for assignment rows. SPP has one row per stage. */
-export type TargetAssignmentKey = 'APM' | 'SPP_S1' | 'SPP_S2' | 'STP' | 'RFP';
+export type TargetAssignmentKey = 'APM' | 'SPP_S1' | 'SPP_S2' | 'STP' | 'RFP' | 'PAIR';
 
 export const TARGET_ASSIGNMENT_KEYS: TargetAssignmentKey[] = [
   'APM',
@@ -16,6 +16,7 @@ export const TARGET_ASSIGNMENT_KEYS: TargetAssignmentKey[] = [
   'SPP_S2',
   'STP',
   'RFP',
+  'PAIR',
 ];
 
 /** @deprecated Prefer TARGET_ASSIGNMENT_KEYS — kept for callers that list scoring templates. */
@@ -27,6 +28,7 @@ export const DEFAULT_TARGET_ASSIGNMENTS: Record<TargetAssignmentKey, string> = {
   SPP_S2: 'issf-pp25',
   STP: 'issf-pp25',
   RFP: 'issf-rfp25',
+  PAIR: 'issf-rfp25',
 };
 
 export type TargetAssignmentMap = Partial<Record<TargetAssignmentKey, string>>;

@@ -26,6 +26,7 @@ import { buildSelectionSearch, useSelectionNav } from './selection-context';
 import {
   Badge, Button, Card, EmptyState, Input, Modal, Select, Spinner,
 } from '@/components/ui';
+import { TARGET_PICKER_LABEL, targetKeysForTemplate } from '@/lib/selection-target-keys';
 
 interface ContentContext {
   id: number;
@@ -123,6 +124,17 @@ export function SelectionFormsTab({
             ...cur,
             [SIM_TARGETS_CONFIG_KEY]: simTargets,
             pass_threshold: Number(form.pass_threshold) || cur.pass_threshold,
+            display_name: String(form.display_name || cur.display_name),
+          };
+          break;
+        }
+        case 'PAIR': {
+          const cur = parseRfpConfig(content.config_json);
+          config = {
+            ...cur,
+            [SIM_TARGETS_CONFIG_KEY]: simTargets,
+            pass_threshold: Number(form.pass_threshold) || cur.pass_threshold,
+            max_grand_total: Number(form.max_grand_total) || cur.max_grand_total,
             display_name: String(form.display_name || cur.display_name),
           };
           break;
@@ -286,23 +298,6 @@ function ConfigForm({
       </div>
     </div>
   );
-}
-
-const TARGET_PICKER_LABEL: Record<TargetAssignmentKey, string> = {
-  APM: 'APM · 10m hơi',
-  SPP_S1: 'SPP · Stage 1',
-  SPP_S2: 'SPP · Stage 2',
-  STP: 'STP · Standard 25m',
-  RFP: 'RFP · Rapid 25m',
-};
-
-function targetKeysForTemplate(template: string): TargetAssignmentKey[] {
-  switch (template) {
-    case 'SPP': return ['SPP_S1', 'SPP_S2'];
-    case 'STP': return ['STP'];
-    case 'RFP': return ['RFP'];
-    default: return ['APM'];
-  }
 }
 
 function ContentTargetPicker({

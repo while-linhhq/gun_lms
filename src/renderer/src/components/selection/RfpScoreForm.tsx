@@ -23,6 +23,8 @@ interface Props {
   onChange: (payload: RfpScorePayload) => void;
   readOnly?: boolean;
   simTargets?: TargetAssignmentMap | null;
+  /** Chế độ cặp (PAIR): Đợt → tên người, 8s/6s/4s → Cột 1/2/3. */
+  pairMode?: { memberNames: [string, string]; columnLabels?: [string, string, string] };
 }
 
 const STRING_MAX = 50;
@@ -102,12 +104,24 @@ function roundOverviewShots(round: RfpRoundInput) {
   );
 }
 
-export function RfpScoreForm({ payload, configJson, computed, onChange, readOnly, simTargets }: Props) {
+export function RfpScoreForm({ payload, configJson, computed, onChange, readOnly, simTargets, pairMode }: Props) {
   const config = useMemo(() => parseRfpConfig(configJson), [configJson]);
   const roundTotals = (computed?.round_totals as number[] | undefined) ?? [0, 0];
   const roundElapsed = (computed?.round_elapsed_seconds as [number | null, number | null] | undefined)
     ?? [null, null];
   const totalElapsed = computed?.total_elapsed_seconds as number | null | undefined;
+
+  const columnLabels = pairMode?.columnLabels ?? (['8s', '6s', '4s'] as const);
+  const roundHeader = pairMode ? 'Người' : 'Đợt';
+  const roundTotalLabel = pairMode ? 'Tổng' : 'Tổng đợt';
+  const grandLabel = pairMode ? 'Tổng cặp' : 'Tổng chung';
+  const sheetTitle = pairMode ? 'PAIR — Bắn cặp song song 25m' : 'RFP — 25m Rapid Fire Pistol';
+  const sheetSubtitle = pairMode
+    ? 'Bắn thử (không tính) · 3 cột × 10 viên/người · bia giả lập từng cột · bia tổng quát gộp 6 cột điểm'
+    : '7 loạt × 5 viên / đợt · bia giả lập từng loạt · bia tổng quát gộp 6 loạt tính điểm';
+  const sheetFooter = pairMode
+    ? `Ngưỡng đạt: ${config.pass_threshold} · Tối đa chung: ${config.max_grand_total} · Xếp hạng: tổng điểm từng người`
+    : `Ngưỡng đạt: ${config.pass_threshold} · Tối đa chung: ${config.max_grand_total} · Xếp hạng: tổng điểm`;
 
   const updateRound = (roundIdx: 0 | 1, patch: Partial<RfpRoundInput>) => {
     const rounds = payload.rounds.map((r, i) => (i === roundIdx ? { ...r, ...patch } : r)) as RfpScorePayload['rounds'];
@@ -138,9 +152,9 @@ export function RfpScoreForm({ payload, configJson, computed, onChange, readOnly
       </div>
 
       <ScoreSheet
-        title="RFP — 25m Rapid Fire Pistol"
-        subtitle="7 loạt × 5 viên / đợt · bia giả lập từng loạt · bia tổng quát gộp 6 loạt tính điểm"
-        footer={`Ngưỡng đạt: ${config.pass_threshold} · Tối đa chung: ${config.max_grand_total} · Xếp hạng: tổng điểm`}
+        title={sheetTitle}
+        subtitle={sheetSubtitle}
+        footer={sheetFooter}
       >
         <ScoreSheetTable className="min-w-[960px]">
           <ScoreSheetColGroup
@@ -148,24 +162,24 @@ export function RfpScoreForm({ payload, configJson, computed, onChange, readOnly
           />
           <thead>
             <tr className="border-b border-[var(--border)] bg-[var(--gold)]/15 text-xs font-semibold text-[var(--text)]">
-              <th className="border border-[var(--border)] px-1 py-1.5" rowSpan={2}>Đợt</th>
+              <th className="border border-[var(--border)] px-1 py-1.5" rowSpan={2}>{roundHeader}</th>
               <th className="border border-[var(--border)] px-1 py-1.5" rowSpan={2}>
                 Bắn thử
                 <div className="text-[10px] font-normal text-[var(--text-muted)]">8s · không tính</div>
               </th>
-              <th className="border border-[var(--border)] px-1 py-1.5 text-center" colSpan={2}>8s</th>
-              <th className="border border-[var(--border)] px-1 py-1.5 text-center" colSpan={2}>6s</th>
-              <th className="border border-[var(--border)] px-1 py-1.5 text-center" colSpan={2}>4s</th>
+              <th className="border border-[var(--border)] px-1 py-1.5 text-center" colSpan={2}>{columnLabels[0]}</th>
+              <th className="border border-[var(--border)] px-1 py-1.5 text-center" colSpan={2}>{columnLabels[1]}</th>
+              <th className="border border-[var(--border)] px-1 py-1.5 text-center" colSpan={2}>{columnLabels[2]}</th>
               <th className="border border-[var(--border)] px-1 py-1.5" rowSpan={2}>
                 Bia
                 <div className="text-[10px] font-normal text-[var(--text-muted)]">tổng quát</div>
               </th>
-              <th className="border border-[var(--border)] px-1 py-1.5" rowSpan={2}>Tổng đợt</th>
-              <th className="border border-[var(--border)] px-1 py-1.5" rowSpan={2}>Tổng chung</th>
+              <th className="border border-[var(--border)] px-1 py-1.5" rowSpan={2}>{roundTotalLabel}</th>
+              <th className="border border-[var(--border)] px-1 py-1.5" rowSpan={2}>{grandLabel}</th>
             </tr>
             <tr className="border-b-2 border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[10px] font-semibold uppercase text-[var(--text-muted)]">
-              {STRING_COLS.map(({ label }) => (
-                <th key={label} className="border border-[var(--border)] px-0.5 py-1">{label}</th>
+              {STRING_COLS.map(({ key, label }) => (
+                <th key={key} className="border border-[var(--border)] px-0.5 py-1">{pairMode ? label.split('-')[1] : label}</th>
               ))}
             </tr>
           </thead>
@@ -180,7 +194,7 @@ export function RfpScoreForm({ payload, configJson, computed, onChange, readOnly
                     rowSpan={3}
                     className="border border-[var(--border)] bg-[var(--bg-subtle)]/80 px-2 py-1.5 text-center text-xs font-semibold text-[var(--text-muted)] align-middle"
                   >
-                    {roundIdx + 1}
+                    {pairMode ? pairMode.memberNames[roundIdx] : roundIdx + 1}
                   </td>
 
                   <ScoreSheetCell className="!px-1">
@@ -207,7 +221,7 @@ export function RfpScoreForm({ payload, configJson, computed, onChange, readOnly
                   {roundIdx === 0 ? (
                     <ScoreSheetComputed highlight rowSpan={6}>
                       <div>{String(computed?.grand_total ?? '—')}</div>
-                      <div className="mt-1 text-[10px] font-normal text-[var(--text-muted)]">Tổng chung</div>
+                      <div className="mt-1 text-[10px] font-normal text-[var(--text-muted)]">{grandLabel}</div>
                       {totalElapsed != null && (
                         <div className="mt-2 text-sm font-semibold tabular-nums">
                           {formatDurationSeconds(totalElapsed)}
@@ -288,7 +302,7 @@ export function RfpScoreForm({ payload, configJson, computed, onChange, readOnly
                   ))}
 
                   <ScoreSheetCell><span className="text-xs text-[var(--text-faint)]">—</span></ScoreSheetCell>
-                  <ScoreSheetComputed sub="tổng đợt">
+                  <ScoreSheetComputed sub={pairMode ? 'tổng' : 'tổng đợt'}>
                     {roundElapsed[roundIdx] != null ? formatDurationSeconds(roundElapsed[roundIdx]) : '—'}
                   </ScoreSheetComputed>
                 </ScoreSheetBodyRow>,
@@ -298,7 +312,9 @@ export function RfpScoreForm({ payload, configJson, computed, onChange, readOnly
         </ScoreSheetTable>
       </ScoreSheet>
 
-      <p className="text-xs text-[var(--text-muted)]">Bắn thử không tính vào tổng đợt và bia tổng quát.</p>
+      <p className="text-xs text-[var(--text-muted)]">
+        {pairMode ? 'Bắn thử không tính vào tổng và bia tổng quát.' : 'Bắn thử không tính vào tổng đợt và bia tổng quát.'}
+      </p>
 
       <div>
         <span className="mb-1 block text-xs font-medium text-[var(--text-muted)]">Ghi chú</span>

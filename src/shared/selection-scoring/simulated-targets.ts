@@ -78,7 +78,7 @@ export const TARGET_RFP25: SimulatedTargetDef = {
   nameVi: 'Bia bắn nhanh 25m Nam (RFP)',
   distance_m: 25,
   issfSection: ISSF_RFP25.section,
-  templates: ['RFP'],
+  templates: ['RFP', 'PAIR'],
   blackOuterMm: ISSF_RFP25.blackOuterMm,
   ringOuterMm: [...ISSF_RFP25.ringOuterMm],
   innerTenMm: ISSF_RFP25.innerTenMm,

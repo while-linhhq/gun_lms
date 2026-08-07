@@ -13,8 +13,9 @@ import {
   type TargetDisplayNameMap,
 } from '@shared/selection-target-assignments';
 import type { SimulatedTargetDef } from '@shared/selection-scoring/simulated-targets';
+import { SelectionScoreForm } from '@/components/selection/SelectionScoreForm';
 import { ipc } from '@/lib/ipc';
-import { Badge, Button, Card, cn, Input, Modal } from '@/components/ui';
+import { Badge, Button, Card, cn, EmptyState, Input, Modal } from '@/components/ui';
 
 type TargetsPayload = {
   assignments: TargetAssignmentMap;
@@ -28,6 +29,7 @@ type FormsPayload = {
 export function SelectionFormsCatalogTab() {
   const [renameId, setRenameId] = useState<ScoringTemplateId | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
+  const [previewId, setPreviewId] = useState<ScoringTemplateId | null>(null);
   const qc = useQueryClient();
 
   const { data: targetsData } = useQuery({
@@ -107,7 +109,11 @@ export function SelectionFormsCatalogTab() {
           const custom = !!formDisplayNames[tpl]?.trim();
           const targetCodes = defaultTargetsFor(tpl);
           return (
-            <Card key={tpl} className="flex flex-col p-4">
+            <Card
+              key={tpl}
+              className="flex cursor-pointer flex-col p-4 transition hover:border-[var(--primary)] hover:shadow-sm"
+              onClick={() => setPreviewId(tpl)}
+            >
               <div className="mb-2 flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="font-semibold">{labelOf(tpl)}</div>
@@ -185,6 +191,34 @@ export function SelectionFormsCatalogTab() {
           </div>
         ) : null}
       </Modal>
+
+      {previewId ? <FormPreviewModal templateId={previewId} onClose={() => setPreviewId(null)} /> : null}
     </div>
+  );
+}
+
+function FormPreviewModal({ templateId, onClose }: { templateId: ScoringTemplateId; onClose: () => void }) {
+  const def = SCORING_TEMPLATES[templateId];
+  const emptyPayload = useMemo(() => def.emptyPayload('{}'), [def]);
+  return (
+    <Modal open onClose={onClose} title={`Xem trước form — ${def.label}`} wide xl2>
+      <div className="overflow-x-auto">
+        {def.implemented ? (
+          <SelectionScoreForm
+            templateId={templateId}
+            configJson="{}"
+            payload={emptyPayload}
+            onChange={() => {}}
+            readOnly
+            livePreview
+          />
+        ) : (
+          <EmptyState title={`Form ${templateId} chưa hỗ trợ`} hint="Liên hệ quản trị." />
+        )}
+      </div>
+      <div className="mt-4 flex justify-end">
+        <Button variant="ghost" onClick={onClose}>Đóng</Button>
+      </div>
+    </Modal>
   );
 }

@@ -416,12 +416,45 @@ function seedSelectionTargetAssignments(db: Database.Database) {
     `);
   }
 
+  // PAIR: rebuild CHECK để nhận template PAIR (bảng cũ CHECK không có PAIR).
+  const hasPair = db.prepare(`SELECT 1 AS ok FROM selection_target_assignments WHERE template = 'PAIR' LIMIT 1`).get() as { ok: number } | undefined;
+  if (!hasPair) {
+    const rows = db.prepare(`SELECT template, target_id, updated_at FROM selection_target_assignments`).all() as Array<{
+      template: string;
+      target_id: string;
+      updated_at: string;
+    }>;
+    db.exec(`
+      CREATE TABLE selection_target_assignments_v2 (
+        template TEXT PRIMARY KEY,
+        target_id TEXT NOT NULL,
+        updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+        CHECK (template IN ('APM','SPP_S1','SPP_S2','STP','RFP','PAIR'))
+      );
+    `);
+    const ins = db.prepare(
+      `INSERT OR IGNORE INTO selection_target_assignments_v2 (template, target_id, updated_at) VALUES (?, ?, ?)`,
+    );
+    for (const row of rows) {
+      if (row.template === 'APM' || row.template === 'SPP_S1' || row.template === 'SPP_S2'
+        || row.template === 'STP' || row.template === 'RFP') {
+        ins.run(row.template, row.target_id, row.updated_at);
+      }
+    }
+    ins.run('PAIR', 'issf-rfp25', new Date().toISOString());
+    db.exec(`
+      DROP TABLE selection_target_assignments;
+      ALTER TABLE selection_target_assignments_v2 RENAME TO selection_target_assignments;
+    `);
+  }
+
   const seed = db.prepare(`INSERT OR IGNORE INTO selection_target_assignments (template, target_id) VALUES (?, ?)`);
   seed.run('APM', 'issf-ap10');
   seed.run('SPP_S1', 'issf-pp25');
   seed.run('SPP_S2', 'issf-pp25');
   seed.run('STP', 'issf-pp25');
   seed.run('RFP', 'issf-rfp25');
+  seed.run('PAIR', 'issf-rfp25');
 }
 
 /**

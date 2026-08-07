@@ -26,7 +26,7 @@ export interface NormalizedSelectionAttempt {
   exam_date: string;
   athlete_id: number;
   content_id: number;
-  template: 'APM' | 'SPP' | 'STP' | 'RFP';
+  template: 'APM' | 'SPP' | 'STP' | 'RFP' | 'PAIR';
   score: number;
   max_score: number;
   percentage: number;
