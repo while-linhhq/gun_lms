@@ -1,10 +1,9 @@
-import * as pdfjs from 'pdfjs-dist';
 import { renderAsync } from 'docx-preview';
 import * as XLSX from 'xlsx';
 import { ipc } from '@/lib/ipc';
 import { configurePdfJs, pdfDataCopy } from '@/lib/pdf-setup';
 
-configurePdfJs();
+const pdfjs = configurePdfJs();
 
 export type PlanPrintCoverInput = {
   title: string;

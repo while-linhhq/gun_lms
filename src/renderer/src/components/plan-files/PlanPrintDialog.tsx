@@ -224,6 +224,7 @@ export function PlanPrintDialog({
             <p className="text-sm text-[var(--text-muted)]">
               Xem trước sẽ gộp trang bìa, ghi chú và tài liệu đính kèm (PDF, DOCX, XLSX){' '}
               <strong className="font-semibold text-[var(--text)]">theo thứ tự</strong>, rồi mới in.
+              {' '}Hộp thoại in Windows có thể không hiện khung preview — hãy dùng «Xem trước» trong app.
             </p>
 
             <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)]/50 p-3">

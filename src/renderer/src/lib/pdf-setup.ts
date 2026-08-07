@@ -1,7 +1,10 @@
-/** Configure pdfjs-dist for Electron (main + worker toHex polyfill). */
-import * as pdfjs from 'pdfjs-dist';
+/**
+ * Configure pdfjs-dist for Electron 33.
+ * Use the legacy build (older-environment polyfills) + our desktop polyfills
+ * on both the main thread and the worker.
+ */
+import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { installDesktopPolyfills } from './desktop-polyfills';
-// Vite bundles this as a classic Worker script URL (polyfill runs inside worker).
 import pdfWorkerUrl from './pdf.worker.entry.ts?worker&url';
 
 let configured = false;
