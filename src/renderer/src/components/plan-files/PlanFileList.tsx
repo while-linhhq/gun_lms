@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { FileText, Plus, Trash2, Eye } from 'lucide-react';
+import { FileText, Plus, Trash2 } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
 import { useAppDialog } from '@/lib/app-dialog';
 import type { PlanFileRow } from '@/lib/types';
@@ -97,7 +97,8 @@ export function PlanFileList({ planId }: { planId: number | null }) {
           {files.map((f) => (
             <li
               key={f.id}
-              className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2"
+              className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 cursor-pointer hover:bg-[var(--bg-subtle)] transition-colors"
+              onClick={() => setViewId(f.id)}
             >
               <FileText size={15} className="shrink-0 text-[var(--accent)]" />
               <div className="min-w-0 flex-1">
@@ -109,17 +110,10 @@ export function PlanFileList({ planId }: { planId: number | null }) {
               </div>
               <button
                 type="button"
-                className="rounded p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text)]"
-                title="Xem"
-                onClick={() => setViewId(f.id)}
-              >
-                <Eye size={15} />
-              </button>
-              <button
-                type="button"
                 className="rounded p-1.5 text-[var(--text-muted)] hover:bg-red-50 hover:text-red-600"
                 title="Xóa"
-                onClick={() => {
+                onClick={(e) => {
+                  e.stopPropagation();
                   void (async () => {
                     if (await confirm({
                       message: `Xóa file "${f.file_name}"?`,
