@@ -1,8 +1,6 @@
 import type { SppComputed, SppEventConfig, SppScorePayload, SppSeriesInput, SppStageInput } from '../types';
 import { seriesElapsedSecondsFromNotation, sumSeriesElapsedSeconds } from '../format-time';
-import { normalizeSimShots, defaultTargetForTemplate, sumSimShotScores } from '../simulated-targets';
-
-const SPP_SIM_TARGET = defaultTargetForTemplate('SPP');
+import { normalizeSimShots, sumSimShotScores, type SimulatedTargetDef } from '../simulated-targets';
 
 export const SPP_SERIES_PER_STAGE = 6;
 export const SPP_MAX_SERIES_SCORE = 50;
@@ -56,7 +54,7 @@ function normShotTimes(row: Partial<SppSeriesInput>): string | null {
   return null;
 }
 
-function normSeries(src: unknown, n: number): SppSeriesInput[] {
+function normSeries(src: unknown, n: number, target?: SimulatedTargetDef): SppSeriesInput[] {
   const base = emptySeries(n);
   if (!Array.isArray(src)) return base;
   return base.map((b, i) => {
@@ -64,7 +62,7 @@ function normSeries(src: unknown, n: number): SppSeriesInput[] {
     if (!row || typeof row !== 'object') return b;
     const r = row as Partial<SppSeriesInput>;
     const shot_times = normShotTimes(r);
-    const sim_shots = normalizeSimShots(r.sim_shots, SPP_SIM_TARGET);
+    const sim_shots = normalizeSimShots(r.sim_shots, target);
     const fromSimScore = sumSimShotScores(sim_shots);
     return {
       score: fromSimScore ?? (r.score != null && !Number.isNaN(Number(r.score)) ? Number(r.score) : null),
@@ -77,15 +75,19 @@ function normSeries(src: unknown, n: number): SppSeriesInput[] {
   });
 }
 
-export function normalizeSppPayload(raw: unknown, seriesPerStage = SPP_SERIES_PER_STAGE): SppScorePayload {
+export function normalizeSppPayload(
+  raw: unknown,
+  seriesPerStage = SPP_SERIES_PER_STAGE,
+  target?: SimulatedTargetDef,
+): SppScorePayload {
   const base = emptySppPayload(seriesPerStage);
   if (!raw || typeof raw !== 'object') return base;
   const obj = raw as Partial<SppScorePayload>;
   const stages = obj.stages;
   return {
     stages: [
-      { series: normSeries(stages?.[0]?.series, seriesPerStage) },
-      { series: normSeries(stages?.[1]?.series, seriesPerStage) },
+      { series: normSeries(stages?.[0]?.series, seriesPerStage, target) },
+      { series: normSeries(stages?.[1]?.series, seriesPerStage, target) },
     ],
     note: typeof obj.note === 'string' ? obj.note : null,
   };

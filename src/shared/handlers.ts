@@ -33,6 +33,12 @@ import { getTemplate } from './selection-scoring/registry';
 import { seedCompetitionEventsIfEmpty } from './selection-scoring/seed-events';
 import { seedSelectionHierarchyIfEmpty } from './selection-scoring/seed-hierarchy';
 import { normalizeSelectionAttempt } from './selection-scoring/analytics';
+import {
+  resolveTemplateTarget,
+  TEMPLATE_TARGET_IDS,
+  type TargetAssignmentMap,
+} from './selection-target-assignments';
+import { getSimulatedTarget } from './selection-scoring/simulated-targets';
 import { buildAnalyticsAlerts, median, validateAlertSettings, type AnalyticsAlert, type AnalyticsSkillGroup, type AlertSettingsInput } from './athlete-analytics';
 import { normalizeAthleteTagName, validateAthleteTagColor, validateAthleteTagName, validateTagIds } from './athlete-tags';
 import { listGunFieldSuggestions, upsertGunFieldSuggestions } from './gun-field-suggestions';
@@ -69,6 +75,20 @@ export type HandlerMap = Record<string, (...args: any[]) => any>;
 // ------------------------------------------------------------------
 export function createHandlers(db: DbLike): HandlerMap {
   const h: HandlerMap = {};
+
+  // Per-form simulated target assignment (global, table selection_target_assignments).
+  let cachedAssignment: TargetAssignmentMap | null = null;
+  const assignmentMap = (): TargetAssignmentMap => {
+    if (cachedAssignment) return cachedAssignment;
+    const rows = db.prepare(`SELECT template, target_id FROM selection_target_assignments`).all() as { template: string; target_id: string }[];
+    cachedAssignment = rows.reduce((m, r) => {
+      m[r.template as keyof TargetAssignmentMap] = r.target_id;
+      return m;
+    }, {} as TargetAssignmentMap);
+    return cachedAssignment;
+  };
+  const assignedForTemplate = (templateId: keyof TargetAssignmentMap) =>
+    resolveTemplateTarget(templateId, assignmentMap());
 
   type TagRow = { id: number; athlete_id: number; name: string; color: string; is_active: number };
   type EvaluationTagRow = { id: number; name: string; color: string; is_active: boolean };
@@ -1314,7 +1334,11 @@ export function createHandlers(db: DbLike): HandlerMap {
     const tpl = getTemplate(meta.scoring_template);
     if (!tpl) throw new Error('Template chấm điểm không hợp lệ');
 
-    const normalized = tpl.normalizePayload(payload, meta.config_json);
+    const normalized = tpl.normalizePayload(
+      payload,
+      meta.config_json,
+      assignedForTemplate(meta.scoring_template as keyof TargetAssignmentMap),
+    );
     const computed = computeScoreSheet(meta.scoring_template, normalized, meta.config_json);
     if (passOverride?.pass_override !== undefined
       && passOverride.pass_override !== null
@@ -3359,6 +3383,22 @@ export function createHandlers(db: DbLike): HandlerMap {
       entries.forEach((entry) => statement.run(entry.skill_group, entry.decline_streak_count, entry.below_group_median_percentage, entry.attendance_threshold_percentage));
     })();
     return settingsWithUpdatedAt();
+  };
+
+  h['selectionTargets:get'] = () => ({ assignments: assignmentMap() });
+
+  h['selectionTargets:set'] = (templateId: unknown, targetId: unknown) => {
+    if (!TEMPLATE_TARGET_IDS.includes(templateId as (typeof TEMPLATE_TARGET_IDS)[number])) {
+      throw new Error('Template không hợp lệ');
+    }
+    if (!getSimulatedTarget(String(targetId))) throw new Error('Bia không tồn tại');
+    db.prepare(`
+      INSERT INTO selection_target_assignments (template, target_id, updated_at)
+      VALUES (?, ?, CURRENT_TIMESTAMP)
+      ON CONFLICT(template) DO UPDATE SET target_id = excluded.target_id, updated_at = CURRENT_TIMESTAMP
+    `).run(templateId, String(targetId));
+    cachedAssignment = null;
+    return h['selectionTargets:get']();
   };
 
   h['analytics:athleteProfile'] = (payload: { athlete_id: number; content_id: number; compare_athlete_ids?: number[] }) => {

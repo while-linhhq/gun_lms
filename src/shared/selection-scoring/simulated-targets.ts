@@ -415,6 +415,27 @@ export function scoreFromNorm(
 
 
 
+/** Score one shot: integer ISSF for pistol/AP faces, decimal 0.0–10.9 for rifle50. */
+export function scoreShotOnTarget(
+
+  t: SimulatedTargetDef,
+
+  nx: number,
+
+  ny: number,
+
+): { score: number; innerTen: boolean } {
+
+  return t.kind === 'rifle50'
+
+    ? { score: scoreDecimalFromNorm(t, nx, ny), innerTen: false }
+
+    : scoreFromNorm(t, nx, ny);
+
+}
+
+
+
 export function rescoreSimShots(
 
   t: SimulatedTargetDef,
@@ -427,7 +448,7 @@ export function rescoreSimShots(
 
   return shots.map((s) => {
 
-    const { score, innerTen } = scoreFromNorm(t, s.nx, s.ny);
+    const { score, innerTen } = scoreShotOnTarget(t, s.nx, s.ny);
 
     return { ...s, score, innerTen };
 
@@ -477,7 +498,7 @@ export function normalizeSimShots(
 
     if (target) {
 
-      const scored = scoreFromNorm(target, base.nx, base.ny);
+      const scored = scoreShotOnTarget(target, base.nx, base.ny);
 
       out.push({ ...base, score: scored.score, innerTen: scored.innerTen });
 

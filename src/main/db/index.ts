@@ -111,6 +111,7 @@ function runMigrations(db: Database.Database) {
   backfillSessionScheduleEvents(db);
   backfillScoreForms(db);
   migrateSelectionExamsPhase2(db);
+  seedSelectionTargetAssignments(db);
   seedDefaultAmmoPlanTemplates(db as unknown as DbLike);
 
   if (!isCompatibleSchema(db)) {
@@ -335,6 +336,22 @@ function ensureSessionEquipmentTable(db: Database.Database) {
     );
     CREATE INDEX IF NOT EXISTS idx_sess_eq_session ON session_equipment(session_id);
   `);
+}
+
+function seedSelectionTargetAssignments(db: Database.Database) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS selection_target_assignments (
+      template TEXT PRIMARY KEY,
+      target_id TEXT NOT NULL,
+      updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+      CHECK (template IN ('APM','SPP','STP','RFP'))
+    );
+  `);
+  const ins = db.prepare(`INSERT OR IGNORE INTO selection_target_assignments (template, target_id) VALUES (?, ?)`);
+  ins.run('APM', 'issf-ap10');
+  ins.run('SPP', 'issf-pp25');
+  ins.run('STP', 'issf-pp25');
+  ins.run('RFP', 'issf-rfp25');
 }
 
 function migrateSelectionExamsPhase2(db: Database.Database) {

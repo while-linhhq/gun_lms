@@ -5,9 +5,7 @@ import {
   elapsedSecondsToShotTimes,
 } from '../format-time';
 import { buildApmShotScores } from '../apm-ranking';
-import { normalizeSimShots, defaultTargetForTemplate, sumSimShotScores, countSimInnerTens } from '../simulated-targets';
-
-const APM_SIM_TARGET = defaultTargetForTemplate('APM');
+import { normalizeSimShots, sumSimShotScores, countSimInnerTens, type SimulatedTargetDef } from '../simulated-targets';
 
 export const APM_SERIES_COUNT = 6;
 export const APM_MAX_SERIES_SCORE = 100;
@@ -65,6 +63,7 @@ function normShotTimes(row: Partial<ApmSeriesInput>): string | null {
 export function normalizeApmPayload(
   raw: unknown,
   seriesCount = APM_SERIES_COUNT,
+  target?: SimulatedTargetDef,
 ): ApmScorePayload {
   const base = emptyApmPayload(seriesCount);
   if (!raw || typeof raw !== 'object') return base;
@@ -73,7 +72,7 @@ export function normalizeApmPayload(
     ? {
         target_image: typeof obj.trial.target_image === 'string' ? obj.trial.target_image : null,
         target_image_crop: typeof obj.trial.target_image_crop === 'string' ? obj.trial.target_image_crop : null,
-        sim_shots: normalizeSimShots((obj.trial as { sim_shots?: unknown }).sim_shots, APM_SIM_TARGET),
+        sim_shots: normalizeSimShots((obj.trial as { sim_shots?: unknown }).sim_shots, target),
         note: typeof obj.trial.note === 'string' ? obj.trial.note : null,
       }
     : base.trial;
@@ -83,7 +82,7 @@ export function normalizeApmPayload(
     if (!src || typeof src !== 'object') return base.series[i];
     const row = src as Partial<ApmSeriesInput>;
     const shot_times = normShotTimes(row);
-    const sim_shots = normalizeSimShots(row.sim_shots, APM_SIM_TARGET);
+    const sim_shots = normalizeSimShots(row.sim_shots, target);
     const fromSimScore = sumSimShotScores(sim_shots);
     const fromSimInner = countSimInnerTens(sim_shots);
     return {

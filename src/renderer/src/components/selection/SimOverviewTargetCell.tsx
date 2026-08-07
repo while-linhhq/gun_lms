@@ -3,11 +3,11 @@ import { useState } from 'react';
 import { LayoutGrid } from 'lucide-react';
 import type { ScoringTemplateId, SimShotMark } from '@shared/selection-scoring/types';
 import {
-  defaultTargetForTemplate,
-  scoreFromNorm,
+  scoreShotOnTarget,
   sumSimShotScores,
 } from '@shared/selection-scoring/simulated-targets';
 import { SimulatedTargetFace } from '@/components/selection/SimulatedTargetFace';
+import { useSimTargetAssignment } from '@/lib/sim-target-assignment';
 import { Badge, Button, Modal, cn } from '@/components/ui';
 
 interface Props {
@@ -24,10 +24,10 @@ export function SimOverviewTargetCell({
   className,
 }: Props) {
   const [open, setOpen] = useState(false);
-  const target = defaultTargetForTemplate(templateId);
+  const target = useSimTargetAssignment(templateId);
   const has = shots.length > 0;
   const sum = sumSimShotScores(shots) ?? 0;
-  const innerTens = shots.filter((s) => scoreFromNorm(target, s.nx, s.ny).innerTen).length;
+  const innerTens = shots.filter((s) => scoreShotOnTarget(target, s.nx, s.ny).innerTen).length;
 
   return (
     <>

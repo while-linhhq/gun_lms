@@ -1,12 +1,20 @@
-// Catalog tab: list standard targets + practice face.
+// Catalog tab: list standard targets + practice face + assign target per form.
 import { useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   SIMULATED_TARGETS,
+  defaultTargetForTemplate,
   type SimulatedTargetDef,
 } from '@shared/selection-scoring/simulated-targets';
+import {
+  TEMPLATE_TARGET_IDS,
+  DEFAULT_TARGET_ASSIGNMENTS,
+  type TargetAssignmentMap,
+} from '@shared/selection-target-assignments';
 import type { SimShotMark } from '@shared/selection-scoring/types';
 import { SimulatedTargetFace } from '@/components/selection/SimulatedTargetFace';
-import { Badge, Card, cn } from '@/components/ui';
+import { ipc } from '@/lib/ipc';
+import { Badge, Card, cn, Select } from '@/components/ui';
 
 const TEMPLATE_LABEL: Record<string, string> = {
   APM: 'APM · 10m hơi',
@@ -18,10 +26,26 @@ const TEMPLATE_LABEL: Record<string, string> = {
 export function SelectionTargetsTab() {
   const [activeId, setActiveId] = useState(SIMULATED_TARGETS[0]?.id ?? '');
   const [practice, setPractice] = useState<SimShotMark[]>([]);
+  const qc = useQueryClient();
+  const { data } = useQuery({
+    queryKey: ['selectionTargets', 'get'],
+    queryFn: () => ipc<{ assignments: TargetAssignmentMap }>('selectionTargets:get'),
+    staleTime: 30_000,
+  });
+  const assignments = data?.assignments ?? {};
   const active: SimulatedTargetDef | undefined = useMemo(
     () => SIMULATED_TARGETS.find((t) => t.id === activeId) ?? SIMULATED_TARGETS[0],
     [activeId],
   );
+
+  const setAssignment = async (tpl: string, targetId: string) => {
+    try {
+      await ipc('selectionTargets:set', tpl, targetId);
+      await qc.invalidateQueries({ queryKey: ['selectionTargets'] });
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Không lưu được gán bia');
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -69,15 +93,35 @@ export function SelectionTargetsTab() {
           </div>
 
           <Card className="p-4">
-            <h3 className="mb-2 text-sm font-semibold">Form → bia</h3>
-            <table className="w-full text-sm">
-              <tbody className="divide-y divide-[var(--border)]">
-                <tr><td className="py-2 font-medium">APM</td><td className="py-2 text-[var(--text-muted)]">AP10 · GTR 6.3.4.6</td></tr>
-                <tr><td className="py-2 font-medium">SPP / STP</td><td className="py-2 text-[var(--text-muted)]">PP25 · GTR 6.3.4.5</td></tr>
-                <tr><td className="py-2 font-medium">RFP</td><td className="py-2 text-[var(--text-muted)]">RFP25 · GTR 6.3.4.4</td></tr>
-                <tr><td className="py-2 font-medium">RIF (Súng trường)</td><td className="py-2 text-[var(--text-muted)]">RIF50 · GTR 6.3.4.1</td></tr>
-              </tbody>
-            </table>
+            <h3 className="mb-1 text-sm font-semibold">Gán bia cho form điểm</h3>
+            <p className="mb-3 text-xs text-[var(--text-muted)]">
+              Bia gán sẽ dùng khi chấm trên form tương ứng ở mọi kỳ thi. Bia RIF50 chấm điểm thập phân (.0–.9).
+            </p>
+            <div className="space-y-2">
+              {TEMPLATE_TARGET_IDS.map((tpl) => {
+                const current = assignments[tpl] ?? DEFAULT_TARGET_ASSIGNMENTS[tpl];
+                const isDefault = current === defaultTargetForTemplate(tpl).id;
+                return (
+                  <div key={tpl} className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-medium">{TEMPLATE_LABEL[tpl] ?? tpl}</span>
+                      {isDefault ? (
+                        <Badge color="gray" className="text-[10px]">mặc định</Badge>
+                      ) : null}
+                    </div>
+                    <Select
+                      value={current}
+                      onChange={(e) => setAssignment(tpl, e.target.value)}
+                      className="max-w-[280px]"
+                    >
+                      {SIMULATED_TARGETS.map((t) => (
+                        <option key={t.id} value={t.id}>{t.nameVi}</option>
+                      ))}
+                    </Select>
+                  </div>
+                );
+              })}
+            </div>
           </Card>
         </div>
 

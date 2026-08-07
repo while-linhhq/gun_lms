@@ -2,8 +2,7 @@
 import { useMemo, useRef, type MouseEvent } from 'react';
 import {
   type SimulatedTargetDef,
-  scoreFromNorm,
-  scoreDecimalFromNorm,
+  scoreShotOnTarget,
   pelletRadiusSvg,
 } from '@shared/selection-scoring/simulated-targets';
 import type { SimShotMark } from '@shared/selection-scoring/types';
@@ -33,15 +32,9 @@ interface SimulatedTargetFaceProps {
   maxShots?: number;
 }
 
-function scoreShot(t: SimulatedTargetDef, nx: number, ny: number): { score: number; innerTen: boolean } {
-  return t.kind === 'rifle50'
-    ? { score: scoreDecimalFromNorm(t, nx, ny), innerTen: false }
-    : scoreFromNorm(t, nx, ny);
-}
-
 function rescoreShots(target: SimulatedTargetDef, shots: SimShotMark[]): SimShotMark[] {
   return shots.map((s) => {
-    const { score, innerTen } = scoreShot(target, s.nx, s.ny);
+    const { score, innerTen } = scoreShotOnTarget(target, s.nx, s.ny);
     return { ...s, score, innerTen };
   });
 }
@@ -78,7 +71,7 @@ export function SimulatedTargetFace({
   const displaySize = size ?? (canEdit ? TARGET_SCORING_SIZE : TARGET_DISPLAY_SIZE);
 
   const liveSum = useMemo(
-    () => shots.reduce((a, s) => a + scoreShot(target, s.nx, s.ny).score, 0),
+    () => shots.reduce((a, s) => a + scoreShotOnTarget(target, s.nx, s.ny).score, 0),
     [shots, target],
   );
 
@@ -110,7 +103,7 @@ export function SimulatedTargetFace({
       return;
     }
     if (!onShotsChange) return;
-    const { score, innerTen } = scoreShot(target, nx, ny);
+    const { score, innerTen } = scoreShotOnTarget(target, nx, ny);
     pushShots([...shots, {
       id: `${Date.now()}-${shots.length}`,
       nx,
@@ -121,7 +114,7 @@ export function SimulatedTargetFace({
   };
 
   const drawn = shots.map((s) => {
-    const scored = scoreShot(target, s.nx, s.ny);
+    const scored = scoreShotOnTarget(target, s.nx, s.ny);
     const pt = normToSvg(s.nx, s.ny);
     return { ...s, ...pt, score: scored.score, innerTen: scored.innerTen };
   });
@@ -226,8 +219,8 @@ export function SimulatedTargetFace({
           </span>
           <span className="tabular-nums">
             {shots.length} phát · Σ {issfRifle ? liveSum.toFixed(1) : liveSum}
-            {shots.some((s) => scoreShot(target, s.nx, s.ny).innerTen)
-              ? ` · X ${shots.filter((s) => scoreShot(target, s.nx, s.ny).innerTen).length}`
+            {shots.some((s) => scoreShotOnTarget(target, s.nx, s.ny).innerTen)
+              ? ` · X ${shots.filter((s) => scoreShotOnTarget(target, s.nx, s.ny).innerTen).length}`
               : ''}
           </span>
         </div>

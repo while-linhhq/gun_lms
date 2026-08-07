@@ -6,9 +6,7 @@ import type {
   RfpStringSlot,
 } from '../types';
 import { seriesElapsedSecondsFromNotation, sumSeriesElapsedSeconds } from '../format-time';
-import { normalizeSimShots, defaultTargetForTemplate, sumSimShotScores } from '../simulated-targets';
-
-const RFP_SIM_TARGET = defaultTargetForTemplate('RFP');
+import { normalizeSimShots, sumSimShotScores, type SimulatedTargetDef } from '../simulated-targets';
 
 export const RFP_MAX_GRAND_TOTAL = 600;
 
@@ -73,20 +71,20 @@ function withSlotTiming(slot: RfpStringSlot, row: { shot_times?: unknown }): Rfp
   };
 }
 
-function normSlotFromLegacy(score: unknown, sim?: unknown): RfpStringSlot {
+function normSlotFromLegacy(score: unknown, sim?: unknown, target?: SimulatedTargetDef): RfpStringSlot {
   const s = score != null && !Number.isNaN(Number(score)) ? Number(score) : null;
-  const sim_shots = normalizeSimShots(sim, RFP_SIM_TARGET);
+  const sim_shots = normalizeSimShots(sim, target);
   if (sim_shots?.length) {
     return { score: sumSimShotScores(sim_shots), sim_shots, shot_times: null, elapsed_seconds: null };
   }
   return { score: s, sim_shots: null, shot_times: null, elapsed_seconds: null };
 }
 
-function normSlot(src: unknown): RfpStringSlot {
+function normSlot(src: unknown, target?: SimulatedTargetDef): RfpStringSlot {
   if (!isStringSlot(src)) {
-    return normSlotFromLegacy(src, undefined);
+    return normSlotFromLegacy(src, undefined, target);
   }
-  const sim_shots = normalizeSimShots(src.sim_shots, RFP_SIM_TARGET);
+  const sim_shots = normalizeSimShots(src.sim_shots, target);
   const score = src.score != null && !Number.isNaN(Number(src.score)) ? Number(src.score) : null;
   const base = sim_shots?.length
     ? { score: sumSimShotScores(sim_shots), sim_shots }
@@ -94,21 +92,21 @@ function normSlot(src: unknown): RfpStringSlot {
   return withSlotTiming(base, src);
 }
 
-function normPhaseSlots(src: unknown): RfpRoundInput['s8'] {
+function normPhaseSlots(src: unknown, target?: SimulatedTargetDef): RfpRoundInput['s8'] {
   const base = emptyPhaseSlots();
   if (!src || typeof src !== 'object') return base;
   const p = src as { l1?: unknown; l2?: unknown };
   if (isStringSlot(p.l1) || isStringSlot(p.l2)) {
-    return { l1: normSlot(p.l1), l2: normSlot(p.l2) };
+    return { l1: normSlot(p.l1, target), l2: normSlot(p.l2, target) };
   }
   const legacy = p as { l1?: number | null; l2?: number | null };
   return {
-    l1: normSlotFromLegacy(legacy.l1),
-    l2: normSlotFromLegacy(legacy.l2),
+    l1: normSlotFromLegacy(legacy.l1, undefined, target),
+    l2: normSlotFromLegacy(legacy.l2, undefined, target),
   };
 }
 
-function normRound(src: unknown): RfpRoundInput {
+function normRound(src: unknown, target?: SimulatedTargetDef): RfpRoundInput {
   const base = emptyRound();
   if (!src || typeof src !== 'object') return base;
   const r = src as Partial<RfpRoundInput> & {
@@ -118,32 +116,32 @@ function normRound(src: unknown): RfpRoundInput {
     s4?: unknown;
   };
 
-  const legacyRoundSim = normalizeSimShots(r.sim_shots, RFP_SIM_TARGET);
+  const legacyRoundSim = normalizeSimShots(r.sim_shots, target);
 
   let trial: RfpStringSlot;
   if (isStringSlot(r.trial)) {
-    trial = normSlot(r.trial);
+    trial = normSlot(r.trial, target);
   } else {
     const trialScore = r.trial && typeof r.trial === 'object' && 'score' in r.trial
       ? (r.trial as { score?: number | null }).score
       : null;
-    trial = normSlotFromLegacy(trialScore, legacyRoundSim);
+    trial = normSlotFromLegacy(trialScore, legacyRoundSim, target);
   }
 
   return {
     trial,
-    s8: normPhaseSlots(r.s8),
-    s6: normPhaseSlots(r.s6),
-    s4: normPhaseSlots(r.s4),
+    s8: normPhaseSlots(r.s8, target),
+    s6: normPhaseSlots(r.s6, target),
+    s4: normPhaseSlots(r.s4, target),
   };
 }
 
-export function normalizeRfpPayload(raw: unknown): RfpScorePayload {
+export function normalizeRfpPayload(raw: unknown, target?: SimulatedTargetDef): RfpScorePayload {
   const base = emptyRfpPayload();
   if (!raw || typeof raw !== 'object') return base;
   const obj = raw as Partial<RfpScorePayload>;
   return {
-    rounds: [normRound(obj.rounds?.[0]), normRound(obj.rounds?.[1])],
+    rounds: [normRound(obj.rounds?.[0], target), normRound(obj.rounds?.[1], target)],
     note: typeof obj.note === 'string' ? obj.note : null,
   };
 }

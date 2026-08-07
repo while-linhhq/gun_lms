@@ -30,6 +30,7 @@ const SPECIAL_MUTATING_CHANNELS = new Set([
   'selectionExams:createForContent',
   'selectionExams:createWithParticipants',
   'analytics:alertSettings:update',
+  'selectionTargets:set',
   'athleteTags:archive',
   'sessionRecords:saveBatch',
 ]);

@@ -2,13 +2,11 @@ import type { StpComputed, StpEventConfig, StpScorePayload, StpSeriesInput } fro
 import { seriesElapsedSecondsFromNotation, sumSeriesElapsedSeconds } from '../format-time';
 import {
   countSimInnerTens,
-  defaultTargetForTemplate,
   normalizeSimShots,
   sumSimShotScores,
   scoreDecimalFromNorm,
+  type SimulatedTargetDef,
 } from '../simulated-targets';
-
-const STP_SIM_TARGET = defaultTargetForTemplate('STP');
 
 export const STP_SERIES_PER_PHASE = 4;
 export const STP_MAX_SERIES_SCORE = 50;
@@ -78,24 +76,23 @@ export function emptyStpPayload(n = STP_SERIES_PER_PHASE): StpScorePayload {
   };
 }
 
-function decimalTotalFromShots(raw: unknown): number | null {
-  const shots = normalizeSimShots(raw, STP_SIM_TARGET);
+function decimalTotalFromShots(raw: unknown, target?: SimulatedTargetDef): number | null {
+  const shots = normalizeSimShots(raw, target);
   if (!shots?.length) return null;
-  const sum = shots.reduce(
-    (acc, s) => acc + scoreDecimalFromNorm(STP_SIM_TARGET, s.nx, s.ny),
-    0,
-  );
+  const sum = target
+    ? shots.reduce((acc, s) => acc + scoreDecimalFromNorm(target, s.nx, s.ny), 0)
+    : shots.reduce((acc, s) => acc + (s.score ?? 0), 0);
   return Math.round(sum * 10) / 10;
 }
 
-function normSeriesRow(row: Partial<StpSeriesInput>): StpSeriesInput {
-  const sim_shots = normalizeSimShots(row.sim_shots, STP_SIM_TARGET);
+function normSeriesRow(row: Partial<StpSeriesInput>, target?: SimulatedTargetDef): StpSeriesInput {
+  const sim_shots = normalizeSimShots(row.sim_shots, target);
   const fromSimScore = sumSimShotScores(sim_shots);
   const fromSimTens = countSimInnerTens(sim_shots);
   const shot_times = typeof row.shot_times === 'string' && row.shot_times.trim()
     ? row.shot_times.trim()
     : null;
-  const decimal_total = decimalTotalFromShots(sim_shots)
+  const decimal_total = decimalTotalFromShots(sim_shots, target)
     ?? (row.decimal_total != null && !Number.isNaN(Number(row.decimal_total))
       ? Number(row.decimal_total)
       : null);
@@ -112,36 +109,40 @@ function normSeriesRow(row: Partial<StpSeriesInput>): StpSeriesInput {
   };
 }
 
-function normPhase(src: unknown, n: number): StpSeriesInput[] {
+function normPhase(src: unknown, n: number, target?: SimulatedTargetDef): StpSeriesInput[] {
   const base = emptyPhase(n);
   if (!Array.isArray(src)) return base;
   return base.map((b, i) => {
     const row = src[i];
     if (!row || typeof row !== 'object') return b;
-    return normSeriesRow(row as Partial<StpSeriesInput>);
+    return normSeriesRow(row as Partial<StpSeriesInput>, target);
   });
 }
 
-export function normalizeStpPayload(raw: unknown, n = STP_SERIES_PER_PHASE): StpScorePayload {
+export function normalizeStpPayload(
+  raw: unknown,
+  n = STP_SERIES_PER_PHASE,
+  target?: SimulatedTargetDef,
+): StpScorePayload {
   const base = emptyStpPayload(n);
   if (!raw || typeof raw !== 'object') return base;
   const obj = raw as Partial<StpScorePayload>;
   const trialRaw = obj.trial && typeof obj.trial === 'object' ? obj.trial : null;
-  const trialShots = trialRaw ? normalizeSimShots(trialRaw.sim_shots, STP_SIM_TARGET) : null;
+  const trialShots = trialRaw ? normalizeSimShots(trialRaw.sim_shots, target) : null;
   const trialScore = trialShots
     ? sumSimShotScores(trialShots)
     : (trialRaw?.score != null ? Number(trialRaw.score) : null);
   const trial = {
     score: trialScore != null && !Number.isNaN(trialScore) ? trialScore : null,
     sim_shots: trialShots,
-    decimal_total: decimalTotalFromShots(trialShots)
+    decimal_total: decimalTotalFromShots(trialShots, target)
       ?? (trialRaw?.decimal_total != null ? Number(trialRaw.decimal_total) : null),
   };
   return {
     trial,
-    phase1: normPhase(obj.phase1, n),
-    phase2: normPhase(obj.phase2, n),
-    phase3: normPhase(obj.phase3, n),
+    phase1: normPhase(obj.phase1, n, target),
+    phase2: normPhase(obj.phase2, n, target),
+    phase3: normPhase(obj.phase3, n, target),
     note: typeof obj.note === 'string' ? obj.note : null,
   };
 }
@@ -179,6 +180,6 @@ export function computeStp(payload: StpScorePayload, config: StpEventConfig): St
   };
 }
 
-export function withScoresFromSimShots(row: StpSeriesInput): StpSeriesInput {
-  return normSeriesRow(row);
+export function withScoresFromSimShots(row: StpSeriesInput, target?: SimulatedTargetDef): StpSeriesInput {
+  return normSeriesRow(row, target);
 }

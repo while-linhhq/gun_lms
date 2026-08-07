@@ -3,13 +3,13 @@ import { useState } from 'react';
 import { Crosshair } from 'lucide-react';
 import type { ScoringTemplateId, SimShotMark } from '@shared/selection-scoring/types';
 import {
-  defaultTargetForTemplate,
   sumSimShotScores,
   countSimInnerTens,
-  scoreFromNorm,
+  scoreShotOnTarget,
   rescoreSimShots,
 } from '@shared/selection-scoring/simulated-targets';
 import { SimulatedTargetFace } from '@/components/selection/SimulatedTargetFace';
+import { useSimTargetAssignment } from '@/lib/sim-target-assignment';
 import { Badge, Button, Modal, cn } from '@/components/ui';
 
 interface SimTargetCellProps {
@@ -41,7 +41,7 @@ export function SimTargetCell({
 }: SimTargetCellProps) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<SimShotMark[]>([]);
-  const target = defaultTargetForTemplate(templateId);
+  const target = useSimTargetAssignment(templateId);
   const list = shots ?? [];
   const sum = sumSimShotScores(list);
   const has = list.length > 0;
@@ -52,7 +52,7 @@ export function SimTargetCell({
   };
 
   const draftSum = draft.reduce(
-    (a, s) => a + scoreFromNorm(target, s.nx, s.ny).score,
+    (a, s) => a + scoreShotOnTarget(target, s.nx, s.ny).score,
     0,
   );
 
@@ -109,7 +109,7 @@ export function SimTargetCell({
             <span className="text-[var(--text-muted)]">{target.name}</span>
             <span className="tabular-nums font-semibold">
               {draft.length} phát · Σ {draftSum}
-              {withInnerTens ? ` · X ${draft.filter((s) => scoreFromNorm(target, s.nx, s.ny).innerTen).length}` : ''}
+              {withInnerTens ? ` · X ${draft.filter((s) => scoreShotOnTarget(target, s.nx, s.ny).innerTen).length}` : ''}
             </span>
           </div>
           <p className="text-xs text-[var(--text-muted)]">

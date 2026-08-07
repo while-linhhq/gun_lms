@@ -330,6 +330,24 @@ export async function installBrowserMock(): Promise<void> {
     console.warn('[browser-mock] seedDefaultAmmoPlanTemplates skipped', err);
   }
 
+  try {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS selection_target_assignments (
+        template TEXT PRIMARY KEY,
+        target_id TEXT NOT NULL,
+        updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+        CHECK (template IN ('APM','SPP','STP','RFP'))
+      );
+    `);
+    db.run(`INSERT OR IGNORE INTO selection_target_assignments (template, target_id) VALUES (?, ?)`, ['APM', 'issf-ap10']);
+    db.run(`INSERT OR IGNORE INTO selection_target_assignments (template, target_id) VALUES (?, ?)`, ['SPP', 'issf-pp25']);
+    db.run(`INSERT OR IGNORE INTO selection_target_assignments (template, target_id) VALUES (?, ?)`, ['STP', 'issf-pp25']);
+    db.run(`INSERT OR IGNORE INTO selection_target_assignments (template, target_id) VALUES (?, ?)`, ['RFP', 'issf-rfp25']);
+    schemaMigrationChanged = true;
+  } catch (err) {
+    console.warn('[browser-mock] selection_target_assignments seed skipped', err);
+  }
+
   function addMissingColumn(table: string, column: string, def: string) {
     const info = db.exec(`PRAGMA table_info(${table})`);
     if (!info.length) return;
