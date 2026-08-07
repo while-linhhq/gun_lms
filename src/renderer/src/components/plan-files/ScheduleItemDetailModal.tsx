@@ -4,7 +4,7 @@ import { Badge, Button, Input, Label, Modal, Select, Textarea } from '@/componen
 import { DatePicker } from '@/components/DatePicker';
 import type { ResourceRow, TrainingPlanRow } from '@/lib/types';
 import type { SimShotMark } from '@shared/selection-scoring/types';
-import { SIMULATED_TARGETS, getSimulatedTarget } from '@shared/selection-scoring/simulated-targets';
+import { SIMULATED_TARGETS, getSimulatedTarget, usesDecimalScoring } from '@shared/selection-scoring/simulated-targets';
 import { SimulatedTargetFace } from '@/components/selection/SimulatedTargetFace';
 import { TimeSelect } from './TimeSelect';
 
@@ -267,14 +267,14 @@ function TargetDraftBody({
 }) {
   const update = (patch: Partial<typeof draft>) => onChange({ ...draft, ...patch });
   const target = getSimulatedTarget(draft.targetId);
-  const footerRef = useRef<HTMLDivElement>(null);
-  const [showNotes, setShowNotes] = useState(false);
-  const [faceMaxH, setFaceMaxH] = useState(280);
+  const faceWrapRef = useRef<HTMLDivElement>(null);
+  const [faceMax, setFaceMax] = useState({ w: 999, h: 280 });
   useEffect(() => {
-    const el = footerRef.current;
+    const el = faceWrapRef.current;
     if (!el) return;
     const ro = new ResizeObserver(() => {
-      setFaceMaxH(Math.max(160, Math.round(el.getBoundingClientRect().height)));
+      const r = el.getBoundingClientRect();
+      setFaceMax({ w: Math.max(120, Math.round(r.width)), h: Math.max(120, Math.round(r.height)) });
     });
     ro.observe(el);
     return () => ro.disconnect();
@@ -305,7 +305,7 @@ function TargetDraftBody({
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col items-center overflow-hidden py-1">
+      <div ref={faceWrapRef} className="flex min-h-0 flex-1 flex-col items-center overflow-hidden py-1">
         {target && (
           <SimulatedTargetFace
             target={target}
@@ -313,29 +313,23 @@ function TargetDraftBody({
             onShotsChange={(shots) => update({ shots })}
             interactive
             fill
-            maxHeight={faceMaxH}
+            maxWidth={faceMax.w}
+            maxHeight={Math.max(160, faceMax.h - (target && usesDecimalScoring(target) ? 56 : 0))}
           />
         )}
       </div>
 
-      <div ref={footerRef} className="flex shrink-0 items-center justify-between gap-2 pt-2">
+      <div className="flex shrink-0 items-center justify-between gap-2 pt-2">
         <span className="text-xs text-[var(--text-muted)]">
           {draft.shots.length} phát · {draft.shots.filter((s) => s.innerTen).length} X ·{' '}
           Tổng {draft.shots.reduce((s, sh) => s + sh.score, 0).toFixed(1)}
         </span>
-        <Button variant="ghost" onClick={() => setShowNotes((v) => !v)}>
-          {showNotes ? 'Ẩn ghi chú' : 'Ghi chú'}
-        </Button>
       </div>
 
-      {showNotes && (
-        <Textarea
-          className="shrink-0"
-          rows={2}
-          value={draft.notes}
-          onChange={(e) => update({ notes: e.target.value })}
-        />
-      )}
+      <div className="shrink-0">
+        <Label>Ghi chú</Label>
+        <Textarea rows={2} value={draft.notes} onChange={(e) => update({ notes: e.target.value })} />
+      </div>
     </div>
   );
 }
