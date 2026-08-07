@@ -1,7 +1,16 @@
-import { app, shell, BrowserWindow } from 'electron';
+import { app, shell, BrowserWindow, ipcMain, dialog } from 'electron';
 import path from 'node:path';
+import fs from 'node:fs';
 import { getDb, rawDb } from './db';
 import { registerIpc, seedDemo } from './ipc';
+import {
+  licenseEnforced,
+  loadImportedLicenseText,
+  importLicenseText,
+  machineId,
+  formatMachineId,
+  licenseErrors,
+} from './license';
 
 // App icon (packaged builds embed it via electron-builder; this covers the
 // dev window and the Linux AppImage taskbar entry).
@@ -42,7 +51,87 @@ function createWindow(): void {
   }
 }
 
+function readFileSafe(p: string): string | null {
+  try {
+    return fs.readFileSync(p, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+function showLicenseGate(reason: string, machineIdText: string): void {
+  const win = new BrowserWindow({
+    width: 640,
+    height: 500,
+    autoHideMenuBar: true,
+    resizable: false,
+    title: 'Gun LMS — License',
+    webPreferences: {
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      preload: path.join(__dirname, '../preload/index.js'),
+    },
+  });
+  const html = `<!doctype html><html lang="vi"><head><meta charset="utf-8">
+<style>body{font-family:system-ui,sans-serif;background:#111;color:#eee;margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh}
+.card{max-width:520px;padding:32px;background:#1c1c1c;border:1px solid #333;border-radius:12px}
+h1{font-size:18px;margin:0 0 12px}
+p{font-size:14px;line-height:1.6;color:#bbb}
+code{display:block;background:#000;color:#7ec7ff;padding:10px 12px;border-radius:6px;margin:12px 0;font-size:13px;word-break:break-all;user-select:all}
+.err{color:#ff8d8d;font-weight:600;margin-bottom:8px}
+button{width:100%;padding:12px;margin-top:8px;font-size:14px;font-weight:600;border:none;border-radius:6px;background:#2a7dfa;color:#fff;cursor:pointer}
+button:hover{background:#1e66d8}
+#msg{font-size:13px;margin-top:10px;min-height:18px;color:#8ce08c}</style></head><body>
+<div class="card"><h1>Gun LMS cần bản quyền</h1>
+<p class="err" id="reason">${reason}</p>
+<p>Mã máy của máy này:</p>
+<code id="mid">${machineIdText}</code>
+<p>Gửi mã máy cho người bán để nhận file license, rồi bấm nút bên dưới chọn file đó. Chỉ cần import 1 lần.</p>
+<button id="import">Import license</button>
+<div id="msg"></div></div>
+<script>
+document.getElementById('import').onclick = async () => {
+  const msg = document.getElementById('msg');
+  msg.textContent = 'Đang import…';
+  try {
+    const res = await window.api.invoke('license:import');
+    if (res && res.error) { msg.textContent = res.error; msg.style.color = '#ff8d8d'; }
+    else if (res && res.ok) { msg.textContent = 'Import thành công. Đang khởi động lại…'; }
+  } catch (e) { msg.textContent = String(e); msg.style.color = '#ff8d8d'; }
+};
+</script></body></html>`;
+
+  win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+}
+
 app.whenReady().then(() => {
+  if (licenseEnforced()) {
+    const id = machineId();
+    const errors = licenseErrors(loadImportedLicenseText(), id);
+    if (errors.length > 0) {
+      showLicenseGate(errors[0], formatMachineId(id));
+
+      ipcMain.handle('license:import', async () => {
+        const res = await dialog.showOpenDialog({
+          title: 'Chọn file license',
+          filters: [{ name: 'License', extensions: ['lic'] }],
+          properties: ['openFile'],
+        });
+        if (res.canceled || !res.filePaths[0]) return { ok: false, error: 'Đã hủy.' };
+        const text = readFileSafe(res.filePaths[0]);
+        if (text == null) return { ok: false, error: 'Không đọc được file.' };
+        const err = importLicenseText(text);
+        if (err) return { ok: false, error: err };
+        // Restart the app so the main window opens with licensing satisfied.
+        app.relaunch();
+        app.exit(0);
+        return { ok: true };
+      });
+      return; // No DB, no IPC, no main window.
+    }
+  }
+
   // Initialize DB (creates tables on first run).
   getDb();
   registerIpc();

@@ -20,3 +20,5 @@ media/
 # Superpowers workspace artifacts
 .claude/
 .superpowers/
+scripts/license-private.pem
+scripts/license-public.pem
