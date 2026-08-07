@@ -1,7 +1,7 @@
 /** SVG layout — ISSF simulated target faces. */
 import type { SimulatedTargetDef } from '@shared/selection-scoring/simulated-targets';
 import { targetFaceMm } from '@shared/selection-scoring/simulated-targets';
-import { ISSF_AP10, ISSF_PP25, ISSF_RFP25 } from '@shared/selection-scoring/issf-target-spec';
+import { ISSF_AP10, ISSF_PP25, ISSF_RFP25, ISSF_RIFLE50 } from '@shared/selection-scoring/issf-target-spec';
 
 export const TARGET_VIEW = 480;
 export const TARGET_PAD = 10;
@@ -36,6 +36,7 @@ export function scoringFaceMm(target: SimulatedTargetDef): number {
   if (target.kind === 'ap10') return ISSF_AP10.scoringFaceMm;
   if (target.kind === 'pp25') return ISSF_PP25.scoringFaceMm;
   if (target.kind === 'rfp25') return ISSF_RFP25.scoringFaceMm;
+  if (target.kind === 'rifle50') return ISSF_RIFLE50.scoringFaceMm;
   return targetFaceMm(target);
 }
 
@@ -44,6 +45,7 @@ export function displayCardDiameterMm(target: SimulatedTargetDef): number {
   if (target.kind === 'ap10') return ISSF_AP10.cardVisibleMm;
   if (target.kind === 'pp25') return ISSF_PP25.cardVisibleMm;
   if (target.kind === 'rfp25') return ISSF_RFP25.cardVisibleMm;
+  if (target.kind === 'rifle50') return ISSF_RIFLE50.cardVisibleMm;
   return targetFaceMm(target);
 }
 
@@ -101,8 +103,16 @@ export function pp25LabelFontSize(scale: number): number {
   return ISSF_PP25.labelMaxHeightMm * scale;
 }
 
+export function rifle50RingStroke(scale: number): number {
+  return Math.max(0.4, ISSF_RIFLE50.ringLineMm * scale);
+}
+
+export function rifle50LabelFontSize(scale: number): number {
+  return ISSF_RIFLE50.labelMaxHeightMm * scale;
+}
+
 export function focusViewDiameterMm(target: SimulatedTargetDef): number | null {
-  if (target.kind === 'ap10' || target.kind === 'rfp25' || target.kind === 'pp25') return null;
+  if (target.kind === 'ap10' || target.kind === 'rfp25' || target.kind === 'pp25' || target.kind === 'rifle50') return null;
   return null;
 }
 

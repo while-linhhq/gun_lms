@@ -18,11 +18,13 @@ import {
 
   ISSF_RFP25,
 
+  ISSF_RIFLE50,
+
 } from './issf-target-spec';
 
 
 
-export type SimulatedTargetKind = 'ap10' | 'pp25' | 'rfp25';
+export type SimulatedTargetKind = 'ap10' | 'pp25' | 'rfp25' | 'rifle50';
 
 
 
@@ -38,7 +40,7 @@ export interface SimulatedTargetDef {
 
   nameVi: string;
 
-  distance_m: 10 | 25;
+  distance_m: number;
 
   /** ISSF GTR section (e.g. 6.3.4.6). */
 
@@ -159,6 +161,41 @@ export const TARGET_RFP25: SimulatedTargetDef = {
 
 
 
+/** GTR 6.3.4.1 — 50m Rifle. Chấm điểm phẩy .0–.9 theo tỉ lệ span vòng. */
+export const TARGET_RIFLE50: SimulatedTargetDef = {
+
+  id: 'issf-rifle50',
+
+  kind: 'rifle50',
+
+  code: 'RIF50',
+
+  name: 'ISSF 50m Rifle',
+
+  nameVi: 'Bia súng trường 50m (RIF)',
+
+  distance_m: 50,
+
+  issfSection: ISSF_RIFLE50.section,
+
+  templates: [] as ScoringTemplateId[],
+
+  blackOuterMm: ISSF_RIFLE50.blackOuterMm,
+
+  ringOuterMm: [...ISSF_RIFLE50.ringOuterMm],
+
+  innerTenMm: ISSF_RIFLE50.innerTenMm,
+
+  pelletDiameterMm: ISSF_RIFLE50.pelletDiameterMm,
+
+  scoreMin: ISSF_RIFLE50.scoreMin,
+
+  note: 'RIF · GTR 6.3.4.1 · thẻ 115 mm · đen Ø40,4 mm (vòng 4–10) · chấm thập phân .0–.9.',
+
+};
+
+
+
 export const SIMULATED_TARGETS: SimulatedTargetDef[] = [
 
   TARGET_AP10,
@@ -166,6 +203,8 @@ export const SIMULATED_TARGETS: SimulatedTargetDef[] = [
   TARGET_PP25,
 
   TARGET_RFP25,
+
+  TARGET_RIFLE50,
 
 ];
 
@@ -323,7 +362,9 @@ export function distMmFromNorm(t: SimulatedTargetDef, nx: number, ny: number): n
         ? ISSF_PP25.scoringFaceMm
         : t.kind === 'rfp25'
           ? ISSF_RFP25.scoringFaceMm
-          : targetFaceMm(t);
+          : t.kind === 'rifle50'
+            ? ISSF_RIFLE50.scoringFaceMm
+            : targetFaceMm(t);
   const faceR = faceMm / 2;
   return Math.hypot(nx, ny) * faceR;
 }

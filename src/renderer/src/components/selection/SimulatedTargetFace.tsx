@@ -10,6 +10,7 @@ import { cn } from '@/components/ui';
 import { IssfAp10TargetLayers } from './IssfAp10TargetLayers';
 import { IssfPp25TargetLayers } from './IssfPp25TargetLayers';
 import { IssfRfp25TargetLayers } from './IssfRfp25TargetLayers';
+import { IssfRifle50TargetLayers } from './IssfRifle50TargetLayers';
 import {
   resolveTargetViewport,
   TARGET_DISPLAY_SIZE,
@@ -66,6 +67,7 @@ export function SimulatedTargetFace({
   const issfPrecision = target.kind === 'pp25';
   const issfAp10 = target.kind === 'ap10';
   const issfRfp = target.kind === 'rfp25';
+  const issfRifle = target.kind === 'rifle50';
   const displaySize = size ?? (canEdit ? TARGET_SCORING_SIZE : TARGET_DISPLAY_SIZE);
 
   const liveSum = useMemo(
@@ -152,6 +154,12 @@ export function SimulatedTargetFace({
             />
           ) : issfRfp ? (
             <IssfRfp25TargetLayers
+              viewport={viewport}
+              viewSize={TARGET_VIEW}
+              innerTenR={innerTenR}
+            />
+          ) : issfRifle ? (
+            <IssfRifle50TargetLayers
               viewport={viewport}
               viewSize={TARGET_VIEW}
               innerTenR={innerTenR}

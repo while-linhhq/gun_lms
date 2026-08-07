@@ -75,6 +75,7 @@ export function SelectionTargetsTab() {
                 <tr><td className="py-2 font-medium">APM</td><td className="py-2 text-[var(--text-muted)]">AP10 · GTR 6.3.4.6</td></tr>
                 <tr><td className="py-2 font-medium">SPP / STP</td><td className="py-2 text-[var(--text-muted)]">PP25 · GTR 6.3.4.5</td></tr>
                 <tr><td className="py-2 font-medium">RFP</td><td className="py-2 text-[var(--text-muted)]">RFP25 · GTR 6.3.4.4</td></tr>
+                <tr><td className="py-2 font-medium">RIF (Súng trường)</td><td className="py-2 text-[var(--text-muted)]">RIF50 · GTR 6.3.4.1</td></tr>
               </tbody>
             </table>
           </Card>
