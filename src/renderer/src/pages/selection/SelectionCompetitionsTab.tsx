@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Trophy, Trash2 } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
 import { useAppDialog } from '@/lib/app-dialog';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import { genderDisplay } from '@/lib/gender';
 import { buildSelectionSearch, useSelectionNav } from './selection-context';
 import {
@@ -60,9 +61,7 @@ export function SelectionCompetitionsTab({ embedded }: { embedded?: boolean } = 
         sort_order: (competitions?.length ?? 0),
         is_active: 1,
       });
-      await qc.invalidateQueries({ queryKey: ['selectionNav', 'getTree'] });
-      await qc.invalidateQueries({ queryKey: ['selectionCompetitions'] });
-      await qc.invalidateQueries({ queryKey: ['selectionSeasons'] });
+      invalidateEntityDomain(qc, 'selectionCompetitions');
       setOpen(false);
       setName('');
       pickCompetition(row);
@@ -90,11 +89,7 @@ export function SelectionCompetitionsTab({ embedded }: { embedded?: boolean } = 
     try {
       await ipc('selectionCompetitions:delete', c.id);
       if (nav.competitionId === c.id) nav.setCompetition(null);
-      await qc.invalidateQueries({ queryKey: ['selectionNav', 'getTree'] });
-      await qc.invalidateQueries({ queryKey: ['selectionCompetitions'] });
-      await qc.invalidateQueries({ queryKey: ['selectionSeasons'] });
-      await qc.invalidateQueries({ queryKey: ['selectionContents'] });
-      await qc.invalidateQueries({ queryKey: ['selectionExams'] });
+      invalidateEntityDomain(qc, 'selectionCompetitions');
     } catch (e) {
       await alert(e instanceof Error ? e.message : 'Không xóa được giải');
     }

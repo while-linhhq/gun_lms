@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Plus, Trash2, Users, CalendarDays, Target, Crown, ChevronRight, Pencil, Copy, FileDown } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
 import { useList } from '@/lib/hooks';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import { defaultSessionDate, minSessionDate, sessionDateError } from '@/lib/dates';
 import { exportTeamExcel, exportTeamPdf } from '@/lib/team-export';
 import type {
@@ -118,11 +119,7 @@ export function TeamDetailPage() {
       confirmLabel: 'Xóa đội',
     }))) return;
     await ipc('teams:delete', teamId);
-    await qc.invalidateQueries({ queryKey: ['teams'] });
-    await qc.invalidateQueries({ queryKey: ['disciplines'] });
-    await qc.invalidateQueries({ queryKey: ['sessions'] });
-    await qc.invalidateQueries({ queryKey: ['scoreForms'] });
-    await qc.invalidateQueries({ queryKey: ['scheduleEvents'] });
+    invalidateEntityDomain(qc, 'teams');
     nav('/teams');
   };
 

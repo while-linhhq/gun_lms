@@ -4,6 +4,7 @@ import { Plus, Pencil, Trash2 } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
 import type { AmmoPlanTemplate, ResourceRow, TrainingYearRow } from '@/lib/types';
 import { useAppDialog } from '@/lib/app-dialog';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import { Button, Card, EmptyState, Spinner } from '@/components/ui';
 import { AmmoPlanTemplateEditorModal } from './AmmoPlanTemplateEditorModal';
 
@@ -22,7 +23,7 @@ export function AmmoPlanTemplateLibrary({ year }: { year: TrainingYearRow }) {
     queryFn: () => ipc<ResourceRow[]>('resources:listAmmo'),
   });
 
-  const invalidate = () => void qc.invalidateQueries({ queryKey: listKey });
+  const invalidate = () => invalidateEntityDomain(qc, 'ammoPlanTemplates');
 
   const remove = useMutation({
     mutationFn: (id: number) => ipc('ammoPlanTemplates:delete', id),

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, Plus } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import { parseWeekdays, formatShortDate } from '@shared/date-utils';
 import type {
   AthleteAmmoSchedule,
@@ -127,8 +128,7 @@ export function AthleteStageCalendarModal({
   );
 
   const invalidate = () => {
-    void qc.invalidateQueries({ queryKey: calendarKey });
-    void qc.invalidateQueries({ queryKey: ['planBoard'] });
+    invalidateEntityDomain(qc, 'planStageAthleteCalendar');
   };
 
   const mutationOptions = {

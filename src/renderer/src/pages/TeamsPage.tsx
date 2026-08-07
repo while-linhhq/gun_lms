@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Users, Target, CalendarDays, Search, Trash2 } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
 import { useList } from '@/lib/hooks';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import { useAppDialog } from '@/lib/app-dialog';
 import type { AthleteRow, TeamDetailed } from '@/lib/types';
 import {
@@ -36,11 +37,7 @@ export function TeamsPage() {
       confirmLabel: 'Xóa đội',
     }))) return;
     await ipc('teams:delete', team.id);
-    await qc.invalidateQueries({ queryKey: ['teams'] });
-    await qc.invalidateQueries({ queryKey: ['disciplines'] });
-    await qc.invalidateQueries({ queryKey: ['sessions'] });
-    await qc.invalidateQueries({ queryKey: ['scoreForms'] });
-    await qc.invalidateQueries({ queryKey: ['scheduleEvents'] });
+    invalidateEntityDomain(qc, 'teams');
   };
 
   if (isLoading) return <Spinner />;
@@ -138,7 +135,7 @@ export function TeamsPage() {
         </div>
       )}
 
-      <CreateTeamModal open={open} onClose={() => setOpen(false)} onCreated={() => { qc.invalidateQueries({ queryKey: ['teams'] }); setOpen(false); }} />
+      <CreateTeamModal open={open} onClose={() => setOpen(false)} onCreated={() => { invalidateEntityDomain(qc, 'teams'); setOpen(false); }} />
     </div>
   );
 }

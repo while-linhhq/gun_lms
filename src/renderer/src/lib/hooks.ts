@@ -1,6 +1,7 @@
 // Generic TanStack Query hooks over the IPC bridge.
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ipc } from './ipc';
+import { invalidateEntityDomain, invalidateEntityDomains } from './query-invalidation';
 
 // ---- Generic CRUD hooks bound to an entity prefix (matches main/ipc.ts) ----
 export function useList<T>(entity: string, filter?: Record<string, unknown>) {
@@ -24,7 +25,7 @@ export function useCreate<T>(entity: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (payload: Record<string, unknown>) => ipc<T>(`${entity}:create`, payload),
-    onSuccess: () => qc.invalidateQueries({ queryKey: [entity] }),
+    onSuccess: () => invalidateEntityDomain(qc, entity),
   });
 }
 
@@ -33,7 +34,7 @@ export function useUpdate<T>(entity: string) {
   return useMutation({
     mutationFn: (vars: { id: number; payload: Record<string, unknown> }) =>
       ipc<T>(`${entity}:update`, vars.id, vars.payload),
-    onSuccess: () => qc.invalidateQueries({ queryKey: [entity] }),
+    onSuccess: () => invalidateEntityDomain(qc, entity),
   });
 }
 
@@ -41,12 +42,12 @@ export function useRemove(entity: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: number) => ipc<{ id: number }>(`${entity}:delete`, id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: [entity] }),
+    onSuccess: () => invalidateEntityDomain(qc, entity),
   });
 }
 
-// ---- Raw invalidation helper for cross-entity effects ----
+/** Invalidate one or more domain roots (each expands related query keys). */
 export function useInvalidate() {
   const qc = useQueryClient();
-  return (keys: string[]) => keys.forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+  return (keys: string[]) => invalidateEntityDomains(qc, keys);
 }

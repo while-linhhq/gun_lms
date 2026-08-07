@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileText, Plus, Trash2 } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import { useAppDialog } from '@/lib/app-dialog';
 import type { PlanFileRow } from '@/lib/types';
 import { Button, Badge, Spinner, Label } from '@/components/ui';
@@ -22,9 +23,11 @@ export function PlanFileList({ planId }: { planId: number | null }) {
     enabled: planId != null && planId > 0,
   });
 
+  const refreshFiles = () => invalidateEntityDomain(qc, 'planFiles');
+
   const del = useMutation({
     mutationFn: (id: number) => ipc('planFiles:delete', id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['planFiles', 'list', planId] }),
+    onSuccess: refreshFiles,
   });
 
   const onPick = async (list: FileList | null) => {
@@ -41,7 +44,7 @@ export function PlanFileList({ planId }: { planId: number | null }) {
           dataBase64,
         });
       }
-      await qc.invalidateQueries({ queryKey: ['planFiles', 'list', planId] });
+      refreshFiles();
     } catch (e: any) {
       setErr(e?.message ?? 'Không tải lên được');
     } finally {

@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2, BookOpen, Pencil, ExternalLink, FileText, Copy, Printer } from 'lucide-react';
 import { useGet, useList, useRemove } from '@/lib/hooks';
 import { ipc } from '@/lib/ipc';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import { useAppDialog } from '@/lib/app-dialog';
 import { skillGroupLabel, type SkillGroup } from '@/lib/skill-group';
 import type {
@@ -585,7 +586,7 @@ function PlanBoardTab({ yearId }: { yearId: number }) {
     setNameModal(null);
   };
 
-  const invalidate = () => qc.invalidateQueries({ queryKey: ['planBoard'] });
+  const invalidate = () => invalidateEntityDomain(qc, 'planBoard');
 
   const createComp = useMutation({
     mutationFn: (payload: { skill_group: string; name: string; note?: string | null }) =>

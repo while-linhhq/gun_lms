@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2, Search, TrendingDown, Users, Target, Percent } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
 import { useCreate, useList, useRemove } from '@/lib/hooks';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import type { AthleteDetailed, AthleteRow, TeamRow } from '@/lib/types';
 import {
   Card, PageHeader, Button, Input, Select, Label, Textarea, Modal, Badge, Spinner, EmptyState, Avatar, AvatarUpload, cn,
@@ -111,8 +112,7 @@ export function AthletesPage() {
       await ipc('teams:addMember', form.team_id, athleteId, 'member');
     }
 
-    await qc.invalidateQueries({ queryKey: ['athletes'] });
-    await qc.invalidateQueries({ queryKey: ['teams', 'members'] });
+    await invalidateEntityDomain(qc, 'athletes');
 
     setForm(emptyForm);
     setAvatarErr(null);

@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { CalendarRange, Plus, Trash2 } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
 import { useAppDialog } from '@/lib/app-dialog';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import type { TrainingYearRow } from '@/lib/types';
 import { Button, Card, EmptyState, Input, Label, Modal, PageHeader, Spinner } from '@/components/ui';
 
@@ -21,7 +22,7 @@ export function TrainingYearsPage() {
   const create = useMutation({
     mutationFn: (value: number) => ipc<TrainingYearRow>('trainingYears:create', { year: value }),
     onSuccess: async (created) => {
-      await qc.invalidateQueries({ queryKey: ['trainingYears'] });
+      invalidateEntityDomain(qc, 'trainingYears');
       setOpen(false);
       nav(`/plans/year/${created.id}`);
     },
@@ -29,7 +30,7 @@ export function TrainingYearsPage() {
   });
   const remove = useMutation({
     mutationFn: (id: number) => ipc('trainingYears:delete', id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['trainingYears'] }),
+    onSuccess: () => invalidateEntityDomain(qc, 'trainingYears'),
     onError: (e: Error) => setError(e.message),
   });
 

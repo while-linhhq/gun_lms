@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { ipc } from '@/lib/ipc';
+import { invalidateEntityDomains } from '@/lib/query-invalidation';
 import type { TrainingPlanRow, TrainingYearRow } from '@/lib/types';
 import { Button, EmptyState, Label, Modal, Select } from '@/components/ui';
 
@@ -29,10 +30,7 @@ export function CopyPlanModal({
   const copy = useMutation({
     mutationFn: () => ipc<TrainingPlanRow>('trainingPlans:copyToYear', planId, targetYearId),
     onSuccess: async (created) => {
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: ['trainingPlans'] }),
-        qc.invalidateQueries({ queryKey: ['trainingYears'] }),
-      ]);
+      invalidateEntityDomains(qc, ['trainingPlans', 'trainingYears']);
       onClose();
       nav(`/plans/library/${created.id}?yearId=${created.year_id}`);
     },

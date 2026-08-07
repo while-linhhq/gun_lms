@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Crosshair, Trash2 } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
 import { useAppDialog } from '@/lib/app-dialog';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import { TEMPLATE_IDS, getTemplate, SCORING_TEMPLATES } from '@shared/selection-scoring/registry';
 import { DEFAULT_APM_CONFIG } from '@shared/selection-scoring/templates/apm';
 import { DEFAULT_SPP_CONFIG } from '@shared/selection-scoring/templates/spp';
@@ -100,9 +101,7 @@ export function SelectionContentsTab({ embedded }: { embedded?: boolean } = {}) 
         config_json: defaultConfigJson(template, name.trim()),
         is_active: 1,
       });
-      await qc.invalidateQueries({ queryKey: ['selectionNav', 'getTree'] });
-      await qc.invalidateQueries({ queryKey: ['selectionContents'] });
-      await qc.invalidateQueries({ queryKey: ['selectionCompetitions'] });
+      invalidateEntityDomain(qc, 'selectionContents');
       setOpen(false);
       setName('');
       pickContent(row);
@@ -128,10 +127,7 @@ export function SelectionContentsTab({ embedded }: { embedded?: boolean } = {}) 
     try {
       await ipc('selectionContents:delete', c.id);
       if (nav.contentId === c.id) nav.setContent(null);
-      await qc.invalidateQueries({ queryKey: ['selectionNav', 'getTree'] });
-      await qc.invalidateQueries({ queryKey: ['selectionContents'] });
-      await qc.invalidateQueries({ queryKey: ['selectionCompetitions'] });
-      await qc.invalidateQueries({ queryKey: ['selectionExams'] });
+      invalidateEntityDomain(qc, 'selectionContents');
     } catch (e) {
       await alert(e instanceof Error ? e.message : 'Không xóa được nội dung');
     }
