@@ -53,10 +53,15 @@ export function snapYToTime(clientY: number, columnTop: number): string {
   return minutesToTime(minutes);
 }
 
-export function parseDragPayload(raw: string): { kind: 'lesson' | 'ammo'; id: number } | null {
+export type DragPayloadKind = 'lesson' | 'ammo' | 'target';
+
+export function parseDragPayload(raw: string): { kind: 'lesson' | 'ammo'; id: number } | { kind: 'target'; id: string } | null {
   if (!raw.trim()) return null;
   try {
     const payload = JSON.parse(raw) as { kind?: string; id?: unknown };
+    if (payload.kind === 'target' && typeof payload.id === 'string') {
+      return { kind: 'target', id: payload.id };
+    }
     if ((payload.kind === 'lesson' || payload.kind === 'ammo') && Number.isInteger(Number(payload.id))) {
       return { kind: payload.kind, id: Number(payload.id) };
     }
@@ -66,7 +71,7 @@ export function parseDragPayload(raw: string): { kind: 'lesson' | 'ammo'; id: nu
   return null;
 }
 
-export function setDragPayload(dataTransfer: DataTransfer, payload: { kind: 'lesson' | 'ammo'; id: number }) {
+export function setDragPayload(dataTransfer: DataTransfer, payload: { kind: DragPayloadKind; id: number | string }) {
   const json = JSON.stringify(payload);
   dataTransfer.setData('application/json', json);
   dataTransfer.setData('text/plain', json);

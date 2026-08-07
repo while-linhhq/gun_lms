@@ -6,6 +6,7 @@ import { parseWeekdays, formatShortDate } from '@shared/date-utils';
 import type {
   AthleteAmmoSchedule,
   AthleteLessonSchedule,
+  AthleteTargetResult,
   AmmoPlanTemplate,
   PlanBoardAthlete,
   PlanBoardStage,
@@ -13,9 +14,11 @@ import type {
   TrainingPlanRow,
 } from '@/lib/types';
 import { Button, EmptyState, Input, Modal, Select, Spinner } from '@/components/ui';
+import { SIMULATED_TARGETS } from '@shared/selection-scoring/simulated-targets';
 import { AmmoPlanTemplateEditorModal } from './AmmoPlanTemplateEditorModal';
 import { CopyCalendarModal } from './CopyCalendarModal';
 import { ScheduleItemDetailModal, type ScheduleDraft } from './ScheduleItemDetailModal';
+import { TargetDayGridModal } from './TargetDayGridModal';
 import {
   DEFAULT_END_TIME,
   DEFAULT_START_TIME,
@@ -35,6 +38,7 @@ type CalendarData = {
   athlete: PlanBoardAthlete & { status?: string | null };
   plans: AthleteLessonSchedule[];
   ammoSchedules: AthleteAmmoSchedule[];
+  targetResults: AthleteTargetResult[];
   availablePlans: Array<TrainingPlanRow & { tags?: string | null }>;
   ammoTemplates: AmmoPlanTemplate[];
   ammoResources: ResourceRow[];
@@ -89,13 +93,15 @@ export function AthleteStageCalendarModal({
   const [query, setQuery] = useState('');
   const [viewMode, setViewMode] = useState<ViewMode>('month');
   const [viewAnchor, setViewAnchor] = useState('');
-  const [sidebarPanel, setSidebarPanel] = useState<'lessons' | 'ammo'>('lessons');
+  const [sidebarPanel, setSidebarPanel] = useState<'lessons' | 'ammo' | 'target'>('lessons');
   const [templateEditorOpen, setTemplateEditorOpen] = useState(false);
   const [showLessons, setShowLessons] = useState(true);
   const [showAmmo, setShowAmmo] = useState(true);
+  const [showTargets, setShowTargets] = useState(true);
   const [filterLessonId, setFilterLessonId] = useState(0);
   const [filterAmmoTemplateId, setFilterAmmoTemplateId] = useState(0);
   const [copyOpen, setCopyOpen] = useState(false);
+  const [gridDate, setGridDate] = useState<string | null>(null);
   const calendarKey = ['planStageAthleteCalendar', 'get', stage.id, athlete.id];
 
   const { data, isLoading, isError, error: queryError } = useQuery({
@@ -177,6 +183,29 @@ export function AthleteStageCalendarModal({
     mutationFn: (id: number) => ipc('planStageAthleteAmmoSchedules:delete', id),
     ...mutationOptions,
   });
+  const createTarget = useMutation({
+    mutationFn: (value: Extract<Draft, { kind: 'target' }>) =>
+      ipc('planStageAthleteTargetResult:create', stage.id, athlete.id, {
+        target_date: value.targetDate,
+        target_id: value.targetId,
+        shots: value.shots,
+        notes: value.notes,
+      }),
+    ...mutationOptions,
+  });
+  const updateTarget = useMutation({
+    mutationFn: (value: Extract<Draft, { kind: 'target' }>) =>
+      ipc('planStageAthleteTargetResult:update', value.id!, {
+        target_id: value.targetId,
+        shots: value.shots,
+        notes: value.notes,
+      }),
+    ...mutationOptions,
+  });
+  const deleteTarget = useMutation({
+    mutationFn: (id: number) => ipc('planStageAthleteTargetResult:delete', id),
+    ...mutationOptions,
+  });
 
   const filteredPlans = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -207,7 +236,27 @@ export function AthleteStageCalendarModal({
       label: scheduleBarLabel(item),
       weekdays: item.weekdays ? parseWeekdays(item.weekdays) : null,
     }));
-    return [...lessonItems, ...ammoItems];
+    const targetItems = Array.from(
+      new Map(
+        data.targetResults.slice().sort((a, b) => (a.target_date < b.target_date ? -1 : 1))
+          .map((item) => [item.target_date, item]),
+      ).entries(),
+    ).map(([date]) => {
+      const day = data.targetResults.filter((t) => t.target_date === date);
+      const total = day.reduce((s, t) => s + t.total_score, 0);
+      return {
+        key: `target:${date}`,
+        kind: 'target' as const,
+        id: day[0].id,
+        start: date,
+        end: date,
+        startTime: DEFAULT_START_TIME,
+        endTime: DEFAULT_END_TIME,
+        label: `Bia đạn · ${Number(total.toFixed(1))} · ${day.length} bia`,
+        weekdays: null,
+      };
+    });
+    return [...lessonItems, ...ammoItems, ...targetItems];
   }, [data]);
 
   const visibleItems = useMemo(() => items.filter((item) => {
@@ -216,10 +265,13 @@ export function AthleteStageCalendarModal({
       if (filterLessonId) return data?.plans.find((p) => p.id === item.id)?.plan_id === filterLessonId;
       return true;
     }
-    if (!showAmmo) return false;
-    if (filterAmmoTemplateId) return data?.ammoSchedules.find((s) => s.id === item.id)?.template_id === filterAmmoTemplateId;
-    return true;
-  }), [items, showLessons, showAmmo, filterLessonId, filterAmmoTemplateId, data]);
+    if (item.kind === 'ammo') {
+      if (!showAmmo) return false;
+      if (filterAmmoTemplateId) return data?.ammoSchedules.find((s) => s.id === item.id)?.template_id === filterAmmoTemplateId;
+      return true;
+    }
+    return showTargets;
+  }), [items, showLessons, showAmmo, showTargets, filterLessonId, filterAmmoTemplateId, data]);
 
   const handleDrop = (date: string) => {
     if (!date || date < stageStart || date > stageEnd) return;
@@ -230,7 +282,7 @@ export function AthleteStageCalendarModal({
     const defaults = draftDefaults(date);
     if (payload.kind === 'lesson') {
       setDraft({ kind: 'lesson', planId: payload.id, ...defaults });
-    } else {
+    } else if (payload.kind === 'ammo') {
       const template = data?.ammoTemplates.find((t) => t.id === payload.id);
       if (!template) { setError('Không tìm thấy mẫu kế hoạch đạn'); return; }
       setDraft({
@@ -241,6 +293,10 @@ export function AthleteStageCalendarModal({
         note: '',
         ...defaults,
       });
+    } else {
+      const target = SIMULATED_TARGETS.find((t) => t.id === String(payload.id));
+      if (!target) { setError('Không tìm thấy loại bia'); return; }
+      setDraft({ kind: 'target', targetDate: date, targetId: target.id, shots: [], notes: '' });
     }
   };
 
@@ -258,7 +314,7 @@ export function AthleteStageCalendarModal({
         endTime: plan.end_time ?? DEFAULT_END_TIME,
         weekdays: plan.weekdays ? parseWeekdays(plan.weekdays) ?? [] : [],
       });
-    } else {
+    } else if (item.kind === 'ammo') {
       const ammo = data?.ammoSchedules.find((s) => s.id === item.id);
       if (!ammo) return;
       setDraft({
@@ -274,10 +330,14 @@ export function AthleteStageCalendarModal({
         note: ammo.note ?? '',
         weekdays: ammo.weekdays ? parseWeekdays(ammo.weekdays) ?? [] : [],
       });
+    } else {
+      // Bia đạn: gộp theo ngày — mở grid tất cả bia của ngày đó.
+      setGridDate(item.start);
     }
   };
 
   const handleResize = (item: CalendarViewItem, patch: { endTime?: string; endDate?: string }) => {
+    if (item.kind === 'target') return;
     const end = patch.endDate ?? item.end;
     const endTime = patch.endTime ?? item.endTime;
     if (item.kind === 'lesson') {
@@ -315,6 +375,11 @@ export function AthleteStageCalendarModal({
   const saveDraft = async () => {
     if (!draft || !stageStart || !stageEnd) return;
     if (!draft.id) {
+      if (draft.kind === 'target') {
+        if (!draft.targetDate) { setError('Chọn ngày tập bắn'); return; }
+        await createTarget.mutateAsync(draft);
+        return;
+      }
       if (draft.start > draft.end) { setError('Khoảng ngày không hợp lệ'); return; }
       if (draft.startTime >= draft.endTime && draft.start === draft.end) {
         setError('Giờ kết thúc phải sau giờ bắt đầu (cùng ngày)'); return;
@@ -325,6 +390,10 @@ export function AthleteStageCalendarModal({
         if (new Set(ids).size !== ids.length) { setError('Mỗi loại đạn chỉ được xuất hiện một lần'); return; }
         await createAmmo.mutateAsync(draft);
       }
+      return;
+    }
+    if (draft.kind === 'target') {
+      await updateTarget.mutateAsync(draft);
       return;
     }
     if (draft.start > draft.end) { setError('Khoảng ngày không hợp lệ'); return; }
@@ -340,7 +409,8 @@ export function AthleteStageCalendarModal({
   };
 
   const busy = createLesson.isPending || updateLesson.isPending || deleteLesson.isPending
-    || createAmmo.isPending || updateAmmo.isPending || deleteAmmo.isPending;
+    || createAmmo.isPending || updateAmmo.isPending || deleteAmmo.isPending
+    || createTarget.isPending || updateTarget.isPending || deleteTarget.isPending;
 
   const viewLabel = viewMode === 'month'
     ? `Tháng ${viewAnchor.slice(5, 7)}/${viewAnchor.slice(0, 4)}`
@@ -403,6 +473,7 @@ export function AthleteStageCalendarModal({
                   {data.ammoTemplates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
                 </Select>
               )}
+              <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={showTargets} onChange={(e) => setShowTargets(e.target.checked)} /> Bia đạn</label>
             </div>
 
             <div className="min-h-0 flex-1 space-y-2">
@@ -432,6 +503,38 @@ export function AthleteStageCalendarModal({
                         >
                           <div className="font-medium">{plan.title}</div>
                           <div className="text-[10px] text-[var(--text-muted)]">Kéo vào lịch</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="overflow-hidden rounded border border-emerald-200">
+                <button
+                  type="button"
+                  className="flex w-full items-center justify-between bg-emerald-50 px-2 py-2 text-left text-xs font-semibold text-[var(--text)]"
+                  onClick={() => setSidebarPanel('target')}
+                >
+                  <span>Bia đạn</span>
+                  {sidebarPanel === 'target' ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                </button>
+                {sidebarPanel === 'target' && (
+                  <div className="border-t border-emerald-200 p-2">
+                    <div className="space-y-1">
+                      {SIMULATED_TARGETS.map((t) => (
+                        <div
+                          key={t.id}
+                          draggable
+                          onDragStart={(e) => {
+                            const json = JSON.stringify({ kind: 'target', id: t.id });
+                            window.__lastDragPayload = json;
+                            setDragPayload(e.dataTransfer, { kind: 'target', id: t.id });
+                          }}
+                          className="cursor-grab rounded border border-emerald-200 bg-emerald-50/80 px-2 py-1.5 text-xs hover:bg-emerald-100 active:cursor-grabbing"
+                        >
+                          <div className="font-medium">{t.name}</div>
+                          <div className="text-[10px] text-[var(--text-muted)]">Kéo vào ngày để ghi kết quả</div>
                         </div>
                       ))}
                     </div>
@@ -523,9 +626,37 @@ export function AthleteStageCalendarModal({
               onSave={() => { void saveDraft(); }}
               onDelete={draft?.id ? () => {
                 if (draft.kind === 'lesson') deleteLesson.mutate(draft.id!);
-                else deleteAmmo.mutate(draft.id!);
+                else if (draft.kind === 'ammo') deleteAmmo.mutate(draft.id!);
+                else deleteTarget.mutate(draft.id!);
               } : undefined}
               onOpenPlan={draft?.kind === 'lesson' ? () => onOpenPlan?.(draft.planId) : undefined}
+            />
+            <TargetDayGridModal
+              open={gridDate !== null}
+              date={gridDate ?? ''}
+              results={gridDate ? data.targetResults.filter((r) => r.target_date === gridDate) : []}
+              stage={stage}
+              athlete={athlete}
+              busy={busy}
+              error={gridDate ? error : null}
+              onClose={() => { setGridDate(null); setError(''); }}
+              onCreate={async (targetId) => {
+                if (!gridDate) return;
+                try {
+                  await createTarget.mutateAsync({ kind: 'target', targetDate: gridDate, targetId, shots: [], notes: '' });
+                } catch (e) { setError((e as Error).message); }
+              }}
+              onUpdate={async (id, targetId, shots, notes) => {
+                if (!gridDate) return;
+                try {
+                  await updateTarget.mutateAsync({ kind: 'target', id, targetDate: gridDate, targetId, shots, notes });
+                } catch (e) { setError((e as Error).message); }
+              }}
+              onDelete={async (id) => {
+                try {
+                  await deleteTarget.mutateAsync(id);
+                } catch (e) { setError((e as Error).message); }
+              }}
             />
             <AmmoPlanTemplateEditorModal open={templateEditorOpen} onClose={() => setTemplateEditorOpen(false)} yearId={data.stage.year_id} onSaved={invalidate} />
             <CopyCalendarModal

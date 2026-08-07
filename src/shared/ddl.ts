@@ -579,4 +579,19 @@ CREATE TABLE IF NOT EXISTS training_plan_file_blobs (
   data_base64 TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_plan_files_plan ON training_plan_files(plan_id, sort_order, id);
+
+CREATE TABLE IF NOT EXISTS plan_stage_athlete_target_results (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  stage_id INTEGER NOT NULL REFERENCES plan_stages(id) ON DELETE CASCADE,
+  athlete_id INTEGER NOT NULL REFERENCES athletes(id) ON DELETE CASCADE,
+  target_date TEXT NOT NULL,
+  target_id TEXT NOT NULL,
+  shots TEXT NOT NULL DEFAULT '[]',
+  total_score REAL NOT NULL DEFAULT 0,
+  inner_tens INTEGER NOT NULL DEFAULT 0,
+  notes TEXT,
+  created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+  updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+);
+CREATE INDEX IF NOT EXISTS idx_target_results_stage_athlete ON plan_stage_athlete_target_results(stage_id, athlete_id);
 `;

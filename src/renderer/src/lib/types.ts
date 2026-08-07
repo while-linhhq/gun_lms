@@ -292,6 +292,16 @@ export interface AmmoPlanTemplate {
   lines: AmmoPlanTemplateLine[];
 }
 
+export interface AthleteTargetResult {
+  id: number;
+  target_date: string;
+  target_id: string;
+  shots: import('@shared/selection-scoring/types').SimShotMark[];
+  total_score: number;
+  inner_tens: number;
+  notes: string | null;
+}
+
 /** @deprecated Legacy single-resource ammo row */
 export interface AthleteAmmoScheduleLegacy { id: number; resource_id: number; resource_name: string; quantity: number; start_date: string; end_date: string; note: string | null }
 

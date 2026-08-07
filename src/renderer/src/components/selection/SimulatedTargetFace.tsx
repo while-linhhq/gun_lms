@@ -54,6 +54,10 @@ interface SimulatedTargetFaceProps {
   maxShots?: number;
   /** Co bia theo khung cha (modal fit) — không gây scroll. */
   fill?: boolean;
+  /** Chặn chiều cao khi fill (px) — để modal fit không tràn ra ngoài. */
+  maxHeight?: number;
+  /** Chặn chiều rộng khi fill (px) — giữ bia vuông trong khung hẹp. */
+  maxWidth?: number;
 }
 
 type DraftShot = { nx: number; ny: number; score: number; innerTen: boolean };
@@ -143,9 +147,28 @@ export function SimulatedTargetFace({
   size,
   maxShots = 0,
   fill = false,
+  maxHeight,
+  maxWidth,
 }: SimulatedTargetFaceProps) {
   const svgRef = useRef<SVGSVGElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
   const draggingRef = useRef(false);
+  /** Fill: cạnh vuông thực tế của box (min chiều rộng/cao khung) — giữ box vuông,
+   *  SVG không letterbox → mapping click chính xác. */
+  const [fitSize, setFitSize] = useState<number | null>(null);
+  useEffect(() => {
+    if (!fill) { setFitSize(null); return; }
+    const el = boxRef.current;
+    if (!el) return;
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      setFitSize(Math.round(Math.min(r.width, r.height)));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [fill]);
   const [draft, setDraft] = useState<DraftShot | null>(null);
   /** RIF / RIF(1) / AR: nhập điểm → vòng dẫn → chọn vị trí. */
   const [entryScoreRaw, setEntryScoreRaw] = useState('');
@@ -327,7 +350,7 @@ export function SimulatedTargetFace({
   const holeLabelFs = holeR >= 10 ? 9 : holeR >= 4.5 ? 7 : holeR >= 2 ? 5.5 : 5;
 
   return (
-    <div className={cn(fill ? 'flex min-h-0 flex-col gap-2 overflow-hidden' : 'space-y-3', className)}>
+    <div className={cn(fill ? 'flex min-h-0 flex-1 flex-col gap-2 overflow-hidden' : 'space-y-3', className)}>
       {scoreEntryEnabled && (
         <div className="flex shrink-0 flex-wrap items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] px-3 py-1.5">
           <label className="text-xs font-medium text-[var(--text)]" htmlFor="rif-score-entry">
@@ -387,6 +410,7 @@ export function SimulatedTargetFace({
         )}
       >
         <div
+          ref={boxRef}
           className={cn(
             fill && 'flex min-h-0 flex-1 items-center justify-center overflow-hidden',
           )}
@@ -398,18 +422,9 @@ export function SimulatedTargetFace({
             height={fill ? TARGET_VIEW : displaySize}
             style={
               fill
-                ? {
-                    width: scoreEntryEnabled
-                      ? 'min(100%, calc(92vh - 17rem))'
-                      : 'min(100%, calc(92vh - 14rem))',
-                    height: 'auto',
-                    maxWidth: '100%',
-                    maxHeight: scoreEntryEnabled
-                      ? 'calc(92vh - 17rem)'
-                      : 'calc(92vh - 14rem)',
-                    aspectRatio: '1',
-                    touchAction: 'none',
-                  }
+                ? fitSize
+                  ? { width: fitSize, height: fitSize, maxWidth: maxWidth ?? '100%', maxHeight: maxHeight ?? '100%', touchAction: 'none' }
+                  : { width: '100%', height: '100%', maxWidth: maxWidth ?? '100%', maxHeight: maxHeight ?? '100%', touchAction: 'none' }
                 : { width: '100%', height: 'auto', maxWidth: displaySize, touchAction: 'none' }
             }
             className={cn(

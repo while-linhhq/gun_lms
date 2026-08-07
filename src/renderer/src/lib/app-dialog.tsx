@@ -102,7 +102,7 @@ export function AppDialogProvider({ children }: { children: ReactNode }) {
     <AppDialogContext.Provider value={api}>
       {children}
       {state && (
-        <Modal open onClose={close} title={state.title}>
+        <Modal open onClose={close} title={state.title} elevated>
           <p className="whitespace-pre-line text-sm leading-relaxed text-[var(--text)]">
             {state.message}
           </p>

@@ -162,6 +162,7 @@ export function PlanPrintDialog({
       open={open}
       onClose={handleClose}
       title="In giáo án"
+      elevated
     >
       {!plan ? (
         <p className="text-sm text-[var(--text-muted)]">Không có dữ liệu giáo án.</p>

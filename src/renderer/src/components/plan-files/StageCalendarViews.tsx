@@ -15,10 +15,11 @@ import {
 
 export const LESSON_BLOCK_CLASS = 'bg-sky-200 text-sky-900 border border-sky-300';
 export const AMMO_BLOCK_CLASS = 'bg-orange-200 text-orange-900 border border-orange-300';
+export const TARGET_BLOCK_CLASS = 'bg-emerald-200 text-emerald-900 border border-emerald-300';
 
 export type CalendarViewItem = {
   key: string;
-  kind: 'lesson' | 'ammo';
+  kind: 'lesson' | 'ammo' | 'target';
   id: number;
   start: string;
   end: string;
@@ -161,7 +162,7 @@ function TimedBlock({
   const top = slotTopPx(startTime);
   const height = Math.max(SLOT_HEIGHT_PX, slotHeightPx(startTime, endTime));
   const isEndColumn = date === displayEnd;
-  const colorClass = item.kind === 'lesson' ? LESSON_BLOCK_CLASS : AMMO_BLOCK_CLASS;
+  const colorClass = item.kind === 'lesson' ? LESSON_BLOCK_CLASS : item.kind === 'ammo' ? AMMO_BLOCK_CLASS : TARGET_BLOCK_CLASS;
   const minEndMinutes = timeToMinutes(item.start === displayEnd ? item.startTime : '00:00') + SLOT_MINUTES;
 
   const startBottomResize = (event: React.PointerEvent) => {
@@ -226,7 +227,7 @@ function TimedBlock({
         <div className="truncate">{item.label}</div>
         <div className="truncate opacity-80">{formatTime12(startTime)}–{formatTime12(endTime)}</div>
       </button>
-      {isEndColumn && onResize && (
+      {isEndColumn && onResize && item.kind !== 'target' && (
         <>
           <div
             role="separator"
@@ -280,14 +281,24 @@ function TimeGrid({
       </div>
       <div className="min-w-0 flex-1">
         <div className="grid border-b border-[var(--border)] bg-[var(--surface)]" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(80px, 1fr))` }}>
-          {days.map((date) => (
-            <div key={date || 'empty'} className="border-l border-[var(--border)] px-2 py-1 text-center text-[10px] font-semibold text-[var(--text-muted)] first:border-l-0">
-              {date ? `${weekday(date)} ${dateLabel(date)}` : '—'}
-            </div>
-          ))}
+          {days.map((date, di) => {
+            const inStage = !!date && date >= stageStart && date <= stageEnd;
+            return (
+              <div
+                key={date || 'empty'}
+                className={`px-2 py-1 text-center text-[10px] font-semibold ${
+                  inStage
+                    ? 'bg-[var(--accent)]/15 text-[var(--accent)]'
+                    : `text-[var(--text-muted)] opacity-50 ${di === 0 ? '' : 'border-l border-[var(--border)]'}`
+                }`}
+              >
+                {date ? `${weekday(date)} ${dateLabel(date)}` : '—'}
+              </div>
+            );
+          })}
         </div>
         <div className="grid" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(80px, 1fr))` }}>
-          {days.map((date) => {
+          {days.map((date, di) => {
             const inStage = !!date && date >= stageStart && date <= stageEnd;
             const dayItems = date ? items.filter((item) => itemAppliesOnDate(item, date)) : [];
             return (
@@ -296,7 +307,9 @@ function TimeGrid({
                 date={date}
                 inStage={inStage}
                 onDrop={onDrop}
-                className="relative border-l border-[var(--border)] first:border-l-0"
+                className={`relative ${inStage
+                  ? 'bg-[var(--accent)]/[0.06]'
+                  : `border-l border-[var(--border)] opacity-50 ${di === 0 ? 'border-l-0' : ''}`}`}
                 style={{ height: gridHeight }}
               >
                 <div className="pointer-events-none absolute inset-0">
@@ -378,7 +391,9 @@ export function MonthCalendarView(props: ViewProps) {
                 date={date ?? ''}
                 inStage={inStage}
                 onDrop={props.onDrop}
-                className={`min-h-[88px] border-r border-[var(--border)] p-1 last:border-r-0 ${!date ? 'bg-[var(--bg-subtle)]/30' : ''} ${isToday ? 'bg-[var(--accent)]/5 ring-1 ring-inset ring-[var(--accent)]' : ''}`}
+                className={`min-h-[88px] border-r border-[var(--border)] p-1 last:border-r-0 ${!date ? 'bg-[var(--bg-subtle)]/30' : ''} ${
+                  inStage ? 'bg-[var(--accent)]/[0.05]' : 'opacity-40'
+                } ${isToday && inStage ? 'ring-1 ring-inset ring-[var(--accent)]' : ''}`}
               >
                 {date && <div className={`mb-1 text-[10px] font-semibold ${isToday ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'}`}>{Number(date.slice(8, 10))}</div>}
                 <div className="space-y-0.5">
@@ -386,7 +401,7 @@ export function MonthCalendarView(props: ViewProps) {
                     <button
                       key={item.key}
                       type="button"
-                      className={`block w-full truncate rounded border px-1 py-0.5 text-left text-[9px] font-medium ${item.kind === 'lesson' ? LESSON_BLOCK_CLASS : AMMO_BLOCK_CLASS}`}
+                      className={`block w-full truncate rounded border px-1 py-0.5 text-left text-[9px] font-medium ${item.kind === 'lesson' ? LESSON_BLOCK_CLASS : item.kind === 'ammo' ? AMMO_BLOCK_CLASS : TARGET_BLOCK_CLASS}`}
                       onClick={() => props.onEdit(item)}
                     >
                       {item.label}

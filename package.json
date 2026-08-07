@@ -19,7 +19,8 @@
     "pack:linux": "electron-vite build && electron-builder --linux AppImage --x64",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "check:coach-analytics": "node scripts/check-coach-athlete-analytics.mjs",
-    "check:athlete-tags": "node scripts/check-athlete-tags.mjs"
+    "check:athlete-tags": "node scripts/check-athlete-tags.mjs",
+    "check:target-calendar": "node scripts/check-target-calendar.mjs"
   },
   "dependencies": {
     "@fontsource/inter": "^5.2.8",
