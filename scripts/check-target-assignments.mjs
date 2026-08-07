@@ -39,11 +39,12 @@ try {
     },
   });
 
-  // 1. Seeded defaults for all 4 templates.
+  // 1. Seeded defaults (SPP split by stage).
   const seeded = handlers['selectionTargets:get']().assignments;
   assert.deepEqual(seeded, {
     APM: 'issf-ap10',
-    SPP: 'issf-pp25',
+    SPP_S1: 'issf-pp25',
+    SPP_S2: 'issf-pp25',
     STP: 'issf-pp25',
     RFP: 'issf-rfp25',
   });
@@ -53,22 +54,37 @@ try {
   assert.equal(handlers['selectionTargets:get']().assignments.APM, 'issf-rifle50');
   assert.equal(db.prepare(`SELECT target_id FROM selection_target_assignments WHERE template = 'APM'`).get().target_id, 'issf-rifle50');
   // Others untouched.
-  assert.equal(handlers['selectionTargets:get']().assignments.SPP, 'issf-pp25');
+  assert.equal(handlers['selectionTargets:get']().assignments.SPP_S1, 'issf-pp25');
+
+  // 2b. SPP stages can differ; AR10 assignable.
+  handlers['selectionTargets:set']('SPP_S2', 'issf-ar10');
+  assert.equal(handlers['selectionTargets:get']().assignments.SPP_S2, 'issf-ar10');
+  assert.equal(handlers['selectionTargets:get']().assignments.SPP_S1, 'issf-pp25');
+
+  // 2c. Display name override.
+  handlers['selectionTargets:setDisplayName']('issf-ar10', 'Bia AR 10m (đổi tên)');
+  assert.equal(handlers['selectionTargets:get']().displayNames['issf-ar10'], 'Bia AR 10m (đổi tên)');
+  handlers['selectionTargets:clearDisplayName']('issf-ar10');
+  assert.equal(handlers['selectionTargets:get']().displayNames['issf-ar10'], undefined);
 
   // 3. Validation.
   assert.throws(() => handlers['selectionTargets:set']('NOPE', 'issf-ap10'), /Template không hợp lệ/);
   assert.throws(() => handlers['selectionTargets:set']('APM', 'issf-bogus'), /Bia không tồn tại/);
+  assert.throws(() => handlers['selectionTargets:set']('SPP', 'issf-pp25'), /Template không hợp lệ/);
 
-  // 4. Decimal scoring: APM normalized with RIF50 yields decimal shot scores; AP10 stays integer.
+  // 4. Decimal scoring: APM normalized with RIF50/AR10 yields decimal shot scores; AP10 stays integer.
   const rawShot = { nx: 0.55, ny: 0.55, score: 10 };
   const payload = { trial: { sim_shots: [rawShot] }, series: [{ sim_shots: [rawShot] }] };
   const apm = getTemplate('APM');
   const rifle50 = getSimulatedTarget('issf-rifle50');
+  const ar10 = getSimulatedTarget('issf-ar10');
   const ap10 = getSimulatedTarget('issf-ap10');
-  assert.ok(apm && rifle50 && ap10, 'deps resolve');
+  assert.ok(apm && rifle50 && ar10 && ap10, 'deps resolve');
   const normRifle = apm.normalizePayload(payload, null, rifle50);
   const shotRifle = normRifle.series[0].sim_shots[0];
   assert.notEqual(Math.floor(Number(shotRifle.score)), Number(shotRifle.score), 'RIF50 score must be decimal');
+  const normAr = apm.normalizePayload(payload, null, ar10);
+  assert.notEqual(Math.floor(Number(normAr.series[0].sim_shots[0].score)), Number(normAr.series[0].sim_shots[0].score), 'AR10 score must be decimal');
   const normAp10 = apm.normalizePayload(payload, null, ap10);
   assert.ok(Number.isInteger(Number(normAp10.series[0].sim_shots[0].score)), 'AP10 score must be integer');
 

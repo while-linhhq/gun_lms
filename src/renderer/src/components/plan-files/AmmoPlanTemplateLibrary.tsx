@@ -40,7 +40,7 @@ export function AmmoPlanTemplateLibrary({ year }: { year: TrainingYearRow }) {
       </div>
 
       {isLoading ? <Spinner /> : templates.length === 0 ? (
-        <EmptyState title="Chưa có mẫu" hint="Reload trang để tự tạo 4 mẫu A–D từ loại đạn trong kho, hoặc bấm Thêm mẫu." />
+        <EmptyState title="Chưa có mẫu" hint="Bấm「Thêm mẫu」để tạo một mẫu kế hoạch đạn." />
       ) : (
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
           {templates.map((t) => {

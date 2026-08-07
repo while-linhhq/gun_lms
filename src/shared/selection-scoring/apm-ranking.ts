@@ -8,7 +8,8 @@ function asApmComputed(raw: Record<string, unknown>): ApmComputed {
 
 /**
  * ISSF AP60 tie-break after equal total score (higher return = ranks above).
- * 1. Inner 10s · 2. Series count-back C6→C1 · 3. Shot count-back #60→#1
+ * 1. Inner 10s (10x) · 2. Series count-back C6→C1 · 3. Shot count-back #60→#1
+ *    (trên từng viên: 10x xếp trên 10 thường — GTR 6.15.1.c)
  */
 export function compareApmIssfTieBreak(
   aRaw: Record<string, unknown>,
@@ -39,16 +40,23 @@ export function compareApmIssfTieBreak(
   return 0;
 }
 
-/** Flatten sim_shots into 60 scores (series 1→6, shot 1→10). */
+/** Encode shot for count-back: 10x > 10 (ISSF 6.15.1.c). */
+export function apmShotRankValue(score: number, innerTen?: boolean): number {
+  if (innerTen && score >= 10) return 10.5;
+  return score;
+}
+
+/** Flatten sim_shots into 60 rank-values (series 1→6, shot 1→10). */
 export function buildApmShotScores(
-  series: { sim_shots?: { score: number }[] | null }[],
+  series: { sim_shots?: { score: number; innerTen?: boolean }[] | null }[],
   seriesCount: number,
 ): number[] {
   const out: number[] = [];
   for (let si = 0; si < seriesCount; si++) {
     const marks = series[si]?.sim_shots ?? [];
     for (let shot = 0; shot < SHOTS_PER_SERIES; shot++) {
-      out.push(marks[shot]?.score ?? 0);
+      const m = marks[shot];
+      out.push(m ? apmShotRankValue(m.score, m.innerTen) : 0);
     }
   }
   return out;

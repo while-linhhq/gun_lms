@@ -318,6 +318,8 @@ export function Modal({
   xl2,
   elevated,
   headerActions,
+  /** Khớp viewport: không scroll trong modal (nội dung tự co). */
+  fit,
 }: {
   open: boolean;
   onClose: () => void;
@@ -329,21 +331,25 @@ export function Modal({
   /** Modal con (vd. hộp thoại chi tiết trên calendar) — z-index cao hơn */
   elevated?: boolean;
   headerActions?: React.ReactNode;
+  fit?: boolean;
 }) {
   if (!open || typeof document === 'undefined') return null;
   return createPortal(
     <div
-      className={`fixed inset-0 flex items-center justify-center bg-[var(--navy)]/55 p-4 ${elevated ? 'z-[60]' : 'z-50'}`}
+      className={`fixed inset-0 flex items-center justify-center bg-[var(--navy)]/55 p-3 sm:p-4 ${elevated ? 'z-[60]' : 'z-50'}`}
       onClick={onClose}
     >
       <div
         className={cn(
-          'max-h-[90vh] w-full overflow-auto rounded-lg border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-lg)]',
+          'flex w-full flex-col rounded-lg border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-lg)]',
+          fit
+            ? 'max-h-[min(92vh,920px)] overflow-hidden'
+            : 'max-h-[90vh] overflow-auto',
           xl2 ? 'max-w-5xl' : xl ? 'max-w-4xl' : wide ? 'max-w-3xl' : 'max-w-lg',
         )}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between gap-3 px-5 py-4">
+        <div className="flex shrink-0 items-center justify-between gap-3 px-4 py-3 sm:px-5 sm:py-4">
           <h2 className="min-w-0 flex-1 truncate text-base font-bold text-[var(--text)]">{title}</h2>
           <div className="flex shrink-0 items-center gap-1">
             {headerActions}
@@ -356,7 +362,14 @@ export function Modal({
             </button>
           </div>
         </div>
-        <div className="border-t border-[var(--border)] px-5 pb-5 pt-4">{children}</div>
+        <div
+          className={cn(
+            'border-t border-[var(--border)] px-4 pb-4 pt-3 sm:px-5 sm:pb-5 sm:pt-4',
+            fit && 'flex min-h-0 flex-1 flex-col overflow-hidden',
+          )}
+        >
+          {children}
+        </div>
       </div>
     </div>,
     document.body,

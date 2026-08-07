@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import * as pdfjs from 'pdfjs-dist';
 import { Spinner } from '@/components/ui';
+import { installDesktopPolyfills } from '@/lib/desktop-polyfills';
+
+installDesktopPolyfills();
 
 // Offline worker (Vite resolves asset URL)
 pdfjs.GlobalWorkerOptions.workerSrc = new URL(

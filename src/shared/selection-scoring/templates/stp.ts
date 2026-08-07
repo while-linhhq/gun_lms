@@ -149,7 +149,6 @@ export function normalizeStpPayload(
 
 function effectiveStpInnerTens(s: StpSeriesInput): number {
   if (s.inner_tens != null && !Number.isNaN(s.inner_tens)) return s.inner_tens;
-  if (s.score != null && s.score > 0) return 1;
   return 0;
 }
 

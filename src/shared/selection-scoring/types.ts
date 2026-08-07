@@ -62,7 +62,7 @@ export interface ApmComputed {
   total_inner_tens: number;
   /** Per-series totals C1…Cn — used for ISSF series count-back. */
   series_scores: number[];
-  /** Flattened shot scores #1…#60 — used for ISSF shot count-back. */
+  /** Flattened shot rank-values #1…#60 — ISSF shot count-back (10x = 10.5 > 10). */
   shot_scores: number[];
   /** @deprecated Use series_scores count-back instead. */
   last_series_score: number;
@@ -83,7 +83,14 @@ export interface SppSeriesInput {
   elapsed_seconds: number | null;
 }
 
+/** Bắn thử mỗi stage — giống STP trial; không cộng vào tổng stage. */
+export interface SppTrialInput {
+  score: number | null;
+  sim_shots?: SimShotMark[] | null;
+}
+
 export interface SppStageInput {
+  trial: SppTrialInput;
   series: SppSeriesInput[];
 }
 

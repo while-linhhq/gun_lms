@@ -34,7 +34,7 @@ export interface TemplateDefinition {
   label: string;
   implemented: boolean;
   emptyPayload: (configJson: string | null | undefined) => unknown;
-  normalizePayload: (raw: unknown, configJson: string | null | undefined, target?: SimulatedTargetDef) => unknown;
+  normalizePayload: (raw: unknown, configJson: string | null | undefined, target?: SimulatedTargetDef | readonly [SimulatedTargetDef, SimulatedTargetDef]) => unknown;
   compute: (payload: unknown, configJson: string | null | undefined) => Record<string, unknown>;
   rankValue: (computed: Record<string, unknown>) => number;
   rankTieBreak: (computed: Record<string, unknown>) => number;
@@ -42,6 +42,14 @@ export interface TemplateDefinition {
   rankTieBreaks?: ((computed: Record<string, unknown>) => number)[];
   /** Custom ISSF-style tie-break; overrides rankTieBreak(s) when total score is equal. */
   rankCompare?: (a: Record<string, unknown>, b: Record<string, unknown>) => number;
+}
+
+function singleTarget(
+  target?: SimulatedTargetDef | readonly [SimulatedTargetDef, SimulatedTargetDef],
+): SimulatedTargetDef | undefined {
+  if (!target) return undefined;
+  if (Array.isArray(target)) return target[0];
+  return target as SimulatedTargetDef;
 }
 
 export const SCORING_TEMPLATES: Record<ScoringTemplateId, TemplateDefinition> = {
@@ -55,7 +63,7 @@ export const SCORING_TEMPLATES: Record<ScoringTemplateId, TemplateDefinition> = 
     },
     normalizePayload: (raw, configJson, target) => {
       const cfg = parseApmConfig(configJson);
-      return normalizeApmPayload(raw, cfg.series_count, target);
+      return normalizeApmPayload(raw, cfg.series_count, singleTarget(target));
     },
     compute: (payload, configJson) => {
       const cfg = parseApmConfig(configJson);
@@ -97,7 +105,7 @@ export const SCORING_TEMPLATES: Record<ScoringTemplateId, TemplateDefinition> = 
     },
     normalizePayload: (raw, configJson, target) => {
       const cfg = parseStpConfig(configJson);
-      return normalizeStpPayload(raw, cfg.series_per_phase, target);
+      return normalizeStpPayload(raw, cfg.series_per_phase, singleTarget(target));
     },
     compute: (payload, configJson) => {
       const cfg = parseStpConfig(configJson);
@@ -111,7 +119,7 @@ export const SCORING_TEMPLATES: Record<ScoringTemplateId, TemplateDefinition> = 
     label: '25m Rapid Fire Pistol (Men)',
     implemented: true,
     emptyPayload: () => emptyRfpPayload(),
-    normalizePayload: (raw, configJson, target) => normalizeRfpPayload(raw, target),
+    normalizePayload: (raw, configJson, target) => normalizeRfpPayload(raw, singleTarget(target)),
     compute: (payload, configJson) => {
       const cfg = parseRfpConfig(configJson);
       return computeRfp(normalizeRfpPayload(payload), cfg) as unknown as Record<string, unknown>;

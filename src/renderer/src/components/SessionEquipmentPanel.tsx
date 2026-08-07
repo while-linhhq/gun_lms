@@ -668,10 +668,16 @@ export function SessionEquipmentPanel({
                   <div>
                     <Label className="text-[10px]">Số khẩu</Label>
                     <Input
-                      type="number"
-                      min={0}
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
                       value={d.qty_planned}
-                      onChange={(e) => setDrafts((prev) => prev.map((x, i) => i === idx ? { ...x, qty_planned: Number(e.target.value) } : x))}
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        if (raw !== '' && !/^\d+$/.test(raw)) return;
+                        const next = raw === '' ? 0 : Number(raw);
+                        setDrafts((prev) => prev.map((x, i) => (i === idx ? { ...x, qty_planned: next } : x)));
+                      }}
                     />
                   </div>
                   <div>
@@ -689,10 +695,16 @@ export function SessionEquipmentPanel({
                   <div>
                     <Label className="text-[10px]">Đạn kế hoạch (viên)</Label>
                     <Input
-                      type="number"
-                      min={0}
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
                       value={d.ammo_qty_planned}
-                      onChange={(e) => setDrafts((prev) => prev.map((x, i) => i === idx ? { ...x, ammo_qty_planned: Number(e.target.value) } : x))}
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        if (raw !== '' && !/^\d+$/.test(raw)) return;
+                        const next = raw === '' ? 0 : Number(raw);
+                        setDrafts((prev) => prev.map((x, i) => (i === idx ? { ...x, ammo_qty_planned: next } : x)));
+                      }}
                     />
                     {d.ammo_resource_id > 0 && (() => {
                       const ammo = ammoItems.find((a) => a.id === d.ammo_resource_id);
@@ -724,10 +736,16 @@ export function SessionEquipmentPanel({
           <div className="max-w-xs">
             <Label className="text-[10px] text-violet-900">Đạn thật / VĐV (viên)</Label>
             <Input
-              type="number"
-              min={0}
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]*"
               value={shooting.livePerAthlete}
-              onChange={(e) => setShooting({ livePerAthlete: Number(e.target.value) })}
+              onChange={(e) => {
+                const raw = e.target.value.trim();
+                if (raw !== '' && !/^\d+$/.test(raw)) return;
+                const next = raw === '' ? 0 : Number(raw);
+                setShooting({ livePerAthlete: next });
+              }}
             />
           </div>
           {presentCount > 0 && shooting.livePerAthlete > 0 && (

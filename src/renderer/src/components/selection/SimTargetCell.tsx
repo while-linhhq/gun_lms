@@ -14,6 +14,8 @@ import { Badge, Button, Modal, cn } from '@/components/ui';
 
 interface SimTargetCellProps {
   templateId: ScoringTemplateId;
+  /** SPP: stage 0/1 chọn bia gán riêng. */
+  stage?: 0 | 1;
   shots: SimShotMark[] | null | undefined;
   onChange: (shots: SimShotMark[] | null, derived: { score: number | null; innerTens: number | null }) => void;
   /** Trial series: no series score required. */
@@ -29,6 +31,7 @@ interface SimTargetCellProps {
 
 export function SimTargetCell({
   templateId,
+  stage,
   shots,
   onChange,
   trial = false,
@@ -41,7 +44,7 @@ export function SimTargetCell({
 }: SimTargetCellProps) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<SimShotMark[]>([]);
-  const target = useSimTargetAssignment(templateId);
+  const target = useSimTargetAssignment(templateId, stage);
   const list = shots ?? [];
   const sum = sumSimShotScores(list);
   const has = list.length > 0;
@@ -55,6 +58,11 @@ export function SimTargetCell({
     (a, s) => a + scoreShotOnTarget(target, s.nx, s.ny).score,
     0,
   );
+  const decimal = target.kind === 'rifle50' || target.kind === 'rifle50v1' || target.kind === 'ar10';
+  const formatSum = (n: number | null | undefined) => {
+    if (n == null) return '';
+    return decimal ? n.toFixed(1) : String(n);
+  };
 
   const apply = () => {
     const rescored = rescoreSimShots(target, draft) ?? [];
@@ -86,7 +94,7 @@ export function SimTargetCell({
       <Crosshair size={cell ? 14 : 16} className={has ? 'text-[var(--primary)]' : undefined} />
       {has ? (
         <span className="tabular-nums">
-          {list.length}p{!trial && sum != null ? ` · ${sum}` : ''}
+          {list.length}p{!trial && sum != null ? ` · ${formatSum(sum)}` : ''}
         </span>
       ) : (
         <span>{readOnly ? '—' : 'Bia'}</span>
@@ -102,22 +110,27 @@ export function SimTargetCell({
         onClose={() => setOpen(false)}
         title={`${target.nameVi} — ${label ?? 'Chấm trên bia'}`}
         xl2
+        fit
       >
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center gap-2 text-sm">
+        <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
+          <div className="flex shrink-0 flex-wrap items-center gap-2 text-sm">
             <Badge color="gold">{target.code}</Badge>
-            <span className="text-[var(--text-muted)]">{target.name}</span>
+            <span className="truncate text-[var(--text-muted)]">{target.name}</span>
             <span className="tabular-nums font-semibold">
-              {draft.length} phát · Σ {draftSum}
+              {draft.length} phát · Σ {formatSum(draftSum)}
               {withInnerTens ? ` · X ${draft.filter((s) => scoreShotOnTarget(target, s.nx, s.ny).innerTen).length}` : ''}
             </span>
           </div>
-          <p className="text-xs text-[var(--text-muted)]">
+          <p className="shrink-0 text-xs text-[var(--text-muted)]">
             {readOnly
               ? 'Chỉ xem các phát đã chấm.'
-              : 'Click trên bia để đặt phát. Chấm theo ISSF: viên chạm vòng cao hơn được điểm cao hơn (tính đường kính đạn).'}
+              : decimal
+                ? 'Kéo để đặt phát, hoặc nhập điểm (vd. 9.3) → vòng dẫn → chọn hướng / click. Đè hết tâm (tâm trong lỗ đạn) = 10.9 · chỉ đè một phần tâm = 10.0.'
+                : 'Click/kéo trên bia để đặt phát. Chấm ISSF theo đường kính đạn (chạm vòng cao hơn = điểm cao hơn).'}
           </p>
           <SimulatedTargetFace
+            className="min-h-0 flex-1"
+            fill
             target={target}
             shots={draft}
             onShotsChange={readOnly ? undefined : (next) => setDraft(rescoreSimShots(target, next) ?? [])}
@@ -125,13 +138,13 @@ export function SimTargetCell({
             readOnly={readOnly}
             maxShots={maxShots}
           />
-          <div className="flex justify-end gap-2">
+          <div className="flex shrink-0 justify-end gap-2 pt-1">
             <Button variant="ghost" onClick={() => setOpen(false)}>
               {readOnly ? 'Đóng' : 'Hủy'}
             </Button>
             {!readOnly && (
               <Button onClick={apply}>
-                Áp dụng{!trial ? ` · ${draftSum} đ` : ''}
+                Áp dụng{!trial ? ` · ${formatSum(draftSum)} đ` : ''}
               </Button>
             )}
           </div>

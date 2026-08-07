@@ -326,7 +326,9 @@ export async function installBrowserMock(): Promise<void> {
     console.warn('[browser-mock] gun field suggestions seed skipped', err);
   }
 
-  try { seedDefaultAmmoPlanTemplates(dbLike); schemaMigrationChanged = true; } catch (err) {
+  try {
+    seedDefaultAmmoPlanTemplates(dbLike);
+  } catch (err) {
     console.warn('[browser-mock] seedDefaultAmmoPlanTemplates skipped', err);
   }
 
@@ -335,12 +337,46 @@ export async function installBrowserMock(): Promise<void> {
       CREATE TABLE IF NOT EXISTS selection_target_assignments (
         template TEXT PRIMARY KEY,
         target_id TEXT NOT NULL,
-        updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
-        CHECK (template IN ('APM','SPP','STP','RFP'))
+        updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+      );
+      CREATE TABLE IF NOT EXISTS selection_target_display_names (
+        target_id TEXT PRIMARY KEY,
+        name_vi TEXT NOT NULL,
+        updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
       );
     `);
+    const legacy = db.exec(`SELECT target_id FROM selection_target_assignments WHERE template = 'SPP'`);
+    const hasS1 = db.exec(`SELECT 1 FROM selection_target_assignments WHERE template = 'SPP_S1'`);
+    if ((legacy[0]?.values?.length ?? 0) > 0 || !(hasS1[0]?.values?.length)) {
+      const all = db.exec(`SELECT template, target_id, updated_at FROM selection_target_assignments`);
+      const rows = (all[0]?.values ?? []) as Array<[string, string, string]>;
+      const legacySpp = rows.find((r) => r[0] === 'SPP');
+      db.exec(`
+        CREATE TABLE selection_target_assignments_v2 (
+          template TEXT PRIMARY KEY,
+          target_id TEXT NOT NULL,
+          updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+          CHECK (template IN ('APM','SPP_S1','SPP_S2','STP','RFP'))
+        );
+      `);
+      for (const [template, targetId, updatedAt] of rows) {
+        if (template === 'SPP') continue;
+        if (['APM', 'SPP_S1', 'SPP_S2', 'STP', 'RFP'].includes(template)) {
+          db.run(
+            `INSERT OR IGNORE INTO selection_target_assignments_v2 (template, target_id, updated_at) VALUES (?, ?, ?)`,
+            [template, targetId, updatedAt],
+          );
+        }
+      }
+      const sppTarget = legacySpp?.[1] ?? 'issf-pp25';
+      const sppAt = legacySpp?.[2] ?? new Date().toISOString();
+      db.run(`INSERT OR IGNORE INTO selection_target_assignments_v2 (template, target_id, updated_at) VALUES (?, ?, ?)`, ['SPP_S1', sppTarget, sppAt]);
+      db.run(`INSERT OR IGNORE INTO selection_target_assignments_v2 (template, target_id, updated_at) VALUES (?, ?, ?)`, ['SPP_S2', sppTarget, sppAt]);
+      db.exec(`DROP TABLE selection_target_assignments; ALTER TABLE selection_target_assignments_v2 RENAME TO selection_target_assignments;`);
+    }
     db.run(`INSERT OR IGNORE INTO selection_target_assignments (template, target_id) VALUES (?, ?)`, ['APM', 'issf-ap10']);
-    db.run(`INSERT OR IGNORE INTO selection_target_assignments (template, target_id) VALUES (?, ?)`, ['SPP', 'issf-pp25']);
+    db.run(`INSERT OR IGNORE INTO selection_target_assignments (template, target_id) VALUES (?, ?)`, ['SPP_S1', 'issf-pp25']);
+    db.run(`INSERT OR IGNORE INTO selection_target_assignments (template, target_id) VALUES (?, ?)`, ['SPP_S2', 'issf-pp25']);
     db.run(`INSERT OR IGNORE INTO selection_target_assignments (template, target_id) VALUES (?, ?)`, ['STP', 'issf-pp25']);
     db.run(`INSERT OR IGNORE INTO selection_target_assignments (template, target_id) VALUES (?, ?)`, ['RFP', 'issf-rfp25']);
     schemaMigrationChanged = true;

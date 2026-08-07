@@ -427,18 +427,26 @@ VALUES
   ('group_3', 3, 10, 80),
   ('unclassified', 3, 10, 80);
 
--- Global per-form simulated target assignment (tab "bia bắn").
+-- Global per-form / per-SPP-stage simulated target assignment (tab "bia giả lập").
 CREATE TABLE IF NOT EXISTS selection_target_assignments (
   template TEXT PRIMARY KEY,
   target_id TEXT NOT NULL,
   updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
-  CHECK (template IN ('APM','SPP','STP','RFP'))
+  CHECK (template IN ('APM','SPP_S1','SPP_S2','STP','RFP'))
 );
 INSERT OR IGNORE INTO selection_target_assignments (template, target_id) VALUES
   ('APM','issf-ap10'),
-  ('SPP','issf-pp25'),
+  ('SPP_S1','issf-pp25'),
+  ('SPP_S2','issf-pp25'),
   ('STP','issf-pp25'),
   ('RFP','issf-rfp25');
+
+-- Optional display-name overrides for catalog targets (id giữ nguyên).
+CREATE TABLE IF NOT EXISTS selection_target_display_names (
+  target_id TEXT PRIMARY KEY,
+  name_vi TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+);
 
 -- Plan board: skill group → competition (giải) → stage (giai đoạn) → training plans
 CREATE TABLE IF NOT EXISTS plan_competitions (

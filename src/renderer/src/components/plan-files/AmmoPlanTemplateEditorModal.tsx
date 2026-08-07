@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
@@ -8,9 +8,7 @@ import { Button, Input, Label, Modal, Select } from '@/components/ui';
 type LineDraft = { resource_id: number; quantity: string };
 
 function emptyLine(resources: ResourceRow[]): LineDraft {
-  const used = new Set<number>();
-  const first = resources.find((r) => !used.has(r.id));
-  return { resource_id: first?.id ?? resources[0]?.id ?? 0, quantity: '1' };
+  return { resource_id: resources[0]?.id ?? 0, quantity: '1' };
 }
 
 export function AmmoPlanTemplateEditorModal({
@@ -30,6 +28,8 @@ export function AmmoPlanTemplateEditorModal({
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [lines, setLines] = useState<LineDraft[]>([]);
+  const initTokenRef = useRef(0);
+  const savingRef = useRef(false);
 
   const { data: ammoResources = [] } = useQuery({
     queryKey: ['resources', 'listAmmo'],
@@ -37,18 +37,38 @@ export function AmmoPlanTemplateEditorModal({
     enabled: open,
   });
 
+  // Init form once per open — do NOT reset when ammoResources identity changes
+  // (that was wiping the form / inviting double-submit races).
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      savingRef.current = false;
+      return;
+    }
+    const token = ++initTokenRef.current;
     if (template) {
       setName(template.name);
       setDescription(template.description ?? '');
       setLines(template.lines.map((l) => ({ resource_id: l.resource_id, quantity: String(l.quantity) })));
-    } else {
-      setName('');
-      setDescription('');
-      setLines(ammoResources.length ? [emptyLine(ammoResources)] : []);
+      return;
     }
-  }, [open, template, ammoResources]);
+    setName('');
+    setDescription('');
+    // Prefer cached resources; if still empty, fill when they first arrive (once).
+    if (ammoResources.length) {
+      setLines([emptyLine(ammoResources)]);
+    } else {
+      setLines([]);
+    }
+    return () => {
+      // invalidate in-flight init if modal closed mid-flight
+      if (initTokenRef.current === token) savingRef.current = false;
+    };
+  }, [open, template]); // eslint-disable-line react-hooks/exhaustive-deps -- intentional: init on open only
+
+  useEffect(() => {
+    if (!open || template || lines.length || !ammoResources.length) return;
+    setLines([emptyLine(ammoResources)]);
+  }, [open, template, ammoResources, lines.length]);
 
   const save = useMutation({
     mutationFn: () => {
@@ -64,7 +84,17 @@ export function AmmoPlanTemplateEditorModal({
       onSaved();
       onClose();
     },
+    onSettled: () => {
+      savingRef.current = false;
+    },
   });
+
+  const handleSave = () => {
+    if (savingRef.current || save.isPending) return;
+    if (!name.trim() || !lines.length) return;
+    savingRef.current = true;
+    save.mutate();
+  };
 
   const addLine = () => {
     const used = new Set(lines.map((l) => l.resource_id));
@@ -90,8 +120,10 @@ export function AmmoPlanTemplateEditorModal({
                 }}>
                   {ammoResources.map((r) => <option key={r.id} value={r.id}>{r.name}{r.unit ? ` · ${r.unit}` : ''}</option>)}
                 </Select>
-                <Input className="w-24" type="number" min={1} value={line.quantity} onChange={(e) => {
-                  setLines((prev) => prev.map((l, i) => (i === index ? { ...l, quantity: e.target.value } : l)));
+                <Input className="w-24" type="text" inputMode="numeric" pattern="[0-9]*" value={line.quantity} onChange={(e) => {
+                  const raw = e.target.value.trim();
+                  if (raw !== '' && !/^\d+$/.test(raw)) return;
+                  setLines((prev) => prev.map((l, i) => (i === index ? { ...l, quantity: raw === '' ? '' : raw } : l)));
                 }} />
                 <Button variant="ghost" disabled={lines.length <= 1} onClick={() => setLines((prev) => prev.filter((_, i) => i !== index))}><Trash2 size={14} /></Button>
               </div>
@@ -101,7 +133,9 @@ export function AmmoPlanTemplateEditorModal({
         </div>
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>Hủy</Button>
-          <Button variant="primary" disabled={!name.trim() || !lines.length || save.isPending} onClick={() => save.mutate()}>Lưu</Button>
+          <Button variant="primary" disabled={!name.trim() || !lines.length || save.isPending} onClick={handleSave}>
+            {save.isPending ? 'Đang lưu…' : 'Lưu'}
+          </Button>
         </div>
       </div>
     </Modal>

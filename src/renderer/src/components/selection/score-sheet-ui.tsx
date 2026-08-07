@@ -7,17 +7,20 @@ export function ScoreSheet({
   subtitle,
   children,
   footer,
+  toolbar,
 }: {
   title: string;
   subtitle?: string;
   children: ReactNode;
   footer?: ReactNode;
+  toolbar?: ReactNode;
 }) {
   return (
     <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-white shadow-sm">
       <div className="border-b border-[var(--border)] bg-[var(--gold)]/25 px-4 py-2">
         <div className="text-sm font-bold text-[var(--text)]">{title}</div>
         {subtitle && <div className="text-xs text-[var(--text-muted)]">{subtitle}</div>}
+        {toolbar ? <div className="mt-2">{toolbar}</div> : null}
       </div>
       <div className="overflow-x-auto">{children}</div>
       {footer && (

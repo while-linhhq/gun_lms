@@ -1,7 +1,7 @@
 /** SVG layout — ISSF simulated target faces. */
 import type { SimulatedTargetDef } from '@shared/selection-scoring/simulated-targets';
 import { targetFaceMm } from '@shared/selection-scoring/simulated-targets';
-import { ISSF_AP10, ISSF_PP25, ISSF_RFP25, ISSF_RIFLE50 } from '@shared/selection-scoring/issf-target-spec';
+import { ISSF_AP10, ISSF_AR10, ISSF_PP25, ISSF_RFP25, ISSF_RIFLE50, ISSF_RIFLE50_V1 } from '@shared/selection-scoring/issf-target-spec';
 
 export const TARGET_VIEW = 480;
 export const TARGET_PAD = 10;
@@ -37,6 +37,8 @@ export function scoringFaceMm(target: SimulatedTargetDef): number {
   if (target.kind === 'pp25') return ISSF_PP25.scoringFaceMm;
   if (target.kind === 'rfp25') return ISSF_RFP25.scoringFaceMm;
   if (target.kind === 'rifle50') return ISSF_RIFLE50.scoringFaceMm;
+  if (target.kind === 'rifle50v1') return ISSF_RIFLE50_V1.scoringFaceMm;
+  if (target.kind === 'ar10') return ISSF_AR10.scoringFaceMm;
   return targetFaceMm(target);
 }
 
@@ -46,6 +48,8 @@ export function displayCardDiameterMm(target: SimulatedTargetDef): number {
   if (target.kind === 'pp25') return ISSF_PP25.cardVisibleMm;
   if (target.kind === 'rfp25') return ISSF_RFP25.cardVisibleMm;
   if (target.kind === 'rifle50') return ISSF_RIFLE50.cardVisibleMm;
+  if (target.kind === 'rifle50v1') return ISSF_RIFLE50_V1.cardVisibleMm;
+  if (target.kind === 'ar10') return ISSF_AR10.cardVisibleMm;
   return targetFaceMm(target);
 }
 
@@ -112,7 +116,16 @@ export function rifle50LabelFontSize(scale: number): number {
 }
 
 export function focusViewDiameterMm(target: SimulatedTargetDef): number | null {
-  if (target.kind === 'ap10' || target.kind === 'rfp25' || target.kind === 'pp25' || target.kind === 'rifle50') return null;
+  // Phóng mặt chấm + lề ngoài vòng 1 (theo Ø viên) — AR/RIF cùng cách.
+  if (target.kind === 'ar10') {
+    return ISSF_AR10.scoringFaceMm + ISSF_AR10.pelletDiameterMm * 2.2;
+  }
+  if (target.kind === 'rifle50') {
+    return ISSF_RIFLE50.scoringFaceMm + ISSF_RIFLE50.pelletDiameterMm * 2.2;
+  }
+  if (target.kind === 'rifle50v1') {
+    return ISSF_RIFLE50_V1.scoringFaceMm + ISSF_RIFLE50_V1.pelletDiameterMm * 2.2;
+  }
   return null;
 }
 

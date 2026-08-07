@@ -173,11 +173,11 @@ export function StpScoreForm({ payload, configJson, computed, onChange, readOnly
                         type="number"
                         min={0}
                         max={5}
-                        placeholder="1"
+                        placeholder="0"
                         className={numInputCls}
                         value={s.inner_tens ?? ''}
                         disabled={readOnly || fromSim}
-                        title={fromSim ? 'Tự sinh từ bia giả lập' : 'Để trống = 1 khi có điểm'}
+                        title={fromSim ? 'Tự sinh từ bia giả lập' : 'Số viên 10x; để trống = 0'}
                         onChange={(e) => {
                           const v = e.target.value;
                           updatePhase(key, i, { inner_tens: v === '' ? null : Number(v) });

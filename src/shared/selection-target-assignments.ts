@@ -1,27 +1,86 @@
-// Global per-template simulated-target assignment (tab "bia bắn").
+// Global per-template / per-SPP-stage simulated-target assignment (tab "bia giả lập").
 import type { ScoringTemplateId } from './selection-scoring/types';
 import {
   getSimulatedTarget,
   defaultTargetForTemplate,
   TARGET_AP10,
+  type SimulatedTargetDef,
 } from './selection-scoring/simulated-targets';
 
+/** DB / API keys for assignment rows. SPP has one row per stage. */
+export type TargetAssignmentKey = 'APM' | 'SPP_S1' | 'SPP_S2' | 'STP' | 'RFP';
+
+export const TARGET_ASSIGNMENT_KEYS: TargetAssignmentKey[] = [
+  'APM',
+  'SPP_S1',
+  'SPP_S2',
+  'STP',
+  'RFP',
+];
+
+/** @deprecated Prefer TARGET_ASSIGNMENT_KEYS — kept for callers that list scoring templates. */
 export const TEMPLATE_TARGET_IDS: ScoringTemplateId[] = ['APM', 'SPP', 'STP', 'RFP'];
 
-/** Seed = current built-in mapping. Unassigned → defaultTargetForTemplate. */
-export const DEFAULT_TARGET_ASSIGNMENTS: Record<ScoringTemplateId, string> = {
+export const DEFAULT_TARGET_ASSIGNMENTS: Record<TargetAssignmentKey, string> = {
   APM: 'issf-ap10',
-  SPP: 'issf-pp25',
+  SPP_S1: 'issf-pp25',
+  SPP_S2: 'issf-pp25',
   STP: 'issf-pp25',
   RFP: 'issf-rfp25',
 };
 
-export type TargetAssignmentMap = Partial<Record<ScoringTemplateId, string>>;
+export type TargetAssignmentMap = Partial<Record<TargetAssignmentKey, string>>;
+
+export type TargetDisplayNameMap = Partial<Record<string, string>>;
+
+export function sppStageAssignmentKey(stage: 0 | 1): 'SPP_S1' | 'SPP_S2' {
+  return stage === 0 ? 'SPP_S1' : 'SPP_S2';
+}
+
+export function isTargetAssignmentKey(raw: unknown): raw is TargetAssignmentKey {
+  return typeof raw === 'string' && (TARGET_ASSIGNMENT_KEYS as string[]).includes(raw);
+}
+
+export function assignmentKeyForTemplate(
+  templateId: ScoringTemplateId,
+  stage: 0 | 1 = 0,
+): TargetAssignmentKey {
+  if (templateId === 'SPP') return sppStageAssignmentKey(stage);
+  return templateId;
+}
+
+export function resolveAssignmentKey(
+  key: TargetAssignmentKey,
+  overrides?: TargetAssignmentMap | null,
+): SimulatedTargetDef {
+  const id = overrides?.[key] ?? DEFAULT_TARGET_ASSIGNMENTS[key];
+  if (key === 'SPP_S1' || key === 'SPP_S2') {
+    return getSimulatedTarget(id) ?? defaultTargetForTemplate('SPP') ?? TARGET_AP10;
+  }
+  return getSimulatedTarget(id) ?? defaultTargetForTemplate(key) ?? TARGET_AP10;
+}
 
 export function resolveTemplateTarget(
   templateId: ScoringTemplateId,
   overrides?: TargetAssignmentMap | null,
-) {
-  const id = overrides?.[templateId] ?? DEFAULT_TARGET_ASSIGNMENTS[templateId];
-  return getSimulatedTarget(id) ?? defaultTargetForTemplate(templateId) ?? TARGET_AP10;
+  stage: 0 | 1 = 0,
+): SimulatedTargetDef {
+  return resolveAssignmentKey(assignmentKeyForTemplate(templateId, stage), overrides);
+}
+
+export function resolveSppStageTargets(
+  overrides?: TargetAssignmentMap | null,
+): [SimulatedTargetDef, SimulatedTargetDef] {
+  return [
+    resolveTemplateTarget('SPP', overrides, 0),
+    resolveTemplateTarget('SPP', overrides, 1),
+  ];
+}
+
+export function displayNameForTarget(
+  target: SimulatedTargetDef,
+  names?: TargetDisplayNameMap | null,
+): string {
+  const custom = names?.[target.id]?.trim();
+  return custom || target.nameVi;
 }

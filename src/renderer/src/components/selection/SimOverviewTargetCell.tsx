@@ -5,6 +5,7 @@ import type { ScoringTemplateId, SimShotMark } from '@shared/selection-scoring/t
 import {
   scoreShotOnTarget,
   sumSimShotScores,
+  usesDecimalScoring,
 } from '@shared/selection-scoring/simulated-targets';
 import { SimulatedTargetFace } from '@/components/selection/SimulatedTargetFace';
 import { useSimTargetAssignment } from '@/lib/sim-target-assignment';
@@ -12,6 +13,7 @@ import { Badge, Button, Modal, cn } from '@/components/ui';
 
 interface Props {
   templateId: ScoringTemplateId;
+  stage?: 0 | 1;
   shots: SimShotMark[];
   label?: string;
   className?: string;
@@ -19,15 +21,17 @@ interface Props {
 
 export function SimOverviewTargetCell({
   templateId,
+  stage,
   shots,
   label = 'Bia tổng quát',
   className,
 }: Props) {
   const [open, setOpen] = useState(false);
-  const target = useSimTargetAssignment(templateId);
+  const target = useSimTargetAssignment(templateId, stage);
   const has = shots.length > 0;
   const sum = sumSimShotScores(shots) ?? 0;
   const innerTens = shots.filter((s) => scoreShotOnTarget(target, s.nx, s.ny).innerTen).length;
+  const sumLabel = usesDecimalScoring(target) ? sum.toFixed(1) : String(sum);
 
   return (
     <>
@@ -46,7 +50,7 @@ export function SimOverviewTargetCell({
       >
         <LayoutGrid size={14} className={has ? 'text-[var(--gold-deep,var(--gold))]' : undefined} />
         {has ? (
-          <span className="tabular-nums">{shots.length}p · {sum}</span>
+          <span className="tabular-nums">{shots.length}p · {sumLabel}</span>
         ) : (
           <span className="leading-tight">Tổng quát</span>
         )}
@@ -57,23 +61,26 @@ export function SimOverviewTargetCell({
         onClose={() => setOpen(false)}
         title={`${target.nameVi} — ${label}`}
         xl2
+        fit
       >
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center gap-2 text-sm">
+        <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
+          <div className="flex shrink-0 flex-wrap items-center gap-2 text-sm">
             <Badge color="gold">{target.code}</Badge>
-            <span className="text-[var(--text-muted)]">Tổng hợp các loạt tính điểm (không gồm bắn thử)</span>
+            <span className="truncate text-[var(--text-muted)]">Tổng hợp các loạt tính điểm (không gồm bắn thử)</span>
             <span className="tabular-nums font-semibold">
-              {shots.length} phát · Σ {sum}
+              {shots.length} phát · Σ {sumLabel}
               {innerTens > 0 ? ` · X ${innerTens}` : ''}
             </span>
           </div>
           <SimulatedTargetFace
+            className="min-h-0 flex-1"
+            fill
             target={target}
             shots={shots}
             readOnly
             interactive={false}
           />
-          <div className="flex justify-end">
+          <div className="flex shrink-0 justify-end pt-1">
             <Button variant="ghost" onClick={() => setOpen(false)}>Đóng</Button>
           </div>
         </div>

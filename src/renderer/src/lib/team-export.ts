@@ -1,9 +1,12 @@
-import fontUrl from 'dejavu-fonts-ttf/ttf/DejaVuSans.ttf?url';
+import fontRegularUrl from 'dejavu-fonts-ttf/ttf/DejaVuSans.ttf?url';
+import fontBoldUrl from 'dejavu-fonts-ttf/ttf/DejaVuSans-Bold.ttf?url';
 import type { TeamAlert, TeamMemberRow, TeamMemberScoreRow } from '@/lib/types';
 
 const PDF_FONT_FILE = 'DejaVuSans.ttf';
+const PDF_FONT_BOLD_FILE = 'DejaVuSans-Bold.ttf';
 const PDF_FONT_NAME = 'DejaVuSans';
-let pdfFontData: string | null = null;
+let pdfFontRegular: string | null = null;
+let pdfFontBold: string | null = null;
 
 function safeFilename(name: string, ext: string): string {
   const base = name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim() || 'bao-cao-doi';
@@ -20,14 +23,21 @@ function arrayBufferToBinaryString(buffer: ArrayBuffer): string {
   return binary;
 }
 
+async function loadFontBinary(url: string): Promise<string> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('Không tải được font PDF');
+  return arrayBufferToBinaryString(await res.arrayBuffer());
+}
+
 async function ensurePdfFont(doc: import('jspdf').jsPDF): Promise<void> {
-  if (!pdfFontData) {
-    const res = await fetch(fontUrl);
-    if (!res.ok) throw new Error('Không tải được font PDF');
-    pdfFontData = arrayBufferToBinaryString(await res.arrayBuffer());
-  }
-  doc.addFileToVFS(PDF_FONT_FILE, pdfFontData);
+  if (!pdfFontRegular) pdfFontRegular = await loadFontBinary(fontRegularUrl);
+  if (!pdfFontBold) pdfFontBold = await loadFontBinary(fontBoldUrl);
+  doc.addFileToVFS(PDF_FONT_FILE, pdfFontRegular);
+  doc.addFileToVFS(PDF_FONT_BOLD_FILE, pdfFontBold);
+  // Register both styles — autotable headers default to bold; without bold VFS
+  // jsPDF falls back to Helvetica and Vietnamese glyphs break.
   doc.addFont(PDF_FONT_FILE, PDF_FONT_NAME, 'normal');
+  doc.addFont(PDF_FONT_BOLD_FILE, PDF_FONT_NAME, 'bold');
   doc.setFont(PDF_FONT_NAME, 'normal');
 }
 
@@ -98,9 +108,11 @@ export async function exportTeamPdf(opts: TeamReportExportInput): Promise<void> 
   await ensurePdfFont(doc);
 
   let y = 14;
+  doc.setFont(PDF_FONT_NAME, 'bold');
   doc.setFontSize(14);
   doc.text(`Báo cáo đội: ${opts.teamName}`, 14, y);
   y += 8;
+  doc.setFont(PDF_FONT_NAME, 'normal');
   doc.setFontSize(9);
   if (opts.description) { doc.text(`Mô tả: ${opts.description}`, 14, y); y += 5; }
   if (opts.seasonGoals) { doc.text(`Mục tiêu: ${opts.seasonGoals}`, 14, y); y += 5; }
@@ -120,21 +132,22 @@ export async function exportTeamPdf(opts: TeamReportExportInput): Promise<void> 
       ];
     }),
     startY: y,
-    styles: { font: PDF_FONT_NAME, fontSize: 8 },
-    headStyles: { fillColor: [37, 99, 235], font: PDF_FONT_NAME },
+    styles: { font: PDF_FONT_NAME, fontStyle: 'normal', fontSize: 8 },
+    headStyles: { fillColor: [37, 99, 235], font: PDF_FONT_NAME, fontStyle: 'bold' },
   });
 
   const finalY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable?.finalY ?? y + 40;
   autoTable(doc, {
-    head: [['Ngày', 'Buổi tập', 'Nội dung']],
+    head: [['Ngày', 'Buổi tập', 'Nội dung', 'Địa điểm']],
     body: opts.sessions.slice(0, 30).map((s) => [
       s.session_date,
       s.title ?? 'Buổi tập',
       s.discipline_name ?? '',
+      s.location ?? '',
     ]),
     startY: finalY + 8,
-    styles: { font: PDF_FONT_NAME, fontSize: 8 },
-    headStyles: { fillColor: [22, 163, 74], font: PDF_FONT_NAME },
+    styles: { font: PDF_FONT_NAME, fontStyle: 'normal', fontSize: 8 },
+    headStyles: { fillColor: [22, 163, 74], font: PDF_FONT_NAME, fontStyle: 'bold' },
   });
 
   doc.save(safeFilename(`Bao-cao-${opts.teamName}`, 'pdf'));

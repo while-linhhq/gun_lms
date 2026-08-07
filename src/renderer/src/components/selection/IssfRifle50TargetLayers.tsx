@@ -1,18 +1,18 @@
-/** GTR 6.3.4.1 — 50m Rifle (RIF50). Đen vòng 4–10; số in 1–9; điểm phẩy .0–.9. */
+/** GTR 6.3.4.1 — 50m Rifle (RIF50).
+ * Giống AR: chấm trắng tâm nhỏ = 10đ (không vẽ vạch vòng 10);
+ * các vòng 9→1 sát tâm theo cùng tỉ lệ AR (×145,4/45,5).
+ */
 import type { TargetViewport } from './target-face-layout';
 import {
   buildRingGeometry,
   CARDINALS,
   labelRadius,
-  rifle50LabelFontSize,
-  rifle50RingStroke,
   TARGET_BLACK,
   TARGET_FRAME,
   TARGET_FRAME_EDGE,
   TARGET_LABEL_ON_BLACK,
   TARGET_LABEL_ON_PAPER,
   TARGET_LINE,
-  TARGET_LINE_ON_BLACK,
   TARGET_PAPER,
 } from './target-face-layout';
 import { ISSF_RIFLE50 } from '@shared/selection-scoring/issf-target-spec';
@@ -23,24 +23,24 @@ interface Props {
   innerTenR: number;
 }
 
+const RIFLE50_LINE_ON_BLACK = '#d8d2c6';
+
 function Rifle50Labels({
   cx,
   cy,
   rings,
-  innerTenR,
   scale,
 }: {
   cx: number;
   cy: number;
   rings: ReturnType<typeof buildRingGeometry>;
-  innerTenR: number;
   scale: number;
 }) {
-  const fs = rifle50LabelFontSize(scale);
+  const fs = Math.max(5, ISSF_RIFLE50.labelMaxHeightMm * scale * 1.35);
   return (
     <>
       {ISSF_RIFLE50.printedScores.map((score) => {
-        const lr = labelRadius(rings, score, innerTenR);
+        const lr = labelRadius(rings, score, 0);
         if (lr < 2) return null;
         const onBlack = score >= ISSF_RIFLE50.blackFromScore;
         const fill = onBlack ? TARGET_LABEL_ON_BLACK : TARGET_LABEL_ON_PAPER;
@@ -65,12 +65,18 @@ function Rifle50Labels({
   );
 }
 
-export function IssfRifle50TargetLayers({ viewport, viewSize, innerTenR }: Props) {
+export function IssfRifle50TargetLayers({ viewport, viewSize }: Props) {
   const { cx, cy, scale } = viewport;
   const rings = buildRingGeometry(ISSF_RIFLE50.ringOuterMm, ISSF_RIFLE50.scoreMin, scale);
   const cardR = (ISSF_RIFLE50.cardVisibleMm / 2) * scale;
   const blackR = (ISSF_RIFLE50.blackOuterMm / 2) * scale;
-  const ringStroke = rifle50RingStroke(scale);
+  const ringStroke = Math.max(0.45, ISSF_RIFLE50.ringLineMm * scale);
+  const centerR = rings.find((r) => r.score === 10)?.r ?? 0;
+
+  // Không vẽ vạch vòng 10 — chấm trắng tâm nhỏ chính là 10đ.
+  const drawnRings = rings.filter((ring) => ring.score !== 10);
+  const whiteRings = drawnRings.filter((ring) => ring.r > blackR + 0.02);
+  const blackRings = drawnRings.filter((ring) => ring.r <= blackR + 0.02);
 
   return (
     <>
@@ -84,38 +90,40 @@ export function IssfRifle50TargetLayers({ viewport, viewSize, innerTenR }: Props
         stroke={TARGET_FRAME_EDGE}
         strokeWidth={0.5}
       />
-      <circle cx={cx} cy={cy} r={cardR} fill={TARGET_PAPER} />
+      <circle cx={cx} cy={cy} r={cardR} fill={TARGET_PAPER} stroke="none" />
 
-      {/* Vùng đen 4–10, Ø 40,4 mm. */}
-      <circle cx={cx} cy={cy} r={blackR} fill={TARGET_BLACK} />
-
-      {rings.map((ring) => {
-        const onBlack = ring.score >= ISSF_RIFLE50.blackFromScore;
-        return (
-          <circle
-            key={`ring-${ring.score}`}
-            cx={cx}
-            cy={cy}
-            r={ring.r}
-            fill="none"
-            stroke={onBlack ? TARGET_LINE_ON_BLACK : TARGET_LINE}
-            strokeWidth={ringStroke}
-          />
-        );
-      })}
-
-      {innerTenR > 0 && (
+      {whiteRings.map((ring) => (
         <circle
+          key={`ring-w-${ring.score}`}
           cx={cx}
           cy={cy}
-          r={innerTenR}
+          r={ring.r}
           fill="none"
-          stroke={TARGET_LINE_ON_BLACK}
+          stroke={TARGET_LINE}
           strokeWidth={ringStroke}
         />
+      ))}
+
+      <circle cx={cx} cy={cy} r={blackR} fill={TARGET_BLACK} stroke="none" strokeWidth={0} />
+
+      {blackRings.map((ring) => (
+        <circle
+          key={`ring-b-${ring.score}`}
+          cx={cx}
+          cy={cy}
+          r={ring.r}
+          fill="none"
+          stroke={RIFLE50_LINE_ON_BLACK}
+          strokeWidth={ringStroke}
+        />
+      ))}
+
+      {/* Chấm trắng nhỏ = 10đ (giữ kích thước nhỏ; vòng 9 đã sát hơn). */}
+      {centerR > 0 && (
+        <circle cx={cx} cy={cy} r={centerR} fill={TARGET_PAPER} stroke="none" />
       )}
 
-      <Rifle50Labels cx={cx} cy={cy} rings={rings} innerTenR={innerTenR} scale={scale} />
+      <Rifle50Labels cx={cx} cy={cy} rings={rings} scale={scale} />
     </>
   );
 }

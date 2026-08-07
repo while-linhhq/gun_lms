@@ -35,8 +35,10 @@ import { seedSelectionHierarchyIfEmpty } from './selection-scoring/seed-hierarch
 import { normalizeSelectionAttempt } from './selection-scoring/analytics';
 import {
   resolveTemplateTarget,
-  TEMPLATE_TARGET_IDS,
+  resolveSppStageTargets,
+  isTargetAssignmentKey,
   type TargetAssignmentMap,
+  type TargetDisplayNameMap,
 } from './selection-target-assignments';
 import { getSimulatedTarget } from './selection-scoring/simulated-targets';
 import { buildAnalyticsAlerts, median, validateAlertSettings, type AnalyticsAlert, type AnalyticsSkillGroup, type AlertSettingsInput } from './athlete-analytics';
@@ -76,19 +78,37 @@ export type HandlerMap = Record<string, (...args: any[]) => any>;
 export function createHandlers(db: DbLike): HandlerMap {
   const h: HandlerMap = {};
 
-  // Per-form simulated target assignment (global, table selection_target_assignments).
+  // Per-form / per-SPP-stage simulated target assignment + optional display names.
   let cachedAssignment: TargetAssignmentMap | null = null;
+  let cachedDisplayNames: TargetDisplayNameMap | null = null;
   const assignmentMap = (): TargetAssignmentMap => {
     if (cachedAssignment) return cachedAssignment;
     const rows = db.prepare(`SELECT template, target_id FROM selection_target_assignments`).all() as { template: string; target_id: string }[];
     cachedAssignment = rows.reduce((m, r) => {
-      m[r.template as keyof TargetAssignmentMap] = r.target_id;
+      if (isTargetAssignmentKey(r.template)) m[r.template] = r.target_id;
       return m;
     }, {} as TargetAssignmentMap);
     return cachedAssignment;
   };
-  const assignedForTemplate = (templateId: keyof TargetAssignmentMap) =>
+  const displayNameMap = (): TargetDisplayNameMap => {
+    if (cachedDisplayNames) return cachedDisplayNames;
+    try {
+      const rows = db.prepare(`SELECT target_id, name_vi FROM selection_target_display_names`).all() as { target_id: string; name_vi: string }[];
+      cachedDisplayNames = rows.reduce((m, r) => {
+        m[r.target_id] = r.name_vi;
+        return m;
+      }, {} as TargetDisplayNameMap);
+    } catch {
+      cachedDisplayNames = {};
+    }
+    return cachedDisplayNames;
+  };
+  const assignedForTemplate = (templateId: 'APM' | 'STP' | 'RFP' | 'SPP') =>
     resolveTemplateTarget(templateId, assignmentMap());
+  const assignedForNormalize = (templateId: string) => {
+    if (templateId === 'SPP') return resolveSppStageTargets(assignmentMap());
+    return assignedForTemplate(templateId as 'APM' | 'STP' | 'RFP' | 'SPP');
+  };
 
   type TagRow = { id: number; athlete_id: number; name: string; color: string; is_active: number };
   type EvaluationTagRow = { id: number; name: string; color: string; is_active: boolean };
@@ -979,7 +999,8 @@ export function createHandlers(db: DbLike): HandlerMap {
       lines.forEach((line, index) => ins.run(templateId, line.resource_id, line.quantity, index + 1));
       return templateId;
     });
-    return h['ammoPlanTemplates:list'](yearId).find((t: { id: number }) => t.id === tx());
+    const templateId = tx();
+    return h['ammoPlanTemplates:list'](yearId).find((t: { id: number }) => t.id === templateId);
   };
   h['ammoPlanTemplates:update'] = (id: number, payload: Record<string, unknown>) => {
     const row = db.prepare(`SELECT id, year_id FROM ammo_plan_templates WHERE id = ?`).get(id) as { id: number; year_id: number } | undefined;
@@ -1337,7 +1358,7 @@ export function createHandlers(db: DbLike): HandlerMap {
     const normalized = tpl.normalizePayload(
       payload,
       meta.config_json,
-      assignedForTemplate(meta.scoring_template as keyof TargetAssignmentMap),
+      assignedForNormalize(meta.scoring_template),
     );
     const computed = computeScoreSheet(meta.scoring_template, normalized, meta.config_json);
     if (passOverride?.pass_override !== undefined
@@ -3385,10 +3406,13 @@ export function createHandlers(db: DbLike): HandlerMap {
     return settingsWithUpdatedAt();
   };
 
-  h['selectionTargets:get'] = () => ({ assignments: assignmentMap() });
+  h['selectionTargets:get'] = () => ({
+    assignments: assignmentMap(),
+    displayNames: displayNameMap(),
+  });
 
-  h['selectionTargets:set'] = (templateId: unknown, targetId: unknown) => {
-    if (!TEMPLATE_TARGET_IDS.includes(templateId as (typeof TEMPLATE_TARGET_IDS)[number])) {
+  h['selectionTargets:set'] = (assignmentKey: unknown, targetId: unknown) => {
+    if (!isTargetAssignmentKey(assignmentKey)) {
       throw new Error('Template không hợp lệ');
     }
     if (!getSimulatedTarget(String(targetId))) throw new Error('Bia không tồn tại');
@@ -3396,8 +3420,31 @@ export function createHandlers(db: DbLike): HandlerMap {
       INSERT INTO selection_target_assignments (template, target_id, updated_at)
       VALUES (?, ?, CURRENT_TIMESTAMP)
       ON CONFLICT(template) DO UPDATE SET target_id = excluded.target_id, updated_at = CURRENT_TIMESTAMP
-    `).run(templateId, String(targetId));
+    `).run(assignmentKey, String(targetId));
     cachedAssignment = null;
+    return h['selectionTargets:get']();
+  };
+
+  h['selectionTargets:setDisplayName'] = (targetId: unknown, nameVi: unknown) => {
+    const id = String(targetId ?? '').trim();
+    if (!getSimulatedTarget(id)) throw new Error('Bia không tồn tại');
+    const name = String(nameVi ?? '').trim();
+    if (!name) throw new Error('Tên bia không được trống');
+    if (name.length > 120) throw new Error('Tên bia tối đa 120 ký tự');
+    db.prepare(`
+      INSERT INTO selection_target_display_names (target_id, name_vi, updated_at)
+      VALUES (?, ?, CURRENT_TIMESTAMP)
+      ON CONFLICT(target_id) DO UPDATE SET name_vi = excluded.name_vi, updated_at = CURRENT_TIMESTAMP
+    `).run(id, name);
+    cachedDisplayNames = null;
+    return h['selectionTargets:get']();
+  };
+
+  h['selectionTargets:clearDisplayName'] = (targetId: unknown) => {
+    const id = String(targetId ?? '').trim();
+    if (!getSimulatedTarget(id)) throw new Error('Bia không tồn tại');
+    db.prepare(`DELETE FROM selection_target_display_names WHERE target_id = ?`).run(id);
+    cachedDisplayNames = null;
     return h['selectionTargets:get']();
   };
 

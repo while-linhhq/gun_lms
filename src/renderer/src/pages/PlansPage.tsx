@@ -57,7 +57,23 @@ const LEVEL = {
 
 const stripHtml = (html: string) => {
   if (!html) return '';
-  return html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  const withBreaks = html
+    .replace(/<\s*br\s*\/?>/gi, ' ')
+    .replace(/<\/p>/gi, ' ')
+    .replace(/<\/div>/gi, ' ');
+  const noTags = withBreaks.replace(/<[^>]*>/g, ' ');
+  // Decode common entities Quill stores (e.g. Ghi&nbsp;chú)
+  const text = noTags
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&#160;/g, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCharCode(parseInt(h, 16)));
+  return text.replace(/\s+/g, ' ').trim();
 };
 
 /** Comma/semicolon-separated tags → unique trimmed tokens. */

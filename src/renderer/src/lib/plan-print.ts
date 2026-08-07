@@ -2,6 +2,9 @@ import * as pdfjs from 'pdfjs-dist';
 import { renderAsync } from 'docx-preview';
 import * as XLSX from 'xlsx';
 import { ipc } from '@/lib/ipc';
+import { installDesktopPolyfills } from '@/lib/desktop-polyfills';
+
+installDesktopPolyfills();
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL(
   'pdfjs-dist/build/pdf.worker.min.mjs',

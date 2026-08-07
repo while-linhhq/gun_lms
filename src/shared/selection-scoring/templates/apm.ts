@@ -105,10 +105,9 @@ export function normalizeApmPayload(
   };
 }
 
-/** Inner 10s: explicit value, else 1 when series has score, else 0. */
+/** Inner 10s (10x): giá trị nhập / từ bia; để trống = 0 (không suy diễn). */
 export function effectiveApmInnerTens(s: ApmSeriesInput): number {
   if (s.inner_tens != null && !Number.isNaN(s.inner_tens)) return s.inner_tens;
-  if (s.score != null && s.score > 0) return 1;
   return 0;
 }
 

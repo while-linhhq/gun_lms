@@ -1,8 +1,9 @@
-import type { SppComputed, SppEventConfig, SppScorePayload, SppSeriesInput, SppStageInput } from '../types';
+import type { SppComputed, SppEventConfig, SppScorePayload, SppSeriesInput, SppStageInput, SppTrialInput } from '../types';
 import { seriesElapsedSecondsFromNotation, sumSeriesElapsedSeconds } from '../format-time';
 import { normalizeSimShots, sumSimShotScores, type SimulatedTargetDef } from '../simulated-targets';
 
 export const SPP_SERIES_PER_STAGE = 6;
+export const SPP_SHOTS_PER_SERIES = 5;
 export const SPP_MAX_SERIES_SCORE = 50;
 
 export const DEFAULT_SPP_CONFIG: SppEventConfig = {
@@ -27,6 +28,17 @@ export function parseSppConfig(raw: string | null | undefined): SppEventConfig {
   }
 }
 
+export function sppTrialMaxShots(seriesPerStage = SPP_SERIES_PER_STAGE): number {
+  return seriesPerStage * SPP_SHOTS_PER_SERIES;
+}
+
+export function sppTrialMaxScore(
+  seriesPerStage = SPP_SERIES_PER_STAGE,
+  maxSeriesScore = SPP_MAX_SERIES_SCORE,
+): number {
+  return seriesPerStage * maxSeriesScore;
+}
+
 function emptySeries(n: number): SppSeriesInput[] {
   return Array.from({ length: n }, () => ({
     score: null,
@@ -36,8 +48,12 @@ function emptySeries(n: number): SppSeriesInput[] {
   }));
 }
 
+function emptyTrial(): SppTrialInput {
+  return { score: null, sim_shots: null };
+}
+
 function emptyStage(n: number): SppStageInput {
-  return { series: emptySeries(n) };
+  return { trial: emptyTrial(), series: emptySeries(n) };
 }
 
 export function emptySppPayload(seriesPerStage = SPP_SERIES_PER_STAGE): SppScorePayload {
@@ -52,6 +68,17 @@ function normShotTimes(row: Partial<SppSeriesInput>): string | null {
     return row.shot_times.trim();
   }
   return null;
+}
+
+function normTrial(src: unknown, target?: SimulatedTargetDef): SppTrialInput {
+  if (!src || typeof src !== 'object') return emptyTrial();
+  const r = src as Partial<SppTrialInput>;
+  const sim_shots = normalizeSimShots(r.sim_shots, target);
+  const fromSim = sumSimShotScores(sim_shots);
+  return {
+    score: fromSim ?? (r.score != null && !Number.isNaN(Number(r.score)) ? Number(r.score) : null),
+    sim_shots,
+  };
 }
 
 function normSeries(src: unknown, n: number, target?: SimulatedTargetDef): SppSeriesInput[] {
@@ -75,19 +102,36 @@ function normSeries(src: unknown, n: number, target?: SimulatedTargetDef): SppSe
   });
 }
 
+function stageTarget(
+  target: SimulatedTargetDef | readonly [SimulatedTargetDef?, SimulatedTargetDef?] | undefined,
+  stageIdx: 0 | 1,
+): SimulatedTargetDef | undefined {
+  if (!target) return undefined;
+  if (Array.isArray(target)) return target[stageIdx];
+  return target as SimulatedTargetDef;
+}
+
 export function normalizeSppPayload(
   raw: unknown,
   seriesPerStage = SPP_SERIES_PER_STAGE,
-  target?: SimulatedTargetDef,
+  target?: SimulatedTargetDef | readonly [SimulatedTargetDef?, SimulatedTargetDef?],
 ): SppScorePayload {
   const base = emptySppPayload(seriesPerStage);
   if (!raw || typeof raw !== 'object') return base;
   const obj = raw as Partial<SppScorePayload>;
   const stages = obj.stages;
+  const t0 = stageTarget(target, 0);
+  const t1 = stageTarget(target, 1);
   return {
     stages: [
-      { series: normSeries(stages?.[0]?.series, seriesPerStage, target) },
-      { series: normSeries(stages?.[1]?.series, seriesPerStage, target) },
+      {
+        trial: normTrial(stages?.[0] && typeof stages[0] === 'object' ? (stages[0] as SppStageInput).trial : null, t0),
+        series: normSeries(stages?.[0]?.series, seriesPerStage, t0),
+      },
+      {
+        trial: normTrial(stages?.[1] && typeof stages[1] === 'object' ? (stages[1] as SppStageInput).trial : null, t1),
+        series: normSeries(stages?.[1]?.series, seriesPerStage, t1),
+      },
     ],
     note: typeof obj.note === 'string' ? obj.note : null,
   };

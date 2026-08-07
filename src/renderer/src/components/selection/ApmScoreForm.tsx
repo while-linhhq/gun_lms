@@ -224,9 +224,9 @@ export function ApmScoreForm({
 
                       disabled={readOnly || fromSim}
 
-                      title={fromSim ? 'Tự sinh từ bia giả lập' : 'Để trống = 1 khi có điểm'}
+                      title={fromSim ? 'Tự sinh từ bia giả lập (chạm hồng tâm = 10x)' : 'Số viên 10x trong loạt; để trống = 0'}
 
-                      placeholder="1"
+                      placeholder="0"
 
                       className={numInputCls}
 
