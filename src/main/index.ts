@@ -137,10 +137,12 @@ app.whenReady().then(() => {
   registerIpc();
 
   // Auto-seed demo data on first run so a fresh install shows a populated UI
-  // without depending on the renderer firing dev:seed.
+  // without depending on the renderer firing dev:seed. Skip if the user wiped
+  // the app (marker written by app:wipe) so a "Làm sạch" stays clean.
   try {
+    const wiped = fs.existsSync(path.join(app.getPath('userData'), '.wiped'));
     const count = (rawDb().prepare(`SELECT COUNT(*) AS n FROM teams`).get() as { n: number }).n;
-    if (count === 0) seedDemo();
+    if (count === 0 && !wiped) seedDemo();
   } catch (err) {
     console.error('Auto-seed failed:', err);
   }

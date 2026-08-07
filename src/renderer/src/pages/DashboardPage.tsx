@@ -8,7 +8,7 @@ import {
 } from 'recharts';
 import {
   TrendingUp, TrendingDown, Users, Target, Percent, Package,
-  AlertTriangle, Medal, Database, Upload, type LucideIcon,
+  AlertTriangle, Medal, Database, Upload, Trash2, type LucideIcon,
 } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
 import { useAppDialog } from '@/lib/app-dialog';
@@ -145,6 +145,21 @@ export function DashboardPage() {
     }
   };
 
+  const wipeDb = async () => {
+    if (await confirm({
+      message: 'Làm sạch sẽ XÓA TOÀN BỘ dữ liệu đã nhập (VĐV, buổi tập, thi tuyển, …) và để lại phần mềm trống. Dữ liệu mẫu chỉ để hướng dẫn, sẽ bị xóa. Hãy Sao lưu trước nếu cần giữ dữ liệu.\n\nBạn có chắc chắn không?',
+      danger: true,
+      confirmLabel: 'Làm sạch',
+    })) {
+      try {
+        await ipc('app:wipe');
+        window.location.reload();
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'Làm sạch thất bại');
+      }
+    }
+  };
+
   const importBackup = async () => {
     if (!(await confirm({
       message: 'Import sẽ THAY THẾ toàn bộ dữ liệu hiện tại bằng dữ liệu từ file sao lưu. Bạn có chắc chắn không?',
@@ -253,6 +268,10 @@ export function DashboardPage() {
                 Reset Dữ liệu mẫu
               </Button>
             )}
+            <Button variant="danger" onClick={() => void wipeDb()}>
+              <Trash2 size={14} />
+              Làm sạch dữ liệu
+            </Button>
             <Button variant="gold" onClick={() => ipc('backup:export')}>
               <Database size={14} />
               Sao lưu

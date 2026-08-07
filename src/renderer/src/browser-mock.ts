@@ -576,13 +576,14 @@ export async function installBrowserMock(): Promise<void> {
   };
 
   // Seed demo only on a truly fresh install — never after wiping user data.
+  const wipeMarker = localStorage.getItem('gun_lms_wiped');
   const count = (dbLike.prepare('SELECT COUNT(*) AS n FROM teams').get() as { n: number }).n;
-  if (count === 0 && savedSource === 'new' && !wasWiped) {
+  if (count === 0 && savedSource === 'new' && !wasWiped && !wipeMarker) {
     seedDemo(dbLike);
     await persist();
-  } else if (wasWiped) {
+  } else if (wasWiped || wipeMarker) {
     console.warn(
-      '[browser-mock] Database was reset due to incompatible schema. ' +
+      '[browser-mock] Database was reset/cleared. ' +
       'Demo data was NOT auto-loaded. Check IndexedDB backup or use backup:export if available.',
     );
   }
@@ -644,6 +645,7 @@ export async function installBrowserMock(): Promise<void> {
       return { ok: true };
     },
     'dev:seed': async () => {
+      if (localStorage.getItem('gun_lms_wiped')) return { seeded: false, reason: 'wiped' };
       const n = (dbLike.prepare('SELECT COUNT(*) AS n FROM teams').get() as { n: number }).n;
       if (n > 0) return { seeded: false, reason: 'already has data' };
       seedDemo(dbLike);
@@ -651,9 +653,17 @@ export async function installBrowserMock(): Promise<void> {
       return { seeded: true };
     },
     'dev:reset': async () => {
+      localStorage.removeItem('gun_lms_wiped');
       localStorage.removeItem(STORAGE_KEY);
       await idbRemove(IDB_DB_KEY);
       location.reload();
+    },
+    'app:wipe': async () => {
+      localStorage.setItem('gun_lms_wiped', '1');
+      localStorage.removeItem(STORAGE_KEY);
+      await idbRemove(IDB_DB_KEY);
+      location.reload();
+      return { ok: true, wiped: true };
     },
     'dev:restoreBackup': async () => {
       const backup = await idbGet(IDB_BACKUP_KEY);
