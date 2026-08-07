@@ -11,7 +11,6 @@ export type ScheduleDraft =
       end: string;
       startTime: string;
       endTime: string;
-      duration: string;
       weekdays: number[];
       id?: number;
     }
@@ -24,7 +23,6 @@ export type ScheduleDraft =
       end: string;
       startTime: string;
       endTime: string;
-      duration: string;
       note: string;
       weekdays: number[];
       id?: number;
@@ -94,29 +92,16 @@ export function ScheduleItemDetailModal({
               onChange={(e) => update({ start: e.target.value })}
             />
           </div>
-          {isNew ? (
-            <div>
-              <Label>Số ngày áp dụng</Label>
-              <Input
-                type="number"
-                min={1}
-                step={1}
-                value={draft.duration}
-                onChange={(e) => update({ duration: e.target.value })}
-              />
-            </div>
-          ) : (
-            <div>
-              <Label>Ngày kết thúc</Label>
-              <Input
-                type="date"
-                min={stageStart}
-                max={stageEnd}
-                value={draft.end}
-                onChange={(e) => update({ end: e.target.value })}
-              />
-            </div>
-          )}
+          <div>
+            <Label>Ngày kết thúc</Label>
+            <Input
+              type="date"
+              min={stageStart}
+              max={stageEnd}
+              value={draft.end}
+              onChange={(e) => update({ end: e.target.value })}
+            />
+          </div>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">

@@ -26,8 +26,6 @@ import {
   DayCalendarView,
   MonthCalendarView,
   WeekCalendarView,
-  addDays,
-  dateDiff,
   shiftAnchor,
   type CalendarViewItem,
 } from './StageCalendarViews';
@@ -69,7 +67,7 @@ function templateTotalQty(template: AmmoPlanTemplate) {
 }
 
 function draftDefaults(date: string) {
-  return { start: date, end: date, duration: '1', startTime: DEFAULT_START_TIME, endTime: DEFAULT_END_TIME, weekdays: [] };
+  return { start: date, end: date, startTime: DEFAULT_START_TIME, endTime: DEFAULT_END_TIME, weekdays: [] };
 }
 
 export function AthleteStageCalendarModal({
@@ -134,7 +132,7 @@ export function AthleteStageCalendarModal({
 
   const createLesson = useMutation({
     mutationFn: (value: Extract<Draft, { kind: 'lesson' }>) =>
-      ipc('planStageAthletePlans:create', stage.id, athlete.id, value.planId, value.start, Number(value.duration), value.startTime, value.endTime, value.weekdays),
+      ipc('planStageAthletePlans:create', stage.id, athlete.id, value.planId, value.start, value.end, value.startTime, value.endTime, value.weekdays),
     ...mutationOptions,
   });
   const updateLesson = useMutation({
@@ -152,7 +150,7 @@ export function AthleteStageCalendarModal({
         template_id: value.templateId,
         name: value.name,
         start_date: value.start,
-        duration_days: Number(value.duration),
+        end_date: value.end,
         start_time: value.startTime,
         end_time: value.endTime,
         note: value.note,
@@ -258,7 +256,6 @@ export function AthleteStageCalendarModal({
         end: plan.end_date,
         startTime: plan.start_time ?? DEFAULT_START_TIME,
         endTime: plan.end_time ?? DEFAULT_END_TIME,
-        duration: String(dateDiff(plan.start_date, plan.end_date) + 1),
         weekdays: plan.weekdays ? parseWeekdays(plan.weekdays) ?? [] : [],
       });
     } else {
@@ -274,7 +271,6 @@ export function AthleteStageCalendarModal({
         end: ammo.end_date,
         startTime: ammo.start_time ?? DEFAULT_START_TIME,
         endTime: ammo.end_time ?? DEFAULT_END_TIME,
-        duration: String(dateDiff(ammo.start_date, ammo.end_date) + 1),
         note: ammo.note ?? '',
         weekdays: ammo.weekdays ? parseWeekdays(ammo.weekdays) ?? [] : [],
       });
@@ -295,7 +291,6 @@ export function AthleteStageCalendarModal({
         end,
         startTime: item.startTime,
         endTime,
-        duration: String(dateDiff(item.start, end) + 1),
         weekdays: item.weekdays ?? [],
       });
       return;
@@ -312,7 +307,6 @@ export function AthleteStageCalendarModal({
       end,
       startTime: item.startTime,
       endTime,
-      duration: String(dateDiff(item.start, end) + 1),
       note: ammo.note ?? '',
       weekdays: item.weekdays ?? [],
     });
@@ -320,19 +314,16 @@ export function AthleteStageCalendarModal({
 
   const saveDraft = async () => {
     if (!draft || !stageStart || !stageEnd) return;
-    const duration = Number(draft.duration);
     if (!draft.id) {
-      if (!Number.isInteger(duration) || duration <= 0) { setError('Số ngày phải là số nguyên dương'); return; }
-      const end = addDays(draft.start, duration - 1);
-      if (draft.start < stageStart || end > stageEnd) { setError('Khoảng áp dụng vượt giai đoạn'); return; }
-      if (draft.startTime >= draft.endTime && draft.start === end) {
+      if (draft.start > draft.end) { setError('Khoảng ngày không hợp lệ'); return; }
+      if (draft.startTime >= draft.endTime && draft.start === draft.end) {
         setError('Giờ kết thúc phải sau giờ bắt đầu (cùng ngày)'); return;
       }
-      if (draft.kind === 'lesson') await createLesson.mutateAsync({ ...draft, end });
+      if (draft.kind === 'lesson') await createLesson.mutateAsync(draft);
       else {
         const ids = draft.lines.map((l) => l.resource_id);
         if (new Set(ids).size !== ids.length) { setError('Mỗi loại đạn chỉ được xuất hiện một lần'); return; }
-        await createAmmo.mutateAsync({ ...draft, end });
+        await createAmmo.mutateAsync(draft);
       }
       return;
     }

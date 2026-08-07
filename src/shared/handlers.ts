@@ -718,27 +718,14 @@ export function createHandlers(db: DbLike): HandlerMap {
     validateAthlete(stage, athleteId);
     return stage as typeof stage & { start_date: string; end_date: string };
   };
-  const dateFromDuration = (startRaw: unknown, durationRaw: unknown) => {
-    const start = isoDate(startRaw, 'Ngày bắt đầu');
-    const duration = Number(durationRaw);
-    if (!Number.isInteger(duration) || duration <= 0) throw new Error('Số ngày phải là số nguyên dương');
-    const endDate = new Date(`${start}T00:00:00Z`);
-    endDate.setUTCDate(endDate.getUTCDate() + duration - 1);
-    return { start, end: endDate.toISOString().slice(0, 10) };
-  };
   const validateCalendarRange = (stageId: number, athleteId: number, startRaw: unknown, endRaw: unknown) => {
     const stage = calendarStage(stageId, athleteId);
     const { start, end } = validateStageRange({ year: Number(stage.year) }, startRaw, endRaw);
     validateItemRange(stage, start, end);
     return { stage, start, end };
   };
-  h['planStageAthletePlans:create'] = (stageId: number, athleteId: number, planId: number, startDate: unknown, durationDays: unknown, startTime?: unknown, endTime?: unknown, weekdays?: unknown) => {
-    const { stage, start, end } = (() => {
-      const s = calendarStage(stageId, athleteId);
-      const range = dateFromDuration(startDate, durationDays);
-      validateItemRange(s, range.start, range.end);
-      return { stage: s, ...range };
-    })();
+  h['planStageAthletePlans:create'] = (stageId: number, athleteId: number, planId: number, startDate: unknown, endDate: unknown, startTime?: unknown, endTime?: unknown, weekdays?: unknown) => {
+    const { stage, start, end } = validateCalendarRange(stageId, athleteId, startDate, endDate);
     const st = parseClock(startTime, 'Giờ bắt đầu');
     const et = parseClock(endTime, 'Giờ kết thúc');
     validateClockRange(st, et, start, end);
@@ -746,9 +733,8 @@ export function createHandlers(db: DbLike): HandlerMap {
       { id: number; title: string; year_id: number } | undefined;
     if (!plan) throw new Error('Không tìm thấy giáo án');
     if (plan.year_id !== stage.year_id) throw new Error('Giáo án và giai đoạn phải cùng năm');
-    if (db.prepare(`SELECT id FROM plan_stage_athlete_plans WHERE stage_id = ? AND athlete_id = ? AND plan_id = ?`).get(stageId, athleteId, plan.id)) {
-      throw new Error('Giáo án đã tồn tại cho VĐV trong giai đoạn');
-    }
+    const existing = db.prepare(`SELECT id FROM plan_stage_athlete_plans WHERE stage_id = ? AND athlete_id = ? AND plan_id = ?`).get(stageId, athleteId, plan.id) as { id: number } | undefined;
+    if (existing) return h['planStageAthletePlans:updateRange'](existing.id, startDate, endDate, startTime, endTime, weekdays);
     const wd = normalizeWeekdays(weekdays);
     const info = db.prepare(`INSERT INTO plan_stage_athlete_plans (stage_id, athlete_id, plan_id, sort_order, start_date, end_date, start_time, end_time, weekdays) VALUES (?, ?, ?, COALESCE((SELECT MAX(sort_order) + 1 FROM plan_stage_athlete_plans WHERE stage_id = ? AND athlete_id = ?), 1), ?, ?, ?, ?, ?)`).run(stageId, athleteId, plan.id, stageId, athleteId, start, end, st, et, wd);
     return db.prepare(`SELECT psap.id, psap.plan_id, tp.title, psap.start_date, psap.end_date, psap.start_time, psap.end_time, psap.weekdays FROM plan_stage_athlete_plans psap JOIN training_plans tp ON tp.id = psap.plan_id WHERE psap.id = ?`).get(info.lastInsertRowid);
@@ -784,12 +770,10 @@ export function createHandlers(db: DbLike): HandlerMap {
   h['planStageAthleteAmmoSchedules:create'] = (stageId: number, athleteId: number, payload: Record<string, unknown>) => {
     const stage = calendarStage(stageId, athleteId);
     const templateId = payload.template_id != null ? Number(payload.template_id) : null;
-    const durationDays = payload.duration_days ?? payload.durationDays;
-    const range = dateFromDuration(payload.start_date ?? payload.startDate, durationDays);
-    validateItemRange(stage, range.start, range.end);
+    const { start, end } = validateCalendarRange(stageId, athleteId, payload.start_date ?? payload.startDate, payload.end_date ?? payload.endDate);
     const st = parseClock(payload.start_time ?? payload.startTime, 'Giờ bắt đầu');
     const et = parseClock(payload.end_time ?? payload.endTime, 'Giờ kết thúc');
-    validateClockRange(st, et, range.start, range.end);
+    validateClockRange(st, et, start, end);
     let name = payload.name != null ? String(payload.name).trim() : '';
     let lines = payload.lines != null ? validateAmmoLines(payload.lines) : null;
     if (templateId) {
@@ -811,7 +795,7 @@ export function createHandlers(db: DbLike): HandlerMap {
         INSERT INTO plan_stage_athlete_ammo_schedules
           (stage_id, athlete_id, template_id, name, start_date, end_date, start_time, end_time, note, weekdays)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(stageId, athleteId, templateId, name, range.start, range.end, st, et, note, wd);
+      `).run(stageId, athleteId, templateId, name, start, end, st, et, note, wd);
       const scheduleId = Number(info.lastInsertRowid);
       const ins = db.prepare(`INSERT INTO plan_stage_athlete_ammo_schedule_lines (schedule_id, resource_id, quantity, sort_order) VALUES (?, ?, ?, ?)`);
       lines!.forEach((line, index) => ins.run(scheduleId, line.resource_id, line.quantity, index + 1));
