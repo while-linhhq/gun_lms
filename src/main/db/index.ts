@@ -8,6 +8,11 @@ import { SCHEMA_DDL } from '../../shared/ddl';
 import { seedDefaultAmmoPlanTemplates } from '../../shared/seed';
 import { purgeStaleAmmoSchedules } from '../../shared/purge-stale-ammo-schedules';
 import { backfillGunFieldSuggestionsFromAthleteGuns, seedDefaultGunFieldSuggestions } from '../../shared/gun-field-suggestions';
+import {
+  DEFAULT_TARGET_ASSIGNMENTS,
+  isTargetAssignmentKey,
+  SIM_TARGETS_CONFIG_KEY,
+} from '../../shared/selection-target-assignments';
 import type { DbLike } from '../../shared/handlers';
 
 let _db: ReturnType<typeof drizzle<typeof schema>> | null = null;
@@ -123,6 +128,7 @@ function runMigrations(db: Database.Database) {
   backfillScoreForms(db);
   migrateSelectionExamsPhase2(db);
   seedSelectionTargetAssignments(db);
+  seedContentTargetAssignments(db);
   seedDefaultAmmoPlanTemplates(db as unknown as DbLike);
 
   if (!isCompatibleSchema(db)) {
@@ -361,6 +367,11 @@ function seedSelectionTargetAssignments(db: Database.Database) {
       name_vi TEXT NOT NULL,
       updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
     );
+    CREATE TABLE IF NOT EXISTS selection_form_display_names (
+      template TEXT PRIMARY KEY,
+      name_vi TEXT NOT NULL,
+      updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+    );
   `);
 
   // Migrate legacy single SPP row → SPP_S1 + SPP_S2; rebuild CHECK constraint.
@@ -411,6 +422,30 @@ function seedSelectionTargetAssignments(db: Database.Database) {
   seed.run('SPP_S2', 'issf-pp25');
   seed.run('STP', 'issf-pp25');
   seed.run('RFP', 'issf-rfp25');
+}
+
+/**
+ * Freeze current global target assignment into each existing content's config_json.sim_targets.
+ * Lịch sử payload chấm xong render lại đúng bia đã dùng; content mới không có sim_targets
+ * vẫn fall back về global map (giờ cố định) → defaults.
+ */
+function seedContentTargetAssignments(db: Database.Database) {
+  const rows = db.prepare(`SELECT template, target_id FROM selection_target_assignments`).all() as { template: string; target_id: string }[];
+  const globalMap: Record<string, string> = { ...DEFAULT_TARGET_ASSIGNMENTS };
+  for (const r of rows) if (isTargetAssignmentKey(r.template)) globalMap[r.template] = r.target_id;
+
+  const contents = db.prepare(`SELECT id, config_json FROM selection_contents`).all() as { id: number; config_json: string }[];
+  const up = db.prepare(`UPDATE selection_contents SET config_json = ? WHERE id = ?`);
+  const tx = db.transaction(() => {
+    for (const c of contents) {
+      let cfg: Record<string, unknown> = {};
+      try { cfg = JSON.parse(c.config_json || '{}'); } catch { /* giữ {} */ }
+      if (cfg[SIM_TARGETS_CONFIG_KEY] !== undefined) continue; // không ghi đè
+      cfg[SIM_TARGETS_CONFIG_KEY] = globalMap;
+      up.run(JSON.stringify(cfg), c.id);
+    }
+  });
+  tx();
 }
 
 function migrateSelectionExamsPhase2(db: Database.Database) {

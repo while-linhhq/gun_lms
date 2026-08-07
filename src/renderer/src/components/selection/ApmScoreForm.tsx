@@ -2,6 +2,8 @@ import { useMemo } from 'react';
 
 import type { ApmEventConfig, ApmScorePayload } from '@shared/selection-scoring/types';
 
+import type { TargetAssignmentMap } from '@shared/selection-target-assignments';
+
 import { parseApmConfig } from '@shared/selection-scoring/templates/apm';
 
 import { formatDurationSeconds, formatRemainingSeconds } from '@shared/selection-scoring/format-time';
@@ -48,6 +50,8 @@ interface ApmScoreFormProps {
 
   readOnly?: boolean;
 
+  simTargets?: TargetAssignmentMap | null;
+
 }
 
 
@@ -67,6 +71,8 @@ export function ApmScoreForm({
   onChange,
 
   readOnly,
+
+  simTargets,
 
 }: ApmScoreFormProps) {
 
@@ -272,6 +278,8 @@ export function ApmScoreForm({
 
                   templateId="APM"
 
+                  simTargets={simTargets}
+
                   trial
 
                   label="Bắn thử"
@@ -312,6 +320,8 @@ export function ApmScoreForm({
 
                     templateId="APM"
 
+                    simTargets={simTargets}
+
                     withInnerTens
 
                     maxShots={10}
@@ -343,7 +353,7 @@ export function ApmScoreForm({
               ))}
 
               <ScoreSheetCell rowSpan={2} className="align-middle">
-                <SimOverviewTargetCell templateId="APM" shots={overviewShots} />
+                <SimOverviewTargetCell templateId="APM" simTargets={simTargets} shots={overviewShots} />
               </ScoreSheetCell>
 
               <ScoreSheetCell><span className="text-xs text-[var(--text-faint)]">—</span></ScoreSheetCell>

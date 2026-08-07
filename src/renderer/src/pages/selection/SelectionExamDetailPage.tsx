@@ -502,6 +502,7 @@ export function SelectionExamDetailView({
                     livePreview={!readOnly}
                     savedComputed={parseComputed(activeParticipant.score_computed_json)}
                     readOnly={readOnly}
+                    contentId={exam.content_id}
                   />
 
                   {readOnly ? (

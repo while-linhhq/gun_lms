@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import type { RfpRoundInput, RfpScorePayload, RfpStringSlot } from '@shared/selection-scoring/types';
+import type { TargetAssignmentMap } from '@shared/selection-target-assignments';
 import { parseRfpConfig } from '@shared/selection-scoring/templates/rfp';
 import { formatDurationSeconds } from '@shared/selection-scoring/format-time';
 import { sumSimShotScores, mergeSimShotsForOverview } from '@shared/selection-scoring/simulated-targets';
@@ -21,6 +22,7 @@ interface Props {
   computed: Record<string, unknown> | null;
   onChange: (payload: RfpScorePayload) => void;
   readOnly?: boolean;
+  simTargets?: TargetAssignmentMap | null;
 }
 
 const STRING_MAX = 50;
@@ -100,7 +102,7 @@ function roundOverviewShots(round: RfpRoundInput) {
   );
 }
 
-export function RfpScoreForm({ payload, configJson, computed, onChange, readOnly }: Props) {
+export function RfpScoreForm({ payload, configJson, computed, onChange, readOnly, simTargets }: Props) {
   const config = useMemo(() => parseRfpConfig(configJson), [configJson]);
   const roundTotals = (computed?.round_totals as number[] | undefined) ?? [0, 0];
   const roundElapsed = (computed?.round_elapsed_seconds as [number | null, number | null] | undefined)
@@ -221,6 +223,7 @@ export function RfpScoreForm({ payload, configJson, computed, onChange, readOnly
                     <SimTargetCell
                       cell
                       templateId="RFP"
+                      simTargets={simTargets}
                       trial
                       maxShots={5}
                       label="Bắn thử"
@@ -239,6 +242,7 @@ export function RfpScoreForm({ payload, configJson, computed, onChange, readOnly
                       <SimTargetCell
                         cell
                         templateId="RFP"
+                        simTargets={simTargets}
                         maxShots={5}
                         label={label}
                         shots={getSlot(round, key).sim_shots}
@@ -253,7 +257,7 @@ export function RfpScoreForm({ payload, configJson, computed, onChange, readOnly
                   ))}
 
                   <ScoreSheetCell className="!px-1">
-                    <SimOverviewTargetCell templateId="RFP" shots={overview} />
+                    <SimOverviewTargetCell templateId="RFP" simTargets={simTargets} shots={overview} />
                   </ScoreSheetCell>
                   <ScoreSheetCell><span className="text-xs text-[var(--text-faint)]">—</span></ScoreSheetCell>
                 </ScoreSheetBodyRow>,

@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { SppScorePayload, SppTrialInput } from '@shared/selection-scoring/types';
+import type { TargetAssignmentMap } from '@shared/selection-target-assignments';
 import {
   parseSppConfig,
   sppTrialMaxScore,
@@ -44,6 +45,8 @@ interface Props {
   computed: Record<string, unknown> | null;
   onChange: (payload: SppScorePayload) => void;
   readOnly?: boolean;
+  simTargets?: TargetAssignmentMap | null;
+  contentId?: number | null;
 }
 
 const numInputCls = 'h-8 w-full max-w-[4.5rem] mx-auto tabular-nums text-center text-sm';
@@ -51,18 +54,27 @@ const numInputCls = 'h-8 w-full max-w-[4.5rem] mx-auto tabular-nums text-center 
 function SppStageTargetPicker({
   stageIdx,
   readOnly,
+  simTargets,
+  contentId,
 }: {
   stageIdx: 0 | 1;
   readOnly?: boolean;
+  simTargets?: TargetAssignmentMap | null;
+  contentId?: number | null;
 }) {
   const qc = useQueryClient();
-  const assigned = useSimTargetAssignment('SPP', stageIdx);
+  const assigned = useSimTargetAssignment('SPP', stageIdx, simTargets);
   const displayNames = useTargetDisplayNames();
   const key = sppStageAssignmentKey(stageIdx);
 
   const onPick = async (targetId: string) => {
+    if (!contentId) {
+      alert('Chưa xác định nội dung — không lưu được bia');
+      return;
+    }
     try {
-      await ipc('selectionTargets:set', key, targetId);
+      await ipc('selectionContents:setTarget', contentId, key, targetId);
+      await qc.invalidateQueries({ queryKey: ['selectionContents'] });
       await qc.invalidateQueries({ queryKey: SIM_TARGET_ASSIGNMENT_KEY });
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Không lưu được gán bia');
@@ -74,7 +86,7 @@ function SppStageTargetPicker({
       <span className="text-[var(--text-muted)]">Bia stage:</span>
       <Select
         value={assigned.id}
-        disabled={readOnly}
+        disabled={readOnly || !contentId}
         onChange={(e) => void onPick(e.target.value)}
         className="h-8 max-w-[260px] py-1 text-xs"
         title="Chọn bia cho stage này (tùy chọn trong danh mục)"
@@ -104,6 +116,8 @@ function SppStageTable({
   onUpdateSeries,
   onUpdateTrial,
   readOnly,
+  simTargets,
+  contentId,
 }: {
   stageLabel: string;
   stageIdx: 0 | 1;
@@ -116,6 +130,8 @@ function SppStageTable({
   onUpdateSeries: (seriesIdx: number, patch: Partial<SppScorePayload['stages'][0]['series'][0]>) => void;
   onUpdateTrial: (patch: Partial<SppTrialInput>) => void;
   readOnly?: boolean;
+  simTargets?: TargetAssignmentMap | null;
+  contentId?: number | null;
 }) {
   const overviewShots = useMemo(
     () => mergeSimShotsForOverview(series.map((s) => s.sim_shots)),
@@ -124,14 +140,14 @@ function SppStageTable({
   const trialMaxShots = sppTrialMaxShots(seriesPerStage);
   const trialMaxScore = sppTrialMaxScore(seriesPerStage, maxSeriesScore);
   const trialFromSim = !!(trial.sim_shots && trial.sim_shots.length);
-  const stageTarget = useSimTargetAssignment('SPP', stageIdx);
+  const stageTarget = useSimTargetAssignment('SPP', stageIdx, simTargets);
 
   return (
     <ScoreSheet
       title={`SPP — ${stageLabel}`}
       subtitle={`5 viên/loạt · ${seriesPerStage} loạt · bắn thử ${trialMaxShots} phát (không cộng tổng) · ${stageTarget.code}`}
       footer="Bắn thử không tính vào tổng stage và bia tổng quát."
-      toolbar={<SppStageTargetPicker stageIdx={stageIdx} readOnly={readOnly} />}
+      toolbar={<SppStageTargetPicker stageIdx={stageIdx} readOnly={readOnly} simTargets={simTargets} contentId={contentId} />}
     >
       <ScoreSheetTable>
         <ScoreSheetHead>
@@ -200,6 +216,7 @@ function SppStageTable({
                 cell
                 templateId="SPP"
                 stage={stageIdx}
+                simTargets={simTargets}
                 trial
                 maxShots={trialMaxShots}
                 label={`S${stageIdx + 1} · Thử`}
@@ -217,6 +234,7 @@ function SppStageTable({
                   cell
                   templateId="SPP"
                   stage={stageIdx}
+                  simTargets={simTargets}
                   maxShots={SPP_SHOTS_PER_SERIES}
                   label={`S${stageIdx + 1} · L${i + 1}`}
                   shots={s.sim_shots}
@@ -231,7 +249,7 @@ function SppStageTable({
               </ScoreSheetCell>
             ))}
             <ScoreSheetCell rowSpan={2} className="align-middle">
-              <SimOverviewTargetCell templateId="SPP" stage={stageIdx} shots={overviewShots} />
+              <SimOverviewTargetCell templateId="SPP" stage={stageIdx} simTargets={simTargets} shots={overviewShots} />
             </ScoreSheetCell>
             <ScoreSheetCell><span className="text-xs text-[var(--text-faint)]">—</span></ScoreSheetCell>
           </ScoreSheetBodyRow>
@@ -266,7 +284,7 @@ function SppStageTable({
   );
 }
 
-export function SppScoreForm({ payload, configJson, computed, onChange, readOnly }: Props) {
+export function SppScoreForm({ payload, configJson, computed, onChange, readOnly, simTargets, contentId }: Props) {
   const config = useMemo(() => parseSppConfig(configJson), [configJson]);
   const stageTotals = (computed?.stage_totals as number[] | undefined) ?? [0, 0];
   const stageElapsed = (computed?.stage_elapsed_seconds as [number | null, number | null] | undefined)
@@ -328,6 +346,8 @@ export function SppScoreForm({ payload, configJson, computed, onChange, readOnly
           onUpdateSeries={(i, patch) => updateSeries(stageIdx, i, patch)}
           onUpdateTrial={(patch) => updateTrial(stageIdx, patch)}
           readOnly={readOnly}
+          simTargets={simTargets}
+          contentId={contentId}
         />
       ))}
 

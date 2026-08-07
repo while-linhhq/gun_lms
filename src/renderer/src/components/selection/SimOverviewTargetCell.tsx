@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { LayoutGrid } from 'lucide-react';
 import type { ScoringTemplateId, SimShotMark } from '@shared/selection-scoring/types';
+import type { TargetAssignmentMap } from '@shared/selection-target-assignments';
 import {
   scoreShotOnTarget,
   sumSimShotScores,
@@ -14,6 +15,8 @@ import { Badge, Button, Modal, cn } from '@/components/ui';
 interface Props {
   templateId: ScoringTemplateId;
   stage?: 0 | 1;
+  /** Per-content target overrides (config_json.sim_targets). */
+  simTargets?: TargetAssignmentMap | null;
   shots: SimShotMark[];
   label?: string;
   className?: string;
@@ -22,12 +25,13 @@ interface Props {
 export function SimOverviewTargetCell({
   templateId,
   stage,
+  simTargets,
   shots,
   label = 'Bia tổng quát',
   className,
 }: Props) {
   const [open, setOpen] = useState(false);
-  const target = useSimTargetAssignment(templateId, stage);
+  const target = useSimTargetAssignment(templateId, stage, simTargets);
   const has = shots.length > 0;
   const sum = sumSimShotScores(shots) ?? 0;
   const innerTens = shots.filter((s) => scoreShotOnTarget(target, s.nx, s.ny).innerTen).length;

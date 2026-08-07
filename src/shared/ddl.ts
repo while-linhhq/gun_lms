@@ -448,6 +448,13 @@ CREATE TABLE IF NOT EXISTS selection_target_display_names (
   updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
 );
 
+-- Optional display-name overrides for score form templates (tab "Form điểm").
+CREATE TABLE IF NOT EXISTS selection_form_display_names (
+  template TEXT PRIMARY KEY,
+  name_vi TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+);
+
 -- Plan board: skill group → competition (giải) → stage (giai đoạn) → training plans
 CREATE TABLE IF NOT EXISTS plan_competitions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

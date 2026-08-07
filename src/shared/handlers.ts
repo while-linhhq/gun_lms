@@ -29,7 +29,8 @@ import {
   type RawParticipantResultRow,
 } from './selection-scoring/aggregate-results';
 import { buildAthleteResultProfile, getLeaderboardRowForAthlete } from './selection-scoring/athlete-result-profile';
-import { getTemplate } from './selection-scoring/registry';
+import { getTemplate, TEMPLATE_IDS } from './selection-scoring/registry';
+import type { ScoringTemplateId } from './selection-scoring/types';
 import { seedCompetitionEventsIfEmpty } from './selection-scoring/seed-events';
 import { seedSelectionHierarchyIfEmpty } from './selection-scoring/seed-hierarchy';
 import { normalizeSelectionAttempt } from './selection-scoring/analytics';
@@ -37,6 +38,8 @@ import {
   resolveTemplateTarget,
   resolveSppStageTargets,
   isTargetAssignmentKey,
+  parseContentTargetOverrides,
+  SIM_TARGETS_CONFIG_KEY,
   type TargetAssignmentMap,
   type TargetDisplayNameMap,
 } from './selection-target-assignments';
@@ -81,6 +84,7 @@ export function createHandlers(db: DbLike): HandlerMap {
   // Per-form / per-SPP-stage simulated target assignment + optional display names.
   let cachedAssignment: TargetAssignmentMap | null = null;
   let cachedDisplayNames: TargetDisplayNameMap | null = null;
+  let cachedFormDisplayNames: TargetDisplayNameMap | null = null;
   const assignmentMap = (): TargetAssignmentMap => {
     if (cachedAssignment) return cachedAssignment;
     const rows = db.prepare(`SELECT template, target_id FROM selection_target_assignments`).all() as { template: string; target_id: string }[];
@@ -103,11 +107,28 @@ export function createHandlers(db: DbLike): HandlerMap {
     }
     return cachedDisplayNames;
   };
+  const formDisplayNameMap = (): TargetDisplayNameMap => {
+    if (cachedFormDisplayNames) return cachedFormDisplayNames;
+    try {
+      const rows = db.prepare(`SELECT template, name_vi FROM selection_form_display_names`).all() as { template: string; name_vi: string }[];
+      cachedFormDisplayNames = rows.reduce((m, r) => {
+        m[r.template] = r.name_vi;
+        return m;
+      }, {} as TargetDisplayNameMap);
+    } catch {
+      cachedFormDisplayNames = {};
+    }
+    return cachedFormDisplayNames;
+  };
   const assignedForTemplate = (templateId: 'APM' | 'STP' | 'RFP' | 'SPP') =>
     resolveTemplateTarget(templateId, assignmentMap());
-  const assignedForNormalize = (templateId: string) => {
-    if (templateId === 'SPP') return resolveSppStageTargets(assignmentMap());
-    return assignedForTemplate(templateId as 'APM' | 'STP' | 'RFP' | 'SPP');
+  const assignedForNormalize = (templateId: string, configJson?: string | null) => {
+    const merged: TargetAssignmentMap = {
+      ...assignmentMap(),
+      ...parseContentTargetOverrides(configJson),
+    };
+    if (templateId === 'SPP') return resolveSppStageTargets(merged);
+    return resolveTemplateTarget(templateId as 'APM' | 'STP' | 'RFP' | 'SPP', merged);
   };
 
   type TagRow = { id: number; athlete_id: number; name: string; color: string; is_active: number };
@@ -1358,7 +1379,7 @@ export function createHandlers(db: DbLike): HandlerMap {
     const normalized = tpl.normalizePayload(
       payload,
       meta.config_json,
-      assignedForNormalize(meta.scoring_template),
+      assignedForNormalize(meta.scoring_template, meta.config_json),
     );
     const computed = computeScoreSheet(meta.scoring_template, normalized, meta.config_json);
     if (passOverride?.pass_override !== undefined
@@ -3446,6 +3467,50 @@ export function createHandlers(db: DbLike): HandlerMap {
     db.prepare(`DELETE FROM selection_target_display_names WHERE target_id = ?`).run(id);
     cachedDisplayNames = null;
     return h['selectionTargets:get']();
+  };
+
+  // Per-content target override (bia riêng cho từng nội dung, độc lập toàn cục).
+  h['selectionContents:setTarget'] = (contentId: unknown, assignmentKey: unknown, targetId: unknown) => {
+    const id = positiveId(contentId, 'content_id');
+    const row = db.prepare(`SELECT config_json FROM selection_contents WHERE id = ?`).get(id) as { config_json: string } | undefined;
+    if (!row) throw new Error('Không tìm thấy nội dung');
+    if (!isTargetAssignmentKey(assignmentKey)) throw new Error('Template không hợp lệ');
+    if (!getSimulatedTarget(String(targetId))) throw new Error('Bia không tồn tại');
+    let cfg: Record<string, unknown> = {};
+    try { cfg = JSON.parse(row.config_json || '{}'); } catch { /* giữ {} */ }
+    const targets = typeof cfg[SIM_TARGETS_CONFIG_KEY] === 'object' && cfg[SIM_TARGETS_CONFIG_KEY]
+      ? { ...(cfg[SIM_TARGETS_CONFIG_KEY] as Record<string, unknown>) }
+      : {};
+    targets[assignmentKey] = String(targetId);
+    cfg[SIM_TARGETS_CONFIG_KEY] = targets;
+    db.prepare(`UPDATE selection_contents SET config_json = ? WHERE id = ?`).run(JSON.stringify(cfg), id);
+    return h['selectionContents:getWithContext'](id);
+  };
+
+  // Form display names (tab "Form điểm" — đổi tên hiển thị template).
+  h['selectionForms:get'] = () => ({ displayNames: formDisplayNameMap() });
+
+  h['selectionForms:setDisplayName'] = (template: unknown, nameVi: unknown) => {
+    const tpl = String(template ?? '').trim();
+    if (!TEMPLATE_IDS.includes(tpl as ScoringTemplateId)) throw new Error('Template không hợp lệ');
+    const name = String(nameVi ?? '').trim();
+    if (!name) throw new Error('Tên form không được trống');
+    if (name.length > 120) throw new Error('Tên form tối đa 120 ký tự');
+    db.prepare(`
+      INSERT INTO selection_form_display_names (template, name_vi, updated_at)
+      VALUES (?, ?, CURRENT_TIMESTAMP)
+      ON CONFLICT(template) DO UPDATE SET name_vi = excluded.name_vi, updated_at = CURRENT_TIMESTAMP
+    `).run(tpl, name);
+    cachedFormDisplayNames = null;
+    return h['selectionForms:get']();
+  };
+
+  h['selectionForms:clearDisplayName'] = (template: unknown) => {
+    const tpl = String(template ?? '').trim();
+    if (!TEMPLATE_IDS.includes(tpl as ScoringTemplateId)) throw new Error('Template không hợp lệ');
+    db.prepare(`DELETE FROM selection_form_display_names WHERE template = ?`).run(tpl);
+    cachedFormDisplayNames = null;
+    return h['selectionForms:get']();
   };
 
   h['analytics:athleteProfile'] = (payload: { athlete_id: number; content_id: number; compare_athlete_ids?: number[] }) => {

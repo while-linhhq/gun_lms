@@ -8,17 +8,19 @@ import { cn } from '@/components/ui';
 import { genderDisplay } from '@/lib/gender';
 import { SelectionNavProvider, useSelectionNav } from './selection-context';
 
-type TabMode = 'setup' | 'results' | 'targets';
+type TabMode = 'setup' | 'results' | 'targets' | 'forms';
 
 const PRIMARY_TABS: { to: string; label: string; mode: TabMode }[] = [
   { to: '/selection/setup', label: 'Thiết lập', mode: 'setup' },
   { to: '/selection/results', label: 'Kết quả', mode: 'results' },
   { to: '/selection/targets', label: 'Bia giả lập', mode: 'targets' },
+  { to: '/selection/forms', label: 'Form điểm', mode: 'forms' },
 ];
 
 function tabMode(pathname: string): TabMode {
   if (pathname.startsWith('/selection/results')) return 'results';
   if (pathname.startsWith('/selection/targets')) return 'targets';
+  if (pathname.startsWith('/selection/forms')) return 'forms';
   return 'setup';
 }
 
@@ -73,7 +75,9 @@ function SelectionModuleInner() {
       ? 'Xem kết quả chấm điểm theo nội dung — chọn trên cây bên trái'
       : mode === 'targets'
         ? 'Danh mục bia chuẩn ISSF — thử click chấm phát trên mặt bia'
-        : 'Thiết lập thi tuyển — Nam/Nữ (pool VĐV) → Năm → Giải → Nội dung';
+        : mode === 'forms'
+          ? 'Danh mục form điểm chuẩn — gán bia theo nội dung tại Thiết lập'
+          : 'Thiết lập thi tuyển — Nam/Nữ (pool VĐV) → Năm → Giải → Nội dung';
 
   return (
     <div className="space-y-4">
@@ -95,8 +99,8 @@ function SelectionModuleInner() {
             key={t.to}
             to={{
               pathname: t.to,
-              // Tree context only for setup/results; targets is standalone catalog
-              search: t.mode === 'targets' ? '' : location.search,
+              // Tree context only for setup/results; targets/forms are standalone catalogs
+              search: t.mode === 'targets' || t.mode === 'forms' ? '' : location.search,
             }}
             className={() => {
               const active = mode === t.mode;

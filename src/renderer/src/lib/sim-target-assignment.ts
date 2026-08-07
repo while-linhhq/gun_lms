@@ -1,4 +1,5 @@
 // Assigned simulated target per scoring template / SPP stage (tab "bia giả lập").
+import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ipc } from '@/lib/ipc';
 import {
@@ -26,12 +27,24 @@ function useAssignments() {
 
 export { QUERY_KEY as SIM_TARGET_ASSIGNMENT_KEY };
 
+/**
+ * Resolve assigned target. Per-content overrides (config_json.sim_targets) win over
+ * the global assignment map; global falls back to catalog defaults.
+ */
 export function useSimTargetAssignment(
   templateId: ScoringTemplateId,
   stage: 0 | 1 = 0,
+  contentSimTargets?: TargetAssignmentMap | null,
 ): SimulatedTargetDef {
   const { data } = useAssignments();
-  return resolveTemplateTarget(templateId, data?.assignments, stage);
+  const merged = useMemo<TargetAssignmentMap | undefined>(
+    () => {
+      if (!contentSimTargets) return data?.assignments;
+      return { ...(data?.assignments ?? {}), ...contentSimTargets };
+    },
+    [data?.assignments, contentSimTargets],
+  );
+  return resolveTemplateTarget(templateId, merged, stage);
 }
 
 export function useTargetDisplayNames(): TargetDisplayNameMap {

@@ -40,6 +40,7 @@ import { SelectionModulePage } from '@/pages/selection/SelectionModulePage';
 import { SelectionExplorerPage } from '@/pages/selection/SelectionExplorerPage';
 import { SelectionExamDetailPage } from '@/pages/selection/SelectionExamDetailPage';
 import { SelectionTargetsTab } from '@/pages/selection/SelectionTargetsTab';
+import { SelectionFormsCatalogTab } from '@/pages/selection/SelectionFormsCatalogTab';
 
 interface NavItem {
   to: string;
@@ -214,10 +215,10 @@ export function App() {
               <Route path="setup" element={<SelectionExplorerPage mode="setup" />} />
               <Route path="results" element={<SelectionExplorerPage mode="results" />} />
               <Route path="targets" element={<SelectionTargetsTab />} />
+              <Route path="forms" element={<SelectionFormsCatalogTab />} />
               <Route path="specialty" element={<RedirectToSetup />} />
               <Route path="competitions" element={<RedirectToSetup />} />
               <Route path="contents" element={<RedirectToSetup />} />
-              <Route path="forms" element={<RedirectToSetup />} />
               <Route path="scoring" element={<RedirectToSetup />} />
               <Route path="scoring/:id" element={<RedirectScoringDetail />} />
             </Route>

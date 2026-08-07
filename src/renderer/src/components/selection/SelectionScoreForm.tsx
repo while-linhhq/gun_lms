@@ -1,10 +1,14 @@
 import type { ReactNode } from 'react';
 
+import { useMemo } from 'react';
+
 import { computeScoreSheet } from '@shared/selection-scoring/compute';
 
 import { getTemplate } from '@shared/selection-scoring/registry';
 
 import type { ScoringTemplateId } from '@shared/selection-scoring/types';
+
+import { parseContentTargetOverrides } from '@shared/selection-target-assignments';
 
 import { ApmScoreForm } from '@/components/selection/ApmScoreForm';
 
@@ -38,6 +42,10 @@ interface Props {
 
   readOnly?: boolean;
 
+  /** Content id — enables per-content target override (SPP inline picker). */
+
+  contentId?: number | null;
+
 }
 
 
@@ -58,7 +66,11 @@ export function SelectionScoreForm({
 
   readOnly = false,
 
+  contentId,
+
 }: Props) {
+
+  const simTargets = useMemo(() => parseContentTargetOverrides(configJson), [configJson]);
 
   const tpl = getTemplate(templateId);
 
@@ -94,6 +106,8 @@ export function SelectionScoreForm({
 
           readOnly={readOnly}
 
+          simTargets={simTargets}
+
         />
 
       );
@@ -115,6 +129,10 @@ export function SelectionScoreForm({
           onChange={onChange as (p: SppScorePayload) => void}
 
           readOnly={readOnly}
+
+          simTargets={simTargets}
+
+          contentId={contentId}
 
         />
 
@@ -140,6 +158,8 @@ export function SelectionScoreForm({
 
             readOnly={readOnly}
 
+            simTargets={simTargets}
+
           />
 
         </div>
@@ -163,6 +183,8 @@ export function SelectionScoreForm({
           onChange={onChange as (p: RfpScorePayload) => void}
 
           readOnly={readOnly}
+
+          simTargets={simTargets}
 
         />
 
