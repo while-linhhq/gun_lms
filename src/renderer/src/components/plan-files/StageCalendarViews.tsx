@@ -281,11 +281,19 @@ function TimeGrid({
       </div>
       <div className="min-w-0 flex-1">
         <div className="grid border-b border-[var(--border)] bg-[var(--surface)]" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(80px, 1fr))` }}>
-          {days.map((date) => (
-            <div key={date || 'empty'} className="border-l border-[var(--border)] px-2 py-1 text-center text-[10px] font-semibold text-[var(--text-muted)] first:border-l-0">
-              {date ? `${weekday(date)} ${dateLabel(date)}` : '—'}
-            </div>
-          ))}
+          {days.map((date, di) => {
+            const inStage = !!date && date >= stageStart && date <= stageEnd;
+            return (
+              <div
+                key={date || 'empty'}
+                className={`px-2 py-1 text-center text-[10px] font-semibold ${inStage
+                  ? 'bg-[var(--accent)]/10 text-[var(--accent)] ring-1 ring-inset ring-[var(--accent)]'
+                  : `text-[var(--text-muted)] opacity-50 ${di === 0 ? '' : 'border-l border-[var(--border)]'}`}`}
+              >
+                {date ? `${weekday(date)} ${dateLabel(date)}` : '—'}
+              </div>
+            );
+          })}
         </div>
         <div className="grid" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(80px, 1fr))` }}>
           {days.map((date) => {
@@ -297,7 +305,7 @@ function TimeGrid({
                 date={date}
                 inStage={inStage}
                 onDrop={onDrop}
-                className="relative border-l border-[var(--border)] first:border-l-0"
+                className={`relative ${inStage ? 'ring-1 ring-inset ring-[var(--accent)]/60' : 'border-l border-[var(--border)] opacity-50'} ${inStage ? '' : 'first:border-l-0'}`}
                 style={{ height: gridHeight }}
               >
                 <div className="pointer-events-none absolute inset-0">
@@ -379,7 +387,13 @@ export function MonthCalendarView(props: ViewProps) {
                 date={date ?? ''}
                 inStage={inStage}
                 onDrop={props.onDrop}
-                className={`min-h-[88px] border-r border-[var(--border)] p-1 last:border-r-0 ${!date ? 'bg-[var(--bg-subtle)]/30' : ''} ${isToday ? 'bg-[var(--accent)]/5 ring-1 ring-inset ring-[var(--accent)]' : ''}`}
+                className={`min-h-[88px] border-r border-[var(--border)] p-1 last:border-r-0 ${!date ? 'bg-[var(--bg-subtle)]/30' : ''} ${
+                  inStage
+                    ? isToday
+                      ? 'bg-[var(--accent)]/5 ring-1 ring-inset ring-[var(--accent)]'
+                      : 'bg-[var(--accent)]/[0.03] ring-1 ring-inset ring-[var(--accent)]/60'
+                    : 'opacity-40'
+                }`}
               >
                 {date && <div className={`mb-1 text-[10px] font-semibold ${isToday ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'}`}>{Number(date.slice(8, 10))}</div>}
                 <div className="space-y-0.5">
