@@ -6,6 +6,8 @@ import type { RfpRoundInput, RfpScorePayload } from '@shared/selection-scoring/t
 import { emptyRfpPayload, computeRfp } from '@shared/selection-scoring/templates/rfp';
 import { parsePairConfig, pairMemberTotal } from '@shared/selection-scoring/templates/pair';
 import { ipc } from '@/lib/ipc';
+import type { EvaluationTag } from '@/lib/types';
+import { AthleteTagInput } from '@/components/AthleteTagInput';
 import { SELECTION_ATTENDANCE_LABELS, SELECTION_ATTENDANCE_OPTIONS } from '@/lib/gender';
 import { RfpScoreForm } from '@/components/selection/RfpScoreForm';
 import {
@@ -22,6 +24,7 @@ interface PairParticipant {
   score_payload_json: string;
   note: string | null;
   rank: number | null;
+  tags: EvaluationTag[];
 }
 
 interface PairExamMeta {
@@ -54,6 +57,10 @@ export function PairExamPanel({
   const qc = useQueryClient();
   const [payload, setPayload] = useState<RfpScorePayload | null>(null);
   const payloadRef = useRef<RfpScorePayload | null>(null);
+  const [tagsA, setTagsA] = useState<EvaluationTag[]>([]);
+  const [tagsB, setTagsB] = useState<EvaluationTag[]>([]);
+  const tagsARef = useRef<EvaluationTag[]>([]);
+  const tagsBRef = useRef<EvaluationTag[]>([]);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -72,6 +79,10 @@ export function PairExamPanel({
       };
       setPayload(next);
       payloadRef.current = next;
+      setTagsA(participants[0].tags ?? []);
+      setTagsB(participants[1].tags ?? []);
+      tagsARef.current = participants[0].tags ?? [];
+      tagsBRef.current = participants[1].tags ?? [];
       setDirty(false);
     } else {
       setPayload(emptyRfpPayload());
@@ -109,6 +120,12 @@ export function PairExamPanel({
     setDirty(true);
   };
 
+  const handleTagsChange = (i: 0 | 1, tags: EvaluationTag[]) => {
+    if (i === 0) { setTagsA(tags); tagsARef.current = tags; }
+    else { setTagsB(tags); tagsBRef.current = tags; }
+    setDirty(true);
+  };
+
   const updateAttendance = async (participantId: number, status: string) => {
     await ipc('selectionExamParticipants:update', participantId, { attendance_status: status });
     await qc.invalidateQueries({ queryKey: ['selectionExams', 'getDetail', exam.id] });
@@ -122,8 +139,12 @@ export function PairExamPanel({
       await ipc('selectionExamParticipants:update', a.id, {
         score_payload: cur.rounds[0],
         note: cur.note || null,
+        tag_ids: tagsARef.current.map((tag) => tag.id),
       });
-      await ipc('selectionExamParticipants:update', b.id, { score_payload: cur.rounds[1] });
+      await ipc('selectionExamParticipants:update', b.id, {
+        score_payload: cur.rounds[1],
+        tag_ids: tagsBRef.current.map((tag) => tag.id),
+      });
       await qc.invalidateQueries({ queryKey: ['selectionExams', 'getDetail', exam.id] });
       await qc.invalidateQueries({ queryKey: ['selectionExams', 'listDetailed'] });
       setDirty(false);
@@ -138,46 +159,57 @@ export function PairExamPanel({
   return (
     <div className="space-y-4">
       <Card className="p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          {[a, b].map((p, i) => (
-            <div key={p.id} className="flex flex-wrap items-center gap-3">
-              <Avatar name={p.full_name} src={p.avatar_path} size={44} />
-              <div>
-                <h3 className="font-semibold">{p.full_name}</h3>
-                <p className="text-xs text-[var(--text-muted)]">
-                  {p.athlete_code ?? `VĐV-${p.athlete_id}`}
-                  {p.rank != null ? ` · Hạng ${p.rank}` : ''}
-                </p>
-                <div className="mt-1 flex items-center gap-2">
-                  <Badge color={memberPassed(i as 0 | 1) ? 'green' : 'red'}>
-                    {memberPassed(i as 0 | 1) ? 'Đạt' : 'Không đạt'}
-                  </Badge>
-                  <span className="text-xs text-[var(--text-muted)]">
-                    Tổng <span className="font-semibold tabular-nums">{memberTotal(i as 0 | 1)}</span>
-                  </span>
+        <div className="space-y-4">
+          {[a, b].map((p, i) => {
+            const idx = i as 0 | 1;
+            return (
+              <div key={p.id} className="flex flex-wrap items-start gap-3">
+                <Avatar name={p.full_name} src={p.avatar_path} size={44} />
+                <div className="min-w-0 flex-1">
+                  <h3 className="font-semibold">{p.full_name}</h3>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    {p.athlete_code ?? `VĐV-${p.athlete_id}`}
+                    {p.rank != null ? ` · Hạng ${p.rank}` : ''}
+                  </p>
+                  <div className="mt-1 flex items-center gap-2">
+                    <Badge color={memberPassed(idx) ? 'green' : 'red'}>
+                      {memberPassed(idx) ? 'Đạt' : 'Không đạt'}
+                    </Badge>
+                    <span className="text-xs text-[var(--text-muted)]">
+                      Tổng <span className="font-semibold tabular-nums">{memberTotal(idx)}</span>
+                    </span>
+                  </div>
+                  <div className="mt-3 max-w-md">
+                    <AthleteTagInput
+                      athleteId={p.athlete_id}
+                      value={idx === 0 ? tagsA : tagsB}
+                      disabled={readOnly}
+                      onChange={(tags) => handleTagsChange(idx, tags)}
+                    />
+                  </div>
+                </div>
+                <div className="w-40">
+                  {readOnly ? (
+                    <p className="rounded-md border border-[var(--border)] bg-[var(--bg-subtle)] px-3 py-1.5 text-xs">
+                      {SELECTION_ATTENDANCE_LABELS[p.attendance_status as keyof typeof SELECTION_ATTENDANCE_LABELS]
+                        ?? p.attendance_status}
+                    </p>
+                  ) : (
+                    <Select
+                      value={p.attendance_status}
+                      onChange={(e) => void updateAttendance(p.id, e.target.value)}
+                      className="h-8 py-1 text-xs"
+                    >
+                      {SELECTION_ATTENDANCE_OPTIONS.map((s) => (
+                        <option key={s} value={s}>{SELECTION_ATTENDANCE_LABELS[s]}</option>
+                      ))}
+                    </Select>
+                  )}
                 </div>
               </div>
-              <div className="w-40">
-                {readOnly ? (
-                  <p className="rounded-md border border-[var(--border)] bg-[var(--bg-subtle)] px-3 py-1.5 text-xs">
-                    {SELECTION_ATTENDANCE_LABELS[p.attendance_status as keyof typeof SELECTION_ATTENDANCE_LABELS]
-                      ?? p.attendance_status}
-                  </p>
-                ) : (
-                  <Select
-                    value={p.attendance_status}
-                    onChange={(e) => void updateAttendance(p.id, e.target.value)}
-                    className="h-8 py-1 text-xs"
-                  >
-                    {SELECTION_ATTENDANCE_OPTIONS.map((s) => (
-                      <option key={s} value={s}>{SELECTION_ATTENDANCE_LABELS[s]}</option>
-                    ))}
-                  </Select>
-                )}
-              </div>
-            </div>
-          ))}
-          <div className="ml-auto flex items-center gap-2">
+            );
+          })}
+          <div className="flex items-center justify-end gap-2">
             {!readOnly && (
               <Button
                 variant={dirty ? 'primary' : 'ghost'}
