@@ -5,6 +5,9 @@
 // produce identical sample data.
 
 import type { DbLike } from './handlers';
+import { getTemplate } from './selection-scoring/registry';
+import { computeScoreSheet } from './selection-scoring/compute';
+import { getSimulatedTarget } from './selection-scoring/simulated-targets';
 
 export function seedDemo(db: DbLike): void {
   const tx = db.transaction(() => {
@@ -246,11 +249,17 @@ export function seedDemo(db: DbLike): void {
       INSERT INTO plan_competitions (year_id, skill_group, name, note, sort_order) VALUES (?, ?, ?, ?, 1)
     `);
     const insStage = db.prepare(`
-      INSERT INTO plan_stages (competition_id, name, note, sort_order) VALUES (?, ?, ?, 1)
+      INSERT INTO plan_stages (competition_id, name, note, sort_order, start_date, end_date) VALUES (?, ?, ?, 1, ?, ?)
     `);
     const insStagePlan = db.prepare(`
       INSERT INTO plan_stage_plans (stage_id, plan_id, sort_order) VALUES (?, ?, 1)
     `);
+    // Giai đoạn chuẩn bị có ngày bắt đầu — kết thúc để lịch VĐV / kế hoạch đạn / bia đạn hiển thị được.
+    const todayStr = today.toISOString().slice(0, 10);
+    const stageEnd = new Date(today);
+    stageEnd.setMonth(stageEnd.getMonth() + 3);
+    const stageEndStr = stageEnd.toISOString().slice(0, 10);
+    const stageIds: Record<string, number> = {};
     (['group_1', 'group_2', 'group_3', 'unclassified'] as const).forEach((sg, i) => {
       const labels = ['Nhóm 1', 'Nhóm 2', 'Nhóm 3', 'Chưa phân cấp'] as const;
       const compId = insComp.run(
@@ -259,7 +268,8 @@ export function seedDemo(db: DbLike): void {
         `Giải khu vực — ${labels[i]}`,
         'Demo board kế hoạch theo đẳng cấp',
       ).lastInsertRowid as number;
-      const stageId = insStage.run(compId, 'Giai đoạn chuẩn bị', null).lastInsertRowid as number;
+      const stageId = insStage.run(compId, 'Giai đoạn chuẩn bị', null, todayStr, stageEndStr).lastInsertRowid as number;
+      stageIds[sg] = stageId;
       if (planId) insStagePlan.run(stageId, planId);
     });
 
@@ -304,6 +314,172 @@ export function seedDemo(db: DbLike): void {
         insScore.run(col.id, m.athlete_id, Math.round(score * 10) / 10, '2026-01-01', '2026-06-30');
       }
     }
+
+    // ==== Athlete tags (đánh giá VĐV, dùng trong hồ sơ + phiếu thi tuyển) ====
+    const tagName = (raw: string) => raw.normalize('NFC').trim().toLocaleLowerCase('vi-VN');
+    const tagSets: Array<[number, Array<[string, string]>]> = [
+      [athleteIds[0], [['Kỹ thuật tốt', 'green'], ['Cần cải thiện tâm lý', 'yellow']]],
+      [athleteIds[1], [['Tiến bộ nhanh', 'blue']]],
+      [athleteIds[2], [['Đội trưởng', 'purple'], ['Kinh nghiệm giải', 'green']]],
+      [athleteIds[4], [['Cần cải thiện thể lực', 'orange']]],
+      [athleteIds[5], [['Thành tích cao', 'green']]],
+    ];
+    const insTag = db.prepare(`INSERT INTO athlete_tags (athlete_id, name, normalized_name, color) VALUES (?, ?, ?, ?) ON CONFLICT (athlete_id, normalized_name) DO NOTHING`);
+    const tagIds: Record<string, number> = {};
+    for (const [aid, tags] of tagSets) {
+      for (const [name, color] of tags) {
+        insTag.run(aid, name, tagName(name), color);
+        tagIds[name] = (db.prepare(`SELECT id FROM athlete_tags WHERE athlete_id = ? AND normalized_name = ?`).get(aid, tagName(name)) as { id: number }).id;
+      }
+    }
+
+    // ==== Athlete hồ sơ bổ sung: tâm lý, sức khỏe, súng, tài liệu ====
+    const insPsych = db.prepare(`INSERT INTO athlete_psychology (athlete_id, assessed_at, confidence, anxiety, focus, motivation, note) VALUES (?, ?, ?, ?, ?, ?, ?)`);
+    const insHealth = db.prepare(`INSERT INTO athlete_health (athlete_id, recorded_at, height, weight, resting_hr, vision_left, vision_right, injury_status, health_note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    const insGun = db.prepare(`INSERT INTO athlete_guns (athlete_id, gun_kind, gun_serial, gun_caliber, gun_model, gun_manufacturer, gun_origin, note, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    const insDoc = db.prepare(`INSERT INTO athlete_documents (athlete_id, title, file_path, doc_type) VALUES (?, ?, ?, ?)`);
+    athleteIds.forEach((aid, idx) => {
+      const base = 5 + (idx % 4); // 5..8
+      insPsych.run(aid, todayStr, base, base - 1, base + 1, base + 2, 'Khảo sát tâm lý định kỳ.');
+      insHealth.run(aid, todayStr, 160 + idx * 3, 52 + idx * 4, 58 + idx * 2, 'Cận 0.5', 'Chuẩn', idx % 3 === 0 ? 'none' : 'none', 'Sức khỏe bình thường.');
+      insGun.run(aid, idx % 2 === 0 ? 'súng ngắn hơi' : 'súng ngắn 25m', `SN-${1000 + idx}`, '4.5mm', idx % 2 === 0 ? 'Steyr LP10' : 'Pardini SP', 'Áo/Austria', 'Nội địa', 'Súng cấp phát theo tiêu chuẩn đội.', 0);
+      insDoc.run(aid, 'Hồ sơ lý lịch VĐV', `/demo/documents/lylich-${aid}.pdf`, 'lylich');
+    });
+
+    // ==== Thi tuyển (Selection): nhóm/năm → giải → nội dung → pool → phiên chấm ====
+    // Nam + nữ mùa 2026, mỗi bên 1-2 giải, nội dung theo template thật để analytics/xếp hạng hiển thị.
+    const GENDERS: Array<['male' | 'female', number[]]> = [
+      ['male', [athleteIds[0], athleteIds[2], athleteIds[4]]],
+      ['female', [athleteIds[1], athleteIds[3], athleteIds[5]]],
+    ];
+    const insSeason = db.prepare(`INSERT INTO selection_seasons (gender, year) VALUES (?, ?)`);
+    const insSelComp = db.prepare(`INSERT INTO selection_competitions (season_id, name, sort_order, is_active) VALUES (?, ?, ?, 1)`);
+    const insSelContent = db.prepare(`INSERT INTO selection_contents (competition_id, code, name, scoring_template, config_json, is_active) VALUES (?, ?, ?, ?, ?, 1)`);
+    const insPool = db.prepare(`INSERT OR IGNORE INTO selection_pool (athlete_id, note) VALUES (?, ?)`);
+    const insExam = db.prepare(`INSERT INTO selection_exams (name, content_id, exam_date, location, note, exam_type) VALUES (?, ?, ?, ?, ?, 'selection')`);
+    const insParticipant = db.prepare(`INSERT INTO selection_exam_participants (exam_id, athlete_id, attendance_status, rank, score_payload_json, score_computed_json, note) VALUES (?, ?, ?, ?, ?, ?, ?)`);
+    const insSelPartTag = db.prepare(`INSERT OR IGNORE INTO selection_participant_tags (participant_id, tag_id) VALUES (?, ?)`);
+    const insRecTag = db.prepare(`INSERT OR IGNORE INTO session_record_tags (session_record_id, tag_id) VALUES (?, ?)`);
+
+    // Pool: toàn bộ VĐV mẫu vào pool thi tuyển.
+    athleteIds.forEach((aid, idx) => insPool.run(aid, idx % 2 === 0 ? 'VĐV trọng điểm' : null));
+
+    const contentForTemplate = new Map<string, number>();
+    for (const [gender, gAthletes] of GENDERS) {
+      const seasonId = insSeason.run(gender, 2026).lastInsertRowid as number;
+      const compId = insSelComp.run(seasonId, 'Giải tuyển chọn đầu mùa', 1).lastInsertRowid as number;
+      insSelComp.run(seasonId, 'Giải khu vực', 2);
+      const tpls: Array<[string, string, string]> = gender === 'male'
+        ? [['APM', 'APM', '10m hơi'], ['RFP', 'RFP', '25m bắn nhanh'], ['STP', 'STP', '25m tiêu chuẩn']]
+        : [['APM', 'APM', '10m hơi'], ['SPP', 'SPP', '25m thể thao']];
+      for (const [tpl, code, name] of tpls) {
+        const contentId = insSelContent.run(compId, code, name, tpl, '{}').lastInsertRowid as number;
+        contentForTemplate.set(`${gender}-${tpl}`, contentId);
+      }
+      // Mỗi phiên chấm cách nhau vài ngày, mỗi nội dung 1 phiên; 2 VĐV hơn được chấm.
+      let dayOffset = 2;
+      for (const [tpl, code, name] of tpls) {
+        const contentId = contentForTemplate.get(`${gender}-${tpl}`)!;
+        const examDate = new Date(today);
+        examDate.setDate(examDate.getDate() - dayOffset);
+        const examId = insExam.run(`Phiên ${gender} ${name} ${examDate.toISOString().slice(0, 10)}`, contentId, examDate.toISOString().slice(0, 10), 'Trường bắn tỉnh', 'Phiên thi tuyển mẫu').lastInsertRowid as number;
+        dayOffset += 3;
+        const tplDef = getTemplate(tpl);
+        // 2 VĐV đầu có điểm hoàn chỉnh để xếp hạng + analytics; VĐV còn lại để trống (mô phỏng chưa chấm).
+        gAthletes.slice(0, 2).forEach((aid, ai) => {
+          const payload = tplDef?.emptyPayload('{}') ?? {};
+          if (tpl === 'APM') {
+            const series = (payload as { series: Array<{ score: number | null }> }).series;
+            series.forEach((s, si) => { s.score = Math.round((88 + ai * 3 + (si % 2)) * 10) / 10; });
+          } else if (tpl === 'RFP') {
+            const rounds = (payload as { rounds: Array<{ s8: { l1: { score: number | null }; l2: { score: number | null } }; s6: { l1: { score: number | null }; l2: { score: number | null } }; s4: { l1: { score: number | null }; l2: { score: number | null } } }> }).rounds;
+            rounds.forEach((r) => { r.s8.l1.score = 48 + ai; r.s8.l2.score = 48 + ai; r.s6.l1.score = 47 + ai; r.s6.l2.score = 47 + ai; r.s4.l1.score = 46 + ai; r.s4.l2.score = 46 + ai; });
+          } else if (tpl === 'STP') {
+            const phases = ['phase1', 'phase2', 'phase3'] as const;
+            for (const ph of phases) {
+              const arr = (payload as unknown as Record<string, Array<{ score: number | null }>>)[ph];
+              arr.forEach((s, si) => { s.score = 46 + ai + (si % 2); });
+            }
+          } else if (tpl === 'SPP') {
+            const stages = (payload as { stages: Array<{ series: Array<{ score: number | null }> }> }).stages;
+            stages.forEach((st) => { st.series.forEach((s, si) => { s.score = 46 + ai + (si % 2); }); });
+          }
+          const computed = computeScoreSheet(tpl, payload, '{}') as Record<string, unknown>;
+          const participantId = insParticipant.run(examId, aid, 'present', null, JSON.stringify(payload), JSON.stringify(computed), null).lastInsertRowid as number;
+          // Gán tag đánh giá cho phiếu thi tuyển.
+          const tagNameFor = Object.keys(tagIds).find((t) => t === 'Kỹ thuật tốt' || t === 'Thành tích cao');
+          if (tagNameFor) insSelPartTag.run(participantId, tagIds[tagNameFor]);
+        });
+        // VĐV còn lại: attendance chưa xử lý, payload rỗng.
+        if (gAthletes[2]) {
+          insParticipant.run(examId, gAthletes[2], 'pending', null, JSON.stringify(tplDef?.emptyPayload('{}') ?? {}), null, null);
+        }
+      }
+    }
+
+    // ==== Buổi tập: thêm record_errors (lỗi kỹ thuật) + tag vào phiếu điểm + session_equipment ====
+    const someRecords = db.prepare(`
+      SELECT sr.id, s.id AS sid FROM session_records sr JOIN sessions s ON s.id = sr.session_id
+      WHERE sr.attendance_status IN ('present', 'late') AND sr.performance_score IS NOT NULL
+      LIMIT 4
+    `).all() as Array<{ id: number; sid: number }>;
+    const errIdsArr = db.prepare(`SELECT id FROM technical_errors ORDER BY id`).all() as { id: number }[];
+    const insRecErr = db.prepare(`INSERT INTO record_errors (session_record_id, error_id, severity, note) VALUES (?, ?, ?, ?)`);
+    someRecords.forEach((r, i) => {
+      insRecErr.run(r.id, errIdsArr[i % errIdsArr.length].id, i % 2 === 0 ? 'medium' : 'low', 'Ghi nhận từ buổi tập');
+      if (Object.keys(tagIds).length) {
+        insRecTag.run(r.id, tagIds[Object.keys(tagIds)[i % Object.keys(tagIds).length]]);
+      }
+    });
+    const ammoRes = db.prepare(`SELECT id FROM resources WHERE resource_type = 'ammo' ORDER BY id LIMIT 1`).get() as { id: number } | undefined;
+    const gunRes = db.prepare(`SELECT id FROM resources WHERE resource_type = 'gun' ORDER BY id LIMIT 1`).get() as { id: number } | undefined;
+    if (ammoRes) {
+      const insEquip = db.prepare(`INSERT INTO session_equipment (session_id, resource_id, line_kind, ammo_resource_id, qty_planned, qty_actual, note) VALUES (?, ?, ?, ?, ?, ?, ?)`);
+      someRecords.forEach((r) => {
+        insEquip.run(r.sid, gunRes?.id ?? ammoRes.id, 'gun', ammoRes.id, 1, 1, 'Súng + đạn dùng trong buổi');
+      });
+    }
+
+    // ==== Kế hoạch (Plan board): lịch giáo án VĐV + kế hoạch đạn + kết quả bia đạn ====
+    const stage1Id = stageIds['group_1'];
+    if (stage1Id) {
+      // Lịch giáo án cho 2 VĐV nhóm 1, cùng giáo án planId.
+      const insAthPlan = db.prepare(`INSERT INTO plan_stage_athlete_plans (stage_id, athlete_id, plan_id, sort_order, start_date, end_date, weekdays) VALUES (?, ?, ?, ?, ?, ?, ?)`);
+      insAthPlan.run(stage1Id, athleteIds[0], planId, 1, todayStr, stageEndStr, '1,2,4');
+      insAthPlan.run(stage1Id, athleteIds[2], planId, 1, todayStr, stageEndStr, '2,4,6');
+      // Kế hoạch đạn: mẫu A (nếu có) + dòng đạn thực.
+      const ammoTemplate = db.prepare(`SELECT id FROM ammo_plan_templates ORDER BY sort_order, id LIMIT 1`).get() as { id: number } | undefined;
+      const insAmmoSched = db.prepare(`INSERT INTO plan_stage_athlete_ammo_schedules (stage_id, athlete_id, template_id, name, start_date, end_date, weekdays, start_time, end_time, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+      const insAmmoLine = db.prepare(`INSERT INTO plan_stage_athlete_ammo_schedule_lines (schedule_id, resource_id, quantity, sort_order) VALUES (?, ?, ?, ?)`);
+      const schedId = insAmmoSched.run(stage1Id, athleteIds[0], ammoTemplate?.id ?? null, ammoTemplate ? 'Kế hoạch đạn A' : 'Kế hoạch đạn tuần', todayStr, stageEndStr, '1,2,4', '07:30', '09:30', 'Kế hoạch đạn theo mẫu').lastInsertRowid as number;
+      if (ammoRes) {
+        insAmmoLine.run(schedId, ammoRes.id, 30, 1);
+        insAmmoLine.run(schedId, ammoRes.id, 50, 2);
+      }
+      // Kết quả bia đạn: 2 ngày, bia rfp25 (ngày + vị trí).
+      const tgt = getSimulatedTarget('issf-rfp25');
+      const insTgt = db.prepare(`INSERT INTO plan_stage_athlete_target_results (stage_id, athlete_id, target_date, target_id, shots, total_score, inner_tens, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+      if (tgt) {
+        // Điểm trúng: gần tâm nhất (vòng ngoài đầu = vòng 10), phát sau dịch ra xa.
+        const ringScores = tgt.ringOuterMm.length ? tgt.ringOuterMm.map((_, i) => Math.max(1, 10 - i)) : [10];
+        const genShots = () => ringScores.map((score, i) => {
+          const a = (i * 1.7 + 0.3) * 0.12;
+          return { id: `shot-${i + 1}`, nx: Math.cos(a), ny: Math.sin(a), score, innerTen: i === 0 };
+        });
+        const [t1, t2] = [genShots(), genShots()];
+        const tot1 = t1.reduce((s, sh) => s + Number(sh.score), 0);
+        const tot2 = t2.reduce((s, sh) => s + Number(sh.score), 0);
+        insTgt.run(stage1Id, athleteIds[0], todayStr, 'issf-rfp25', JSON.stringify(t1), tot1, 1, 'Bia bắn nhanh sáng nay');
+        const d2 = new Date(today); d2.setDate(d2.getDate() - 1);
+        insTgt.run(stage1Id, athleteIds[0], d2.toISOString().slice(0, 10), 'issf-rfp25', JSON.stringify(t2), tot2, 1, null);
+      }
+    }
+
+    // ==== Nhật ký hoạt động đội (team_activity_log) — tab Lịch sử đội ====
+    const insLog = db.prepare(`INSERT INTO team_activity_log (team_id, action, detail, meta_json) VALUES (?, ?, ?, ?)`);
+    insLog.run(team1Id, 'training_plan.created', 'Tạo giáo án khắc phục giật cò', JSON.stringify({ planId }));
+    insLog.run(team1Id, 'session.scored', 'Chấm điểm phiên buổi tập', null);
+    insLog.run(team1Id, 'selection.exam_created', 'Tạo phiên thi tuyển mùa 2026', null);
   });
   tx();
   seedDefaultAmmoPlanTemplates(db);
