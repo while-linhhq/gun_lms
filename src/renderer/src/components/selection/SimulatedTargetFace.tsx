@@ -151,7 +151,24 @@ export function SimulatedTargetFace({
   maxWidth,
 }: SimulatedTargetFaceProps) {
   const svgRef = useRef<SVGSVGElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
   const draggingRef = useRef(false);
+  /** Fill: cạnh vuông thực tế của box (min chiều rộng/cao khung) — giữ box vuông,
+   *  SVG không letterbox → mapping click chính xác. */
+  const [fitSize, setFitSize] = useState<number | null>(null);
+  useEffect(() => {
+    if (!fill) { setFitSize(null); return; }
+    const el = boxRef.current;
+    if (!el) return;
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      setFitSize(Math.round(Math.min(r.width, r.height)));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [fill]);
   const [draft, setDraft] = useState<DraftShot | null>(null);
   /** RIF / RIF(1) / AR: nhập điểm → vòng dẫn → chọn vị trí. */
   const [entryScoreRaw, setEntryScoreRaw] = useState('');
@@ -393,6 +410,7 @@ export function SimulatedTargetFace({
         )}
       >
         <div
+          ref={boxRef}
           className={cn(
             fill && 'flex min-h-0 flex-1 items-center justify-center overflow-hidden',
           )}
@@ -404,14 +422,9 @@ export function SimulatedTargetFace({
             height={fill ? TARGET_VIEW : displaySize}
             style={
               fill
-                ? {
-                    width: '100%',
-                    height: 'auto',
-                    maxWidth: maxWidth ?? '100%',
-                    maxHeight: maxHeight ?? '100%',
-                    aspectRatio: '1',
-                    touchAction: 'none',
-                  }
+                ? fitSize
+                  ? { width: fitSize, height: fitSize, maxWidth: maxWidth ?? '100%', maxHeight: maxHeight ?? '100%', touchAction: 'none' }
+                  : { width: '100%', height: '100%', maxWidth: maxWidth ?? '100%', maxHeight: maxHeight ?? '100%', touchAction: 'none' }
                 : { width: '100%', height: 'auto', maxWidth: displaySize, touchAction: 'none' }
             }
             className={cn(
