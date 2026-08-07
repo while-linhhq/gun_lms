@@ -31,6 +31,7 @@ export function PlanFileViewer({
       onClose={onClose}
       title={data?.file_name ? `Xem: ${data.file_name}` : 'Xem tài liệu'}
       xl
+      elevated
     >
       {isLoading ? (
         <div className="flex justify-center py-16"><Spinner /></div>
