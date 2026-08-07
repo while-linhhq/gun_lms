@@ -228,7 +228,7 @@ export function TargetDayGridModal({
             <span className="text-sm font-semibold text-[var(--text)]">{formatShortDate(date)}</span>
           </div>
           <div className="flex items-center gap-2">
-            <Select className="text-xs" value={addTargetId} onChange={(e) => setAddTargetId(e.target.value)}>
+            <Select className="w-auto shrink-0 text-xs" value={addTargetId} onChange={(e) => setAddTargetId(e.target.value)}>
               {SIMULATED_TARGETS.map((t) => (
                 <option key={t.id} value={t.id}>{t.name}</option>
               ))}
