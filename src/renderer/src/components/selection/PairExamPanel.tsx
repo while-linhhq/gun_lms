@@ -163,30 +163,29 @@ export function PairExamPanel({
           {[a, b].map((p, i) => {
             const idx = i as 0 | 1;
             return (
-              <div key={p.id} className="flex flex-wrap items-start gap-3">
-                <Avatar name={p.full_name} src={p.avatar_path} size={44} />
-                <div className="min-w-0 flex-1">
-                  <h3 className="font-semibold">{p.full_name}</h3>
+              <div key={p.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)]/60 px-3 py-2">
+                <Avatar name={p.full_name} src={p.avatar_path} size={40} />
+                <div className="min-w-0">
+                  <h3 className="font-semibold leading-tight">{p.full_name}</h3>
                   <p className="text-xs text-[var(--text-muted)]">
                     {p.athlete_code ?? `VĐV-${p.athlete_id}`}
-                    {p.rank != null ? ` · Hạng ${p.rank}` : ''}
+                    {p.rank != null ? ` · Hạng ${p.rank}` : ''} · Tổng{' '}
+                    <span className="font-semibold tabular-nums">{memberTotal(idx)}</span>
                   </p>
                   <div className="mt-1 flex items-center gap-2">
                     <Badge color={memberPassed(idx) ? 'green' : 'red'}>
                       {memberPassed(idx) ? 'Đạt' : 'Không đạt'}
                     </Badge>
-                    <span className="text-xs text-[var(--text-muted)]">
-                      Tổng <span className="font-semibold tabular-nums">{memberTotal(idx)}</span>
-                    </span>
                   </div>
-                  <div className="mt-3 max-w-md">
-                    <AthleteTagInput
-                      athleteId={p.athlete_id}
-                      value={idx === 0 ? tagsA : tagsB}
-                      disabled={readOnly}
-                      onChange={(tags) => handleTagsChange(idx, tags)}
-                    />
-                  </div>
+                </div>
+                <div className="min-w-[12rem] flex-1">
+                  <AthleteTagInput
+                    athleteId={p.athlete_id}
+                    value={idx === 0 ? tagsA : tagsB}
+                    disabled={readOnly}
+                    compact
+                    onChange={(tags) => handleTagsChange(idx, tags)}
+                  />
                 </div>
                 <div className="w-40">
                   {readOnly ? (

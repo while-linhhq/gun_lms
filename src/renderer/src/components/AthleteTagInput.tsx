@@ -46,6 +46,8 @@ type Props = {
   disabled?: boolean;
   max?: number;
   error?: string;
+  /** Một dòng: bỏ nhãn + mô tả, chips + ô nhập nằm ngang cùng dòng. */
+  compact?: boolean;
 };
 
 export function AthleteTagInput({
@@ -55,6 +57,7 @@ export function AthleteTagInput({
   disabled = false,
   max = MAX_TAGS,
   error,
+  compact = false,
 }: Props) {
   const inputId = useId();
   const listId = `${inputId}-list`;
@@ -203,6 +206,103 @@ export function AthleteTagInput({
       setActiveIndex((current) => current == null ? suggestions.length - 1 : Math.max(current - 1, 0));
     }
   };
+
+  if (compact) {
+    return (
+      <div className="flex flex-wrap items-center gap-1.5">
+        {value.map((tag) => (
+          <span key={tag.id} className={cn('inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold ring-1', COLOR_CLASSES[tag.color])}>
+            {tag.name}
+            <button
+              type="button"
+              disabled={disabled}
+              aria-label={`Bỏ tag ${tag.name}`}
+              className="rounded px-0.5 text-current hover:bg-black/10 disabled:cursor-not-allowed"
+              onClick={() => onChange(value.filter((current) => current.id !== tag.id))}
+            >
+              ×
+            </button>
+          </span>
+        ))}
+        <div className="relative min-w-[8rem] flex-1">
+          <Input
+            id={inputId}
+            value={input}
+            disabled={disabled || create.isPending || isLoading}
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={open && suggestions.length > 0}
+            aria-controls={listId}
+            aria-describedby={describedBy}
+            aria-activedescendant={activeTag ? `${listId}-${activeTag.id}` : undefined}
+            placeholder="+ tag"
+            className="h-7 py-0 text-xs"
+            onFocus={() => { if (!disabled) { setOpen(true); setLocalError(''); } }}
+            onChange={(event) => {
+              setInput(event.target.value);
+              setOpen(true);
+              setActiveIndex(null);
+              setLocalError('');
+            }}
+            onKeyDown={handleKeyDown}
+          />
+          {open && suggestions.length > 0 && (
+            <div id={listId} role="listbox" className="absolute z-20 mt-1 max-h-52 w-full overflow-auto rounded-md border border-[var(--border)] bg-[var(--surface)] p-1 shadow-lg">
+              {suggestions.map((tag, index) => (
+                <button
+                  key={tag.id}
+                  id={`${listId}-${tag.id}`}
+                  type="button"
+                  role="option"
+                  disabled={disabled}
+                  aria-selected={activeIndex === index}
+                  className={cn('flex w-full items-center rounded px-2 py-1.5 text-left text-sm hover:bg-[var(--bg-hover)]', activeIndex === index && 'bg-[var(--bg-hover)]')}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => { if (!disabled) addTag(tag); }}
+                >
+                  <span className={cn('mr-2 h-2.5 w-2.5 rounded-full', COLOR_CLASSES[tag.color].split(' ')[0])} aria-hidden="true" />
+                  <span>{tag.name}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        {(error || localError) && <p id={errorId} className="text-sm text-red-600" role="alert">{error || localError}</p>}
+        {pendingName && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Chọn màu cho tag ${pendingName}`}
+            className="fixed inset-x-4 bottom-4 z-50 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4 shadow-2xl sm:inset-x-auto sm:right-6 sm:w-80"
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                clearInteraction();
+              }
+            }}
+          >
+            <p className="mb-3 text-sm font-semibold">Chọn màu cho “{pendingName}”</p>
+            <div className="grid grid-cols-2 gap-2">
+              {ATHLETE_TAG_COLORS.map((color) => (
+                <Button
+                  key={color}
+                  type="button"
+                  size="sm"
+                  disabled={disabled || create.isPending}
+                  className={cn('justify-start', COLOR_CLASSES[color])}
+                  onClick={() => { if (!disabled) create.mutate(color); }}
+                >
+                  <span className={cn('h-2.5 w-2.5 rounded-full', COLOR_CLASSES[color].split(' ')[0])} aria-hidden="true" />
+                  {COLOR_LABELS[color]}
+                </Button>
+              ))}
+            </div>
+            <Button type="button" variant="ghost" className="mt-2 w-full justify-center" onClick={clearInteraction}>Hủy</Button>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-2">
