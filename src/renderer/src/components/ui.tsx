@@ -316,6 +316,7 @@ export function Modal({
   wide,
   xl,
   xl2,
+  full,
   elevated,
   headerActions,
   /** Khớp viewport: không scroll trong modal (nội dung tự co). */
@@ -328,6 +329,8 @@ export function Modal({
   wide?: boolean;
   xl?: boolean;
   xl2?: boolean;
+  /** Chiếm gần hết viewport (thay cho kích thước cố định). */
+  full?: boolean;
   /** Modal con (vd. hộp thoại chi tiết trên calendar) — z-index cao hơn */
   elevated?: boolean;
   headerActions?: React.ReactNode;
@@ -345,7 +348,9 @@ export function Modal({
           fit
             ? 'max-h-[min(92vh,920px)] overflow-hidden'
             : 'max-h-[90vh] overflow-auto',
-          xl2 ? 'max-w-5xl' : xl ? 'max-w-4xl' : wide ? 'max-w-3xl' : 'max-w-lg',
+          full
+            ? 'h-[min(92vh,920px)] w-[min(96vw,1200px)] max-w-none'
+            : xl2 ? 'max-w-5xl' : xl ? 'max-w-4xl' : wide ? 'max-w-3xl' : 'max-w-lg',
         )}
         onClick={(e) => e.stopPropagation()}
       >
