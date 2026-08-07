@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Trash2 } from 'lucide-react';
+import { Trash2, ZoomIn } from 'lucide-react';
 import { Badge, Button, Modal, Select, Textarea } from '@/components/ui';
 import { useAppDialog } from '@/lib/app-dialog';
 import { formatShortDate } from '@shared/date-utils';
@@ -40,6 +40,7 @@ function GridTargetCell({
   const [draftNotes, setDraftNotes] = useState<string | null>(null);
   const [showNotes, setShowNotes] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [zoomed, setZoomed] = useState(false);
 
   if (!target) {
     return (
@@ -86,6 +87,14 @@ function GridTargetCell({
         </span>
         <button
           type="button"
+          title="Phóng to"
+          onClick={() => setZoomed(true)}
+          className="rounded p-1 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
+        >
+          <ZoomIn size={14} />
+        </button>
+        <button
+          type="button"
           title="Xóa bia"
           disabled={busy}
           onClick={() => void remove()}
@@ -128,6 +137,39 @@ function GridTargetCell({
           onChange={(e) => setDraftNotes(e.target.value)}
         />
       )}
+
+      <Modal
+        open={zoomed}
+        onClose={() => setZoomed(false)}
+        title={`${target.nameVi} · Phóng to`}
+        xl
+        fit
+        elevated
+      >
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+            <span className="text-xs text-[var(--text-muted)]">
+              {shots.length} phát · {innerTens} X ·{' '}
+              <b className="text-[var(--text)]">Σ {total.toFixed(1)}</b>
+            </span>
+            <div className="flex gap-2">
+              <Button disabled={busy || saving} onClick={() => setZoomed(false)}>Đóng</Button>
+              <Button variant="primary" disabled={!dirty || busy || saving} onClick={() => void save()}>
+                Lưu
+              </Button>
+            </div>
+          </div>
+          <div className="flex min-h-0 flex-1 flex-col items-center overflow-hidden py-1">
+            <SimulatedTargetFace
+              target={target}
+              shots={shots}
+              onShotsChange={setDraftShots}
+              interactive
+              fill
+            />
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }
