@@ -40,7 +40,7 @@ import {
   type TargetAssignmentMap,
   type TargetDisplayNameMap,
 } from './selection-target-assignments';
-import { getSimulatedTarget } from './selection-scoring/simulated-targets';
+import { getSimulatedTarget, scoreShotOnTarget } from './selection-scoring/simulated-targets';
 import { buildAnalyticsAlerts, median, validateAlertSettings, type AnalyticsAlert, type AnalyticsSkillGroup, type AlertSettingsInput } from './athlete-analytics';
 import { normalizeAthleteTagName, validateAthleteTagColor, validateAthleteTagName, validateTagIds } from './athlete-tags';
 import { listGunFieldSuggestions, upsertGunFieldSuggestions } from './gun-field-suggestions';
@@ -740,11 +740,20 @@ export function createHandlers(db: DbLike): HandlerMap {
       WHERE status = 'active' AND skill_group = ? AND id != ?
       ORDER BY full_name COLLATE NOCASE, id
     `).all(stage.skill_group, athleteId) as Array<{ id: number; full_name: string; athlete_code: string | null; avatar_path: string | null }>;
+    const targetResultRows = db.prepare(`
+      SELECT id, target_date, target_id, shots, total_score, inner_tens, notes
+      FROM plan_stage_athlete_target_results
+      WHERE stage_id = ? AND athlete_id = ?
+        AND target_date >= ? AND target_date <= ?
+      ORDER BY target_date, id
+    `).all(stageId, athleteId, stage.start_date, stage.end_date) as Array<{ id: number; target_date: string; target_id: string; shots: string; total_score: number; inner_tens: number; notes: string | null }>;
+    const targetResults = targetResultRows.map((r) => ({ ...r, shots: JSON.parse(r.shots) as Array<{ id: string; nx: number; ny: number; score: number; innerTen: boolean }> }));
     return {
       stage: { ...stage, week_count: weekCount(stage.start_date as string, stage.end_date as string) },
       athlete,
       plans,
       ammoSchedules,
+      targetResults,
       availablePlans,
       ammoTemplates,
       ammoResources,
@@ -879,6 +888,65 @@ export function createHandlers(db: DbLike): HandlerMap {
     if (!row) return { id };
     calendarStage(row.stage_id, row.athlete_id);
     db.prepare(`DELETE FROM plan_stage_athlete_ammo_schedules WHERE id = ?`).run(id);
+    return { id };
+  };
+  // ---- Target results (bia đạn) ----
+  const computeTargetScore = (targetId: string, shots: Array<{ nx: number; ny: number }>) => {
+    const target = getSimulatedTarget(targetId);
+    if (!target) throw new Error(`Loại bia không hợp lệ: ${targetId}`);
+    let totalScore = 0;
+    let innerTens = 0;
+    for (const s of shots) {
+      const { score, innerTen } = scoreShotOnTarget(target, s.nx, s.ny);
+      totalScore += score;
+      if (innerTen) innerTens++;
+    }
+    return { totalScore, innerTens };
+  };
+  const validateTargetDate = (stage: { start_date: string | null; end_date: string | null }, dateRaw: unknown) => {
+    if (typeof dateRaw !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dateRaw)) throw new Error('Ngày tập bắn không hợp lệ');
+    if (stage.start_date && dateRaw < stage.start_date) throw new Error('Ngày nằm ngoài giai đoạn');
+    if (stage.end_date && dateRaw > stage.end_date) throw new Error('Ngày nằm ngoài giai đoạn');
+    return dateRaw;
+  };
+  h['planStageAthleteTargetResult:create'] = (stageId: number, athleteId: number, payload: Record<string, unknown>) => {
+    const stage = calendarStage(stageId, athleteId);
+    const targetDate = validateTargetDate(stage, payload.target_date ?? payload.targetDate);
+    const targetId = String(payload.target_id ?? payload.targetId ?? '');
+    if (!getSimulatedTarget(targetId)) throw new Error('Loại bia không hợp lệ');
+    const shots = Array.isArray(payload.shots) ? payload.shots : [];
+    const { totalScore, innerTens } = computeTargetScore(targetId, shots as Array<{ nx: number; ny: number }>);
+    const notes = payload.notes != null && String(payload.notes).trim() ? String(payload.notes).trim() : null;
+    const info = db.prepare(`
+      INSERT INTO plan_stage_athlete_target_results
+        (stage_id, athlete_id, target_date, target_id, shots, total_score, inner_tens, notes)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(stageId, athleteId, targetDate, targetId, JSON.stringify(shots), totalScore, innerTens, notes);
+    const id = Number(info.lastInsertRowid);
+    return { id, target_date: targetDate, target_id: targetId, shots, total_score: totalScore, inner_tens: innerTens, notes };
+  };
+  h['planStageAthleteTargetResult:update'] = (id: number, payload: Record<string, unknown>) => {
+    const row = db.prepare(`SELECT stage_id, athlete_id, target_id, shots FROM plan_stage_athlete_target_results WHERE id = ?`).get(id) as { stage_id: number; athlete_id: number; target_id: string; shots: string } | undefined;
+    if (!row) throw new Error('Không tìm thấy kết quả bia đạn');
+    calendarStage(row.stage_id, row.athlete_id);
+    const targetId = payload.target_id ?? payload.targetId != null ? String(payload.target_id ?? payload.targetId) : row.target_id;
+    if (!getSimulatedTarget(targetId)) throw new Error('Loại bia không hợp lệ');
+    const shots = Array.isArray(payload.shots) ? payload.shots : JSON.parse(row.shots);
+    const { totalScore, innerTens } = computeTargetScore(targetId, shots as Array<{ nx: number; ny: number }>);
+    const notes = payload.notes !== undefined ? (payload.notes != null && String(payload.notes).trim() ? String(payload.notes).trim() : null) : undefined;
+    db.prepare(`
+      UPDATE plan_stage_athlete_target_results
+      SET target_id = ?, shots = ?, total_score = ?, inner_tens = ?, ${notes !== undefined ? 'notes = ?,' : ''} updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `).run(...(notes !== undefined ? [targetId, JSON.stringify(shots), totalScore, innerTens, notes, id] : [targetId, JSON.stringify(shots), totalScore, innerTens, id]));
+    const updated = db.prepare(`SELECT id, target_date, target_id, shots, total_score, inner_tens, notes FROM plan_stage_athlete_target_results WHERE id = ?`).get(id) as { id: number; target_date: string; target_id: string; shots: string; total_score: number; inner_tens: number; notes: string | null };
+    return { ...updated, shots: JSON.parse(updated.shots) };
+  };
+  h['planStageAthleteTargetResult:delete'] = (id: number) => {
+    const row = db.prepare(`SELECT stage_id, athlete_id FROM plan_stage_athlete_target_results WHERE id = ?`).get(id) as { stage_id: number; athlete_id: number } | undefined;
+    if (!row) return { id };
+    calendarStage(row.stage_id, row.athlete_id);
+    db.prepare(`DELETE FROM plan_stage_athlete_target_results WHERE id = ?`).run(id);
     return { id };
   };
   h['planStageAthleteCalendar:copyFrom'] = (

@@ -2,6 +2,9 @@ import { Plus, Trash2 } from 'lucide-react';
 import { Badge, Button, Input, Label, Modal, Select, Textarea } from '@/components/ui';
 import { DatePicker } from '@/components/DatePicker';
 import type { ResourceRow, TrainingPlanRow } from '@/lib/types';
+import type { SimShotMark } from '@shared/selection-scoring/types';
+import { SIMULATED_TARGETS, getSimulatedTarget } from '@shared/selection-scoring/simulated-targets';
+import { SimulatedTargetFace } from '@/components/selection/SimulatedTargetFace';
 import { TimeSelect } from './TimeSelect';
 
 export type ScheduleDraft =
@@ -26,6 +29,14 @@ export type ScheduleDraft =
       endTime: string;
       note: string;
       weekdays: number[];
+      id?: number;
+    }
+  | {
+      kind: 'target';
+      targetDate: string;
+      targetId: string;
+      shots: SimShotMark[];
+      notes: string;
       id?: number;
     };
 
@@ -66,14 +77,19 @@ export function ScheduleItemDetailModal({
   const isNew = !draft.id;
   const title = draft.kind === 'lesson'
     ? (isNew ? 'Thêm giáo án vào lịch' : 'Chi tiết giáo án')
-    : (isNew ? 'Thêm kế hoạch đạn' : draft.name);
+    : draft.kind === 'ammo'
+      ? (isNew ? 'Thêm kế hoạch đạn' : draft.name)
+      : (isNew ? 'Thêm bia đạn' : 'Kết quả bia đạn');
+
+  const badgeColor = draft.kind === 'lesson' ? 'blue' : draft.kind === 'ammo' ? 'gold' : 'green';
+  const badgeLabel = draft.kind === 'lesson' ? 'Giáo án' : draft.kind === 'ammo' ? 'Kế hoạch đạn' : 'Bia đạn';
 
   return (
-    <Modal open onClose={onClose} title={title} wide elevated>
+    <Modal open onClose={onClose} title={title} wide={draft.kind !== 'target'} xl={draft.kind === 'target'} elevated>
       <div className="space-y-4 px-5 pb-5">
         <div className="flex items-center gap-2">
-          <Badge color={draft.kind === 'lesson' ? 'blue' : 'gold'}>
-            {draft.kind === 'lesson' ? 'Giáo án' : 'Kế hoạch đạn'}
+          <Badge color={badgeColor}>
+            {badgeLabel}
           </Badge>
           {draft.kind === 'ammo' && !isNew && (
             <span className="text-sm font-medium text-[var(--text)]">{draft.name}</span>
@@ -82,124 +98,131 @@ export function ScheduleItemDetailModal({
 
         {error && <p className="rounded border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>}
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <Label>Ngày bắt đầu</Label>
-            <DatePicker
-              min={stageStart}
-              max={stageEnd}
-              value={draft.start}
-              onChange={(start) => update({ start })}
-            />
-          </div>
-          <div>
-            <Label>Ngày kết thúc</Label>
-            <DatePicker
-              min={stageStart}
-              max={stageEnd}
-              value={draft.end}
-              onChange={(end) => update({ end })}
-            />
-          </div>
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          <TimeSelect label="Giờ bắt đầu (ngày đầu)" value={draft.startTime} onChange={(startTime) => update({ startTime })} />
-          <TimeSelect label="Giờ kết thúc (ngày cuối)" value={draft.endTime} onChange={(endTime) => update({ endTime })} />
-        </div>
-
-        <div>
-          <Label>Thứ trong tuần áp dụng</Label>
-          <div className="flex flex-wrap gap-1.5">
-            {WEEKDAY_CHIP_LABELS.map((label, index) => {
-              const on = draft.weekdays.includes(index);
-              return (
-                <button
-                  key={label}
-                  type="button"
-                  onClick={() => update({ weekdays: on ? draft.weekdays.filter((d) => d !== index) : [...draft.weekdays, index] })}
-                  className={`rounded-md border px-2.5 py-1.5 text-xs font-medium transition ${
-                    on
-                      ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
-                      : 'border-[var(--border)] text-[var(--text-muted)] hover:bg-[var(--bg-subtle)]'
-                  }`}
-                >
-                  {label}
-                </button>
-              );
-            })}
-          </div>
-          <p className="mt-1.5 text-[11px] text-[var(--text-muted)]">
-            {draft.weekdays.length ? 'Chỉ áp dụng đúng các thứ đã chọn trong khoảng ngày.' : 'Chưa chọn: áp dụng mọi ngày trong khoảng.'}
-          </p>
-        </div>
-
-        {draft.kind === 'lesson' ? (
-          <div>
-            <Label>Giáo án</Label>
-            <Select
-              value={draft.planId}
-              disabled={!!draft.id}
-              onChange={(e) => update({ planId: Number(e.target.value) })}
-            >
-              {availablePlans.map((plan) => (
-                <option key={plan.id} value={plan.id}>{plan.title}</option>
-              ))}
-            </Select>
-          </div>
+        {draft.kind === 'target' ? (
+          /* ---- Bia đạn ---- */
+          <TargetDraftBody draft={draft} onChange={onChange} stageStart={stageStart} stageEnd={stageEnd} />
         ) : (
-          <div className="space-y-3">
-            <div className="overflow-hidden rounded border border-[var(--border)]">
-              <div className="grid grid-cols-[minmax(0,1fr)_100px_32px] gap-2 border-b bg-[var(--bg-subtle)] px-3 py-2 text-[10px] font-semibold uppercase text-[var(--text-muted)]">
-                <span>Loại đạn</span>
-                <span className="text-right">Số lượng</span>
-                <span />
+          <>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <Label>Ngày bắt đầu</Label>
+                <DatePicker
+                  min={stageStart}
+                  max={stageEnd}
+                  value={draft.start}
+                  onChange={(start) => update({ start })}
+                />
               </div>
-              {draft.lines.map((line, index) => (
-                <div key={`${line.resource_id}-${index}`} className="grid grid-cols-[minmax(0,1fr)_100px_32px] items-center gap-2 border-t px-3 py-2">
-                  <Select
-                    value={line.resource_id}
-                    onChange={(e) => update({
-                      lines: draft.lines.map((l, i) => (i === index ? { ...l, resource_id: Number(e.target.value) } : l)),
-                    })}
-                  >
-                    {ammoResources.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-                  </Select>
-                  <Input
-                    type="number"
-                    min={1}
-                    className="text-right"
-                    value={line.quantity}
-                    onChange={(e) => update({
-                      lines: draft.lines.map((l, i) => (i === index ? { ...l, quantity: e.target.value } : l)),
-                    })}
-                  />
-                  <Button
-                    variant="ghost"
-                    disabled={draft.lines.length <= 1}
-                    onClick={() => update({ lines: draft.lines.filter((_, i) => i !== index) })}
-                  >
-                    <Trash2 size={14} />
-                  </Button>
-                </div>
-              ))}
+              <div>
+                <Label>Ngày kết thúc</Label>
+                <DatePicker
+                  min={stageStart}
+                  max={stageEnd}
+                  value={draft.end}
+                  onChange={(end) => update({ end })}
+                />
+              </div>
             </div>
-            <Button
-              variant="ghost"
-              disabled={draft.lines.length >= ammoResources.length}
-              onClick={() => {
-                const used = new Set(draft.lines.map((l) => l.resource_id));
-                const next = ammoResources.find((r) => !used.has(r.id));
-                if (next) update({ lines: [...draft.lines, { resource_id: next.id, quantity: '1' }] });
-              }}
-            >
-              <Plus size={14} /> Thêm loại đạn
-            </Button>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <TimeSelect label="Giờ bắt đầu (ngày đầu)" value={draft.startTime} onChange={(startTime) => update({ startTime })} />
+              <TimeSelect label="Giờ kết thúc (ngày cuối)" value={draft.endTime} onChange={(endTime) => update({ endTime })} />
+            </div>
+
             <div>
-              <Label>Ghi chú</Label>
-              <Textarea rows={2} value={draft.note} onChange={(e) => update({ note: e.target.value })} />
+              <Label>Thứ trong tuần áp dụng</Label>
+              <div className="flex flex-wrap gap-1.5">
+                {WEEKDAY_CHIP_LABELS.map((label, index) => {
+                  const on = draft.weekdays.includes(index);
+                  return (
+                    <button
+                      key={label}
+                      type="button"
+                      onClick={() => update({ weekdays: on ? draft.weekdays.filter((d) => d !== index) : [...draft.weekdays, index] })}
+                      className={`rounded-md border px-2.5 py-1.5 text-xs font-medium transition ${
+                        on
+                          ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
+                          : 'border-[var(--border)] text-[var(--text-muted)] hover:bg-[var(--bg-subtle)]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="mt-1.5 text-[11px] text-[var(--text-muted)]">
+                {draft.weekdays.length ? 'Chỉ áp dụng đúng các thứ đã chọn trong khoảng ngày.' : 'Chưa chọn: áp dụng mọi ngày trong khoảng.'}
+              </p>
             </div>
-          </div>
+
+            {draft.kind === 'lesson' ? (
+              <div>
+                <Label>Giáo án</Label>
+                <Select
+                  value={draft.planId}
+                  disabled={!!draft.id}
+                  onChange={(e) => update({ planId: Number(e.target.value) })}
+                >
+                  {availablePlans.map((plan) => (
+                    <option key={plan.id} value={plan.id}>{plan.title}</option>
+                  ))}
+                </Select>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="overflow-hidden rounded border border-[var(--border)]">
+                  <div className="grid grid-cols-[minmax(0,1fr)_100px_32px] gap-2 border-b bg-[var(--bg-subtle)] px-3 py-2 text-[10px] font-semibold uppercase text-[var(--text-muted)]">
+                    <span>Loại đạn</span>
+                    <span className="text-right">Số lượng</span>
+                    <span />
+                  </div>
+                  {draft.lines.map((line, index) => (
+                    <div key={`${line.resource_id}-${index}`} className="grid grid-cols-[minmax(0,1fr)_100px_32px] items-center gap-2 border-t px-3 py-2">
+                      <Select
+                        value={line.resource_id}
+                        onChange={(e) => update({
+                          lines: draft.lines.map((l, i) => (i === index ? { ...l, resource_id: Number(e.target.value) } : l)),
+                        })}
+                      >
+                        {ammoResources.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                      </Select>
+                      <Input
+                        type="number"
+                        min={1}
+                        className="text-right"
+                        value={line.quantity}
+                        onChange={(e) => update({
+                          lines: draft.lines.map((l, i) => (i === index ? { ...l, quantity: e.target.value } : l)),
+                        })}
+                      />
+                      <Button
+                        variant="ghost"
+                        disabled={draft.lines.length <= 1}
+                        onClick={() => update({ lines: draft.lines.filter((_, i) => i !== index) })}
+                      >
+                        <Trash2 size={14} />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+                <Button
+                  variant="ghost"
+                  disabled={draft.lines.length >= ammoResources.length}
+                  onClick={() => {
+                    const used = new Set(draft.lines.map((l) => l.resource_id));
+                    const next = ammoResources.find((r) => !used.has(r.id));
+                    if (next) update({ lines: [...draft.lines, { resource_id: next.id, quantity: '1' }] });
+                  }}
+                >
+                  <Plus size={14} /> Thêm loại đạn
+                </Button>
+                <div>
+                  <Label>Ghi chú</Label>
+                  <Textarea rows={2} value={draft.note} onChange={(e) => update({ note: e.target.value })} />
+                </div>
+              </div>
+            )}
+          </>
         )}
 
         <div className="flex items-center justify-between gap-2 border-t border-[var(--border)] pt-4">
@@ -214,5 +237,76 @@ export function ScheduleItemDetailModal({
         </div>
       </div>
     </Modal>
+  );
+}
+
+/* --- Target draft body --- */
+
+function TargetDraftBody({
+  draft,
+  onChange,
+  stageStart,
+  stageEnd,
+}: {
+  draft: Extract<ScheduleDraft, { kind: 'target' }>;
+  onChange: (d: ScheduleDraft) => void;
+  stageStart: string;
+  stageEnd: string;
+}) {
+  const update = (patch: Partial<typeof draft>) => onChange({ ...draft, ...patch });
+  const target = getSimulatedTarget(draft.targetId);
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <Label>Ngày tập bắn</Label>
+          <DatePicker
+            min={stageStart}
+            max={stageEnd}
+            value={draft.targetDate}
+            onChange={(targetDate) => update({ targetDate })}
+          />
+        </div>
+        <div>
+          <Label>Loại bia</Label>
+          <Select
+            value={draft.targetId}
+            onChange={(e) => update({ targetId: e.target.value, shots: [] })}
+          >
+            {SIMULATED_TARGETS.map((t) => (
+              <option key={t.id} value={t.id}>{t.name}</option>
+            ))}
+          </Select>
+        </div>
+      </div>
+
+      {target && (
+        <div className="flex flex-col items-center gap-2">
+          <div className="w-full max-w-md">
+            <SimulatedTargetFace
+              target={target}
+              shots={draft.shots}
+              onShotsChange={(shots) => update({ shots })}
+              interactive
+              fill
+            />
+          </div>
+          <div className="flex items-center gap-4 text-sm">
+            <span className="font-medium text-[var(--text)]">
+              Tổng: {draft.shots.reduce((s, sh) => s + sh.score, 0).toFixed(1)}
+            </span>
+            <span className="text-[var(--text-muted)]">
+              {draft.shots.length} phát · {draft.shots.filter((s) => s.innerTen).length} X
+            </span>
+          </div>
+        </div>
+      )}
+
+      <div>
+        <Label>Ghi chú</Label>
+        <Textarea rows={2} value={draft.notes} onChange={(e) => update({ notes: e.target.value })} />
+      </div>
+    </div>
   );
 }

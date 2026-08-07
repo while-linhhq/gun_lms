@@ -15,10 +15,11 @@ import {
 
 export const LESSON_BLOCK_CLASS = 'bg-sky-200 text-sky-900 border border-sky-300';
 export const AMMO_BLOCK_CLASS = 'bg-orange-200 text-orange-900 border border-orange-300';
+export const TARGET_BLOCK_CLASS = 'bg-emerald-200 text-emerald-900 border border-emerald-300';
 
 export type CalendarViewItem = {
   key: string;
-  kind: 'lesson' | 'ammo';
+  kind: 'lesson' | 'ammo' | 'target';
   id: number;
   start: string;
   end: string;
@@ -161,7 +162,7 @@ function TimedBlock({
   const top = slotTopPx(startTime);
   const height = Math.max(SLOT_HEIGHT_PX, slotHeightPx(startTime, endTime));
   const isEndColumn = date === displayEnd;
-  const colorClass = item.kind === 'lesson' ? LESSON_BLOCK_CLASS : AMMO_BLOCK_CLASS;
+  const colorClass = item.kind === 'lesson' ? LESSON_BLOCK_CLASS : item.kind === 'ammo' ? AMMO_BLOCK_CLASS : TARGET_BLOCK_CLASS;
   const minEndMinutes = timeToMinutes(item.start === displayEnd ? item.startTime : '00:00') + SLOT_MINUTES;
 
   const startBottomResize = (event: React.PointerEvent) => {
@@ -226,7 +227,7 @@ function TimedBlock({
         <div className="truncate">{item.label}</div>
         <div className="truncate opacity-80">{formatTime12(startTime)}–{formatTime12(endTime)}</div>
       </button>
-      {isEndColumn && onResize && (
+      {isEndColumn && onResize && item.kind !== 'target' && (
         <>
           <div
             role="separator"
@@ -386,7 +387,7 @@ export function MonthCalendarView(props: ViewProps) {
                     <button
                       key={item.key}
                       type="button"
-                      className={`block w-full truncate rounded border px-1 py-0.5 text-left text-[9px] font-medium ${item.kind === 'lesson' ? LESSON_BLOCK_CLASS : AMMO_BLOCK_CLASS}`}
+                      className={`block w-full truncate rounded border px-1 py-0.5 text-left text-[9px] font-medium ${item.kind === 'lesson' ? LESSON_BLOCK_CLASS : item.kind === 'ammo' ? AMMO_BLOCK_CLASS : TARGET_BLOCK_CLASS}`}
                       onClick={() => props.onEdit(item)}
                     >
                       {item.label}
