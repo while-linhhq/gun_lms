@@ -142,7 +142,7 @@ function GridTargetCell({
         open={zoomed}
         onClose={() => setZoomed(false)}
         title={`${target.nameVi} · Phóng to`}
-        xl
+        xl2
         fit
         elevated
       >
