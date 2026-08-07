@@ -10,6 +10,12 @@ import { DEFAULT_APM_CONFIG } from '@shared/selection-scoring/templates/apm';
 import { DEFAULT_SPP_CONFIG } from '@shared/selection-scoring/templates/spp';
 import { DEFAULT_STP_CONFIG } from '@shared/selection-scoring/templates/stp';
 import { DEFAULT_RFP_CONFIG } from '@shared/selection-scoring/templates/rfp';
+import { SIMULATED_TARGETS } from '@shared/selection-scoring/simulated-targets';
+import {
+  DEFAULT_TARGET_ASSIGNMENTS,
+  SIM_TARGETS_CONFIG_KEY,
+} from '@shared/selection-target-assignments';
+import { TARGET_PICKER_LABEL, targetKeysForTemplate } from '@/lib/selection-target-keys';
 import { genderDisplay } from '@/lib/gender';
 import { buildSelectionSearch, useSelectionNav } from './selection-context';
 import {
@@ -35,17 +41,28 @@ export function SelectionContentsTab({ embedded }: { embedded?: boolean } = {}) 
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
   const [template, setTemplate] = useState('APM');
+  const [target, setTarget] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+
+  const targetKeys = targetKeysForTemplate(template);
 
   const templates = TEMPLATE_IDS.filter((id) => SCORING_TEMPLATES[id].implemented);
 
   const defaultConfigJson = (templateId: string, displayName: string) => {
+    const simTargets = targetKeysForTemplate(templateId).reduce<Record<string, string>>(
+      (acc, key) => {
+        acc[key] = target[key];
+        return acc;
+      },
+      {},
+    );
+    const withTargets = { [SIM_TARGETS_CONFIG_KEY]: simTargets };
     switch (templateId) {
-      case 'APM': return JSON.stringify({ ...DEFAULT_APM_CONFIG, display_name: displayName });
-      case 'SPP': return JSON.stringify({ ...DEFAULT_SPP_CONFIG, display_name: displayName });
-      case 'STP': return JSON.stringify({ ...DEFAULT_STP_CONFIG, display_name: displayName });
-      case 'RFP': return JSON.stringify({ ...DEFAULT_RFP_CONFIG, display_name: displayName });
+      case 'APM': return JSON.stringify({ ...DEFAULT_APM_CONFIG, ...withTargets, display_name: displayName });
+      case 'SPP': return JSON.stringify({ ...DEFAULT_SPP_CONFIG, ...withTargets, display_name: displayName });
+      case 'STP': return JSON.stringify({ ...DEFAULT_STP_CONFIG, ...withTargets, display_name: displayName });
+      case 'RFP': return JSON.stringify({ ...DEFAULT_RFP_CONFIG, ...withTargets, display_name: displayName });
       default: return '{}';
     }
   };
@@ -197,11 +214,41 @@ export function SelectionContentsTab({ embedded }: { embedded?: boolean } = {}) 
           </div>
           <div>
             <Label>Template chấm điểm</Label>
-            <Select value={template} onChange={(e) => setTemplate(e.target.value)}>
+            <Select
+              value={template}
+              onChange={(e) => {
+                const next = e.target.value;
+                setTemplate(next);
+                setTarget({});
+              }}
+            >
               {templates.map((id) => (
                 <option key={id} value={id}>{id} — {SCORING_TEMPLATES[id].label}</option>
               ))}
             </Select>
+          </div>
+          <div>
+            <Label>Bia giả lập</Label>
+            <div className="space-y-2">
+              {targetKeys.map((key) => (
+                <div key={key}>
+                  {targetKeys.length > 1 && (
+                    <p className="mb-1 text-xs text-[var(--text-muted)]">{TARGET_PICKER_LABEL[key]}</p>
+                  )}
+                  <Select
+                    value={target[key] ?? DEFAULT_TARGET_ASSIGNMENTS[key]}
+                    onChange={(e) => setTarget((t) => ({ ...t, [key]: e.target.value }))}
+                  >
+                    {SIMULATED_TARGETS.map((t) => (
+                      <option key={t.id} value={t.id}>{t.nameVi}</option>
+                    ))}
+                  </Select>
+                </div>
+              ))}
+            </div>
+            <p className="mt-1 text-xs text-[var(--text-muted)]">
+              Chọn bia sẽ gán riêng cho nội dung này khi tạo. Có thể đổi sau trong Form điểm.
+            </p>
           </div>
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setOpen(false)}>Hủy</Button>
