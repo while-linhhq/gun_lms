@@ -27,7 +27,7 @@ function createWindow(): void {
     title: 'Gun LMS',
     icon: ICON_PATH,
     webPreferences: {
-      preload: path.join(__dirname, '../preload/index.js'),
+      preload: path.join(__dirname, '../preload/index.mjs'),
       sandbox: false,
       contextIsolation: true,
       nodeIntegration: false,
@@ -67,10 +67,10 @@ function showLicenseGate(reason: string, machineIdText: string): void {
     resizable: false,
     title: 'Gun LMS — License',
     webPreferences: {
-      sandbox: true,
+      sandbox: false,
       contextIsolation: true,
       nodeIntegration: false,
-      preload: path.join(__dirname, '../preload/index.js'),
+      preload: path.join(__dirname, '../preload/index.mjs'),
     },
   });
   const html = `<!doctype html><html lang="vi"><head><meta charset="utf-8">

@@ -196,5 +196,6 @@ export function importLicenseText(text: string): string | null {
 
 /** True when this build should enforce licensing (packaged only; dev is free). */
 export function licenseEnforced(): boolean {
+  if (process.env['GUNLMS_FORCE_LICENSE'] === '1') return true;
   return app.isPackaged;
 }
