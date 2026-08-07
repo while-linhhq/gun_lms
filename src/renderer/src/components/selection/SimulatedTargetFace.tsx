@@ -333,7 +333,7 @@ export function SimulatedTargetFace({
   const holeLabelFs = holeR >= 10 ? 9 : holeR >= 4.5 ? 7 : holeR >= 2 ? 5.5 : 5;
 
   return (
-    <div className={cn(fill ? 'flex min-h-0 flex-col gap-2 overflow-hidden' : 'space-y-3', className)}>
+    <div className={cn(fill ? 'flex min-h-0 flex-1 flex-col gap-2 overflow-hidden' : 'space-y-3', className)}>
       {scoreEntryEnabled && (
         <div className="flex shrink-0 flex-wrap items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] px-3 py-1.5">
           <label className="text-xs font-medium text-[var(--text)]" htmlFor="rif-score-entry">
@@ -408,9 +408,7 @@ export function SimulatedTargetFace({
                     width: '100%',
                     height: 'auto',
                     maxWidth: maxWidth ?? '100%',
-                    maxHeight: maxHeight ?? (scoreEntryEnabled
-                      ? 'calc(92vh - 17rem)'
-                      : 'calc(92vh - 14rem)'),
+                    maxHeight: maxHeight ?? '100%',
                     aspectRatio: '1',
                     touchAction: 'none',
                   }
