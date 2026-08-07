@@ -71,6 +71,19 @@ try {
   assert.equal(cal.targetResults[0].total_score, created.total_score);
   assert.equal(cal.targetResults[0].shots.length, 2, 'shots parsed from JSON');
 
+  // 2b. Multiple targets on the SAME date — aggregate layout relies on both rows surviving.
+  const second = handlers['planStageAthleteTargetResult:create'](stageId, athleteId, {
+    target_date: '2026-05-10',
+    target_id: 'issf-pp25',
+    shots: [{ id: 'c', nx: 0, ny: 0, score: 10, innerTen: true }],
+    notes: 'Buổi chiều',
+  });
+  assert.ok(second.id > 0, 'second target created');
+  assert.notEqual(second.id, created.id, 'distinct row id');
+  const cal2 = handlers['planStageAthleteCalendar:get'](stageId, athleteId);
+  assert.equal(cal2.targetResults.length, 2, 'both targets on same date returned');
+  assert.equal(cal2.targetResults.filter((r) => r.target_date === '2026-05-10').length, 2, '2 rows for 2026-05-10');
+
   // 3. Update shots.
   const updated = handlers['planStageAthleteTargetResult:update'](created.id, {
     shots: [{ id: 'a', nx: 0, ny: 0, score: 10, innerTen: true }],
@@ -79,10 +92,11 @@ try {
   assert.equal(updated.shots.length, 1);
   assert.equal(updated.notes, 'Sáng — cập nhật');
 
-  // 4. Delete.
+  // 4. Delete — the second same-date row must remain untouched.
   handlers['planStageAthleteTargetResult:delete'](created.id);
   const after = handlers['planStageAthleteCalendar:get'](stageId, athleteId);
-  assert.equal(after.targetResults.length, 0, 'target removed from calendar');
+  assert.equal(after.targetResults.length, 1, 'deleting one row leaves the other');
+  assert.equal(after.targetResults[0].id, second.id, 'same-date sibling survives');
 
   // 5. Validation: bad date outside stage.
   assert.throws(

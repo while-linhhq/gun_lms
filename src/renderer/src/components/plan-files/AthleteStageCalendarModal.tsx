@@ -18,6 +18,7 @@ import { SIMULATED_TARGETS } from '@shared/selection-scoring/simulated-targets';
 import { AmmoPlanTemplateEditorModal } from './AmmoPlanTemplateEditorModal';
 import { CopyCalendarModal } from './CopyCalendarModal';
 import { ScheduleItemDetailModal, type ScheduleDraft } from './ScheduleItemDetailModal';
+import { TargetDayGridModal } from './TargetDayGridModal';
 import {
   DEFAULT_END_TIME,
   DEFAULT_START_TIME,
@@ -100,6 +101,7 @@ export function AthleteStageCalendarModal({
   const [filterLessonId, setFilterLessonId] = useState(0);
   const [filterAmmoTemplateId, setFilterAmmoTemplateId] = useState(0);
   const [copyOpen, setCopyOpen] = useState(false);
+  const [gridDate, setGridDate] = useState<string | null>(null);
   const calendarKey = ['planStageAthleteCalendar', 'get', stage.id, athlete.id];
 
   const { data, isLoading, isError, error: queryError } = useQuery({
@@ -234,17 +236,26 @@ export function AthleteStageCalendarModal({
       label: scheduleBarLabel(item),
       weekdays: item.weekdays ? parseWeekdays(item.weekdays) : null,
     }));
-    const targetItems = data.targetResults.map((item) => ({
-      key: `target:${item.id}`,
-      kind: 'target' as const,
-      id: item.id,
-      start: item.target_date,
-      end: item.target_date,
-      startTime: DEFAULT_START_TIME,
-      endTime: DEFAULT_END_TIME,
-      label: `Bia đạn · ${item.total_score}${item.inner_tens ? ` (${item.inner_tens}X)` : ''}`,
-      weekdays: null,
-    }));
+    const targetItems = Array.from(
+      new Map(
+        data.targetResults.slice().sort((a, b) => (a.target_date < b.target_date ? -1 : 1))
+          .map((item) => [item.target_date, item]),
+      ).entries(),
+    ).map(([date]) => {
+      const day = data.targetResults.filter((t) => t.target_date === date);
+      const total = day.reduce((s, t) => s + t.total_score, 0);
+      return {
+        key: `target:${date}`,
+        kind: 'target' as const,
+        id: day[0].id,
+        start: date,
+        end: date,
+        startTime: DEFAULT_START_TIME,
+        endTime: DEFAULT_END_TIME,
+        label: `Bia đạn · ${Number(total.toFixed(1))} · ${day.length} bia`,
+        weekdays: null,
+      };
+    });
     return [...lessonItems, ...ammoItems, ...targetItems];
   }, [data]);
 
@@ -320,16 +331,8 @@ export function AthleteStageCalendarModal({
         weekdays: ammo.weekdays ? parseWeekdays(ammo.weekdays) ?? [] : [],
       });
     } else {
-      const target = data?.targetResults.find((t) => t.id === item.id);
-      if (!target) return;
-      setDraft({
-        kind: 'target',
-        id: target.id,
-        targetDate: target.target_date,
-        targetId: target.target_id,
-        shots: target.shots,
-        notes: target.notes ?? '',
-      });
+      // Bia đạn: gộp theo ngày — mở grid tất cả bia của ngày đó.
+      setGridDate(item.start);
     }
   };
 
@@ -627,6 +630,33 @@ export function AthleteStageCalendarModal({
                 else deleteTarget.mutate(draft.id!);
               } : undefined}
               onOpenPlan={draft?.kind === 'lesson' ? () => onOpenPlan?.(draft.planId) : undefined}
+            />
+            <TargetDayGridModal
+              open={gridDate !== null}
+              date={gridDate ?? ''}
+              results={gridDate ? data.targetResults.filter((r) => r.target_date === gridDate) : []}
+              stage={stage}
+              athlete={athlete}
+              busy={busy}
+              error={gridDate ? error : null}
+              onClose={() => { setGridDate(null); setError(''); }}
+              onCreate={async (targetId) => {
+                if (!gridDate) return;
+                try {
+                  await createTarget.mutateAsync({ kind: 'target', targetDate: gridDate, targetId, shots: [], notes: '' });
+                } catch (e) { setError((e as Error).message); }
+              }}
+              onUpdate={async (id, targetId, shots, notes) => {
+                if (!gridDate) return;
+                try {
+                  await updateTarget.mutateAsync({ kind: 'target', id, targetDate: gridDate, targetId, shots, notes });
+                } catch (e) { setError((e as Error).message); }
+              }}
+              onDelete={async (id) => {
+                try {
+                  await deleteTarget.mutateAsync(id);
+                } catch (e) { setError((e as Error).message); }
+              }}
             />
             <AmmoPlanTemplateEditorModal open={templateEditorOpen} onClose={() => setTemplateEditorOpen(false)} yearId={data.stage.year_id} onSaved={invalidate} />
             <CopyCalendarModal
