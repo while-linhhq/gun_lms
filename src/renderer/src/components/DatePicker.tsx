@@ -4,13 +4,14 @@ import { DayPicker } from 'react-day-picker';
 import { vi } from 'date-fns/locale';
 import { ChevronLeft, ChevronRight, CalendarDays } from 'lucide-react';
 import { Input, Button, cn } from '@/components/ui';
-import { formatDisplayDate } from '@shared/date-utils';
+import { formatDisplayDate, WEEKDAY_SHORT } from '@shared/date-utils';
 
 const POPOVER_W = 288;
 const POPOVER_PAD = 8;
 
-const isoToDate = (iso?: string | null) => (iso ? new Date(`${iso}T00:00:00Z`) : undefined);
-const dateToIso = (d: Date) => d.toISOString().slice(0, 10);
+const isoToDate = (iso?: string | null) => (iso ? new Date(`${iso}T00:00:00`) : undefined);
+const dateToIso = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 export function DatePicker({
   value,
@@ -37,8 +38,6 @@ export function DatePicker({
   const popRef = useRef<HTMLDivElement>(null);
 
   const selected = isoToDate(value);
-  const minDate = isoToDate(min);
-  const maxDate = isoToDate(max);
   const todayIso = dateToIso(new Date());
 
   const openAt = () => {
@@ -76,7 +75,7 @@ export function DatePicker({
     setOpen(false);
   };
 
-  const todayInRange = !minDate || !maxDate || (isoToDate(todayIso)! >= minDate && isoToDate(todayIso)! <= maxDate);
+  const todayInRange = !min || !max || (todayIso >= min && todayIso <= max);
 
   return (
     <div ref={triggerRef} className={cn('relative', className)}>
@@ -117,26 +116,45 @@ export function DatePicker({
             onSelect={pick}
             locale={vi}
             weekStartsOn={1}
-            disabled={(d) => !!((minDate && d < minDate) || (maxDate && d > maxDate))}
+            disabled={(d) => {
+              const iso = dateToIso(d);
+              return !!((min && iso < min) || (max && iso > max));
+            }}
             defaultMonth={selected}
             classNames={{
               root: 'm-0 w-full p-0',
               month_grid: 'w-full border-collapse',
               weekday: 'py-1 text-[10px] font-semibold uppercase text-[var(--text-muted)]',
-              day: 'text-sm',
-              day_button: 'm-0 h-8 w-8 rounded-md p-0 text-center text-sm text-[var(--text)] transition-colors hover:bg-[var(--bg-hover)]',
-              selected: 'bg-[var(--accent)] text-white hover:bg-[var(--accent)]',
-              today: 'ring-1 ring-inset ring-[var(--accent)] text-[var(--accent)]',
-              disabled: 'opacity-30',
-              outside: 'opacity-30',
+              day: 'p-0',
               nav: 'flex items-center justify-between',
               button_previous: 'flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]',
               button_next: 'flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]',
               caption_label: 'text-sm font-bold text-[var(--text)]',
             }}
+            formatters={{
+              // compact weekday header ("T2".."T7", "CN") — vi locale's "Th 2" is too wide for 7 cols
+              formatWeekdayName: (date) => WEEKDAY_SHORT[date.getDay()],
+            }}
             components={{
               Chevron: ({ orientation }) =>
                 orientation === 'left' ? <ChevronLeft size={16} /> : <ChevronRight size={16} />,
+              DayButton: ({ className, modifiers, ...rest }) => {
+                const { selected, today, disabled: isDisabled, outside } = modifiers;
+                return (
+                  <button
+                    {...rest}
+                    className={cn(
+                      'm-0 h-8 w-8 rounded-md p-0 text-center text-sm transition-colors',
+                      selected
+                        ? 'bg-[var(--accent)] font-semibold text-white hover:bg-[var(--accent)]'
+                        : 'text-[var(--text)] hover:bg-[var(--bg-hover)]',
+                      today && !selected && 'text-[var(--accent)]',
+                      (isDisabled || outside) && 'opacity-30',
+                      className,
+                    )}
+                  />
+                );
+              },
             }}
             footer={
               <div className="mt-1 flex justify-center border-t border-[var(--border)] pt-2">
