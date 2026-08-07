@@ -85,7 +85,7 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
       <div className="pointer-events-none absolute -bottom-20 -left-16 h-56 w-56 rounded-full bg-[var(--gold)]/10 blur-3xl" />
 
       {/* Brand + Toggle */}
-      <div className="relative flex items-center gap-3 px-4 pb-4 pt-5">
+      <div className={cn('relative flex pt-5 pb-4', collapsed ? 'flex-col items-center gap-2 px-2' : 'items-center gap-3 px-4')}>
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/10 ring-1 ring-white/15 backdrop-blur">
           <Crosshair size={18} className="text-[var(--gold)]" />
         </div>
@@ -101,7 +101,7 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
         )}
         <button
           onClick={onToggle}
-          className="ml-auto shrink-0 rounded-md p-1.5 text-white/50 transition-colors hover:bg-white/10 hover:text-white"
+          className={cn('shrink-0 rounded-md p-1.5 text-white/50 transition-colors hover:bg-white/10 hover:text-white', !collapsed && 'ml-auto')}
           title={collapsed ? 'Mở sidebar' : 'Ẩn sidebar'}
         >
           {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
