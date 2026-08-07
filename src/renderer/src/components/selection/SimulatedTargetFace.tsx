@@ -54,6 +54,8 @@ interface SimulatedTargetFaceProps {
   maxShots?: number;
   /** Co bia theo khung cha (modal fit) — không gây scroll. */
   fill?: boolean;
+  /** Chặn chiều cao khi fill (px) — để modal fit không tràn ra ngoài. */
+  maxHeight?: number;
 }
 
 type DraftShot = { nx: number; ny: number; score: number; innerTen: boolean };
@@ -143,6 +145,7 @@ export function SimulatedTargetFace({
   size,
   maxShots = 0,
   fill = false,
+  maxHeight,
 }: SimulatedTargetFaceProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const draggingRef = useRef(false);
@@ -399,14 +402,12 @@ export function SimulatedTargetFace({
             style={
               fill
                 ? {
-                    width: scoreEntryEnabled
-                      ? 'min(100%, calc(92vh - 17rem))'
-                      : 'min(100%, calc(92vh - 14rem))',
+                    width: '100%',
                     height: 'auto',
                     maxWidth: '100%',
-                    maxHeight: scoreEntryEnabled
+                    maxHeight: maxHeight ?? (scoreEntryEnabled
                       ? 'calc(92vh - 17rem)'
-                      : 'calc(92vh - 14rem)',
+                      : 'calc(92vh - 14rem)'),
                     aspectRatio: '1',
                     touchAction: 'none',
                   }

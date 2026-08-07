@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Badge, Button, Input, Label, Modal, Select, Textarea } from '@/components/ui';
 import { DatePicker } from '@/components/DatePicker';
@@ -85,23 +86,34 @@ export function ScheduleItemDetailModal({
   const badgeLabel = draft.kind === 'lesson' ? 'Giáo án' : draft.kind === 'ammo' ? 'Kế hoạch đạn' : 'Bia đạn';
 
   return (
-    <Modal open onClose={onClose} title={title} wide={draft.kind !== 'target'} xl={draft.kind === 'target'} elevated>
-      <div className="space-y-4 px-5 pb-5">
-        <div className="flex items-center gap-2">
-          <Badge color={badgeColor}>
-            {badgeLabel}
-          </Badge>
-          {draft.kind === 'ammo' && !isNew && (
-            <span className="text-sm font-medium text-[var(--text)]">{draft.name}</span>
-          )}
-        </div>
-
-        {error && <p className="rounded border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>}
-
-        {draft.kind === 'target' ? (
-          /* ---- Bia đạn ---- */
+    <Modal open onClose={onClose} title={title} wide={draft.kind !== 'target'} xl={draft.kind === 'target'} fit={draft.kind === 'target'} elevated>
+      {draft.kind === 'target' ? (
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
+          {error && <p className="shrink-0 rounded border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>}
           <TargetDraftBody draft={draft} onChange={onChange} stageStart={stageStart} stageEnd={stageEnd} />
-        ) : (
+          <div className="flex shrink-0 items-center justify-between gap-2 border-t border-[var(--border)] pt-3">
+            <div className="flex gap-2">
+              {onDelete && <Button variant="danger" disabled={busy} onClick={onDelete}>Xóa</Button>}
+            </div>
+            <div className="flex gap-2">
+              <Button disabled={busy} onClick={onClose}>Hủy</Button>
+              <Button variant="primary" disabled={busy} onClick={onSave}>Lưu</Button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <div className="flex items-center gap-2">
+            <Badge color={badgeColor}>
+              {badgeLabel}
+            </Badge>
+            {draft.kind === 'ammo' && !isNew && (
+              <span className="text-sm font-medium text-[var(--text)]">{draft.name}</span>
+            )}
+          </div>
+
+          {error && <p className="rounded border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>}
+
           <>
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
@@ -223,19 +235,19 @@ export function ScheduleItemDetailModal({
               </div>
             )}
           </>
-        )}
 
-        <div className="flex items-center justify-between gap-2 border-t border-[var(--border)] pt-4">
-          <div className="flex gap-2">
-            {onDelete && <Button variant="danger" disabled={busy} onClick={onDelete}>Xóa</Button>}
-            {onOpenPlan && <Button disabled={busy} onClick={onOpenPlan}>Xem giáo án</Button>}
-          </div>
-          <div className="flex gap-2">
-            <Button disabled={busy} onClick={onClose}>Hủy</Button>
-            <Button variant="primary" disabled={busy} onClick={onSave}>Lưu</Button>
+          <div className="flex items-center justify-between gap-2 border-t border-[var(--border)] pt-4">
+            <div className="flex gap-2">
+              {onDelete && <Button variant="danger" disabled={busy} onClick={onDelete}>Xóa</Button>}
+              {onOpenPlan && <Button disabled={busy} onClick={onOpenPlan}>Xem giáo án</Button>}
+            </div>
+            <div className="flex gap-2">
+              <Button disabled={busy} onClick={onClose}>Hủy</Button>
+              <Button variant="primary" disabled={busy} onClick={onSave}>Lưu</Button>
+            </div>
           </div>
         </div>
-      </div>
+      )}
     </Modal>
   );
 }
@@ -255,10 +267,22 @@ function TargetDraftBody({
 }) {
   const update = (patch: Partial<typeof draft>) => onChange({ ...draft, ...patch });
   const target = getSimulatedTarget(draft.targetId);
+  const footerRef = useRef<HTMLDivElement>(null);
+  const [showNotes, setShowNotes] = useState(false);
+  const [faceMaxH, setFaceMaxH] = useState(280);
+  useEffect(() => {
+    const el = footerRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => {
+      setFaceMaxH(Math.max(160, Math.round(el.getBoundingClientRect().height)));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   return (
-    <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-2">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="grid shrink-0 gap-3 sm:grid-cols-2">
         <div>
           <Label>Ngày tập bắn</Label>
           <DatePicker
@@ -281,32 +305,37 @@ function TargetDraftBody({
         </div>
       </div>
 
-      {target && (
-        <div className="flex flex-col items-center gap-2">
-          <div className="w-full max-w-md">
-            <SimulatedTargetFace
-              target={target}
-              shots={draft.shots}
-              onShotsChange={(shots) => update({ shots })}
-              interactive
-              fill
-            />
-          </div>
-          <div className="flex items-center gap-4 text-sm">
-            <span className="font-medium text-[var(--text)]">
-              Tổng: {draft.shots.reduce((s, sh) => s + sh.score, 0).toFixed(1)}
-            </span>
-            <span className="text-[var(--text-muted)]">
-              {draft.shots.length} phát · {draft.shots.filter((s) => s.innerTen).length} X
-            </span>
-          </div>
-        </div>
-      )}
-
-      <div>
-        <Label>Ghi chú</Label>
-        <Textarea rows={2} value={draft.notes} onChange={(e) => update({ notes: e.target.value })} />
+      <div className="flex min-h-0 flex-1 flex-col items-center overflow-hidden py-1">
+        {target && (
+          <SimulatedTargetFace
+            target={target}
+            shots={draft.shots}
+            onShotsChange={(shots) => update({ shots })}
+            interactive
+            fill
+            maxHeight={faceMaxH}
+          />
+        )}
       </div>
+
+      <div ref={footerRef} className="flex shrink-0 items-center justify-between gap-2 pt-2">
+        <span className="text-xs text-[var(--text-muted)]">
+          {draft.shots.length} phát · {draft.shots.filter((s) => s.innerTen).length} X ·{' '}
+          Tổng {draft.shots.reduce((s, sh) => s + sh.score, 0).toFixed(1)}
+        </span>
+        <Button variant="ghost" onClick={() => setShowNotes((v) => !v)}>
+          {showNotes ? 'Ẩn ghi chú' : 'Ghi chú'}
+        </Button>
+      </div>
+
+      {showNotes && (
+        <Textarea
+          className="shrink-0"
+          rows={2}
+          value={draft.notes}
+          onChange={(e) => update({ notes: e.target.value })}
+        />
+      )}
     </div>
   );
 }
