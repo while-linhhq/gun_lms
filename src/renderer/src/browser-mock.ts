@@ -608,6 +608,41 @@ export async function installBrowserMock(): Promise<void> {
       URL.revokeObjectURL(url);
       return { canceled: false, path: a.download };
     },
+    'backup:import': async () => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = '.db';
+      const file = await new Promise<File | null>((resolve) => {
+        input.onchange = () => resolve(input.files?.[0] ?? null);
+        input.click();
+      });
+      if (!file) return { canceled: true };
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      // Sanity: must be a real SQLite file.
+      const magic = String.fromCharCode(...bytes.slice(0, 16));
+      if (bytes.length < 16 || magic !== 'SQLite format 3\0') {
+        return { ok: false, error: 'File không phải là SQLite hợp lệ.' };
+      }
+      try {
+        const imported = new SQL.Database(bytes);
+        // Verify it can read the app schema before replacing live data.
+        const tables = imported.exec(`SELECT name FROM sqlite_master WHERE type='table'`);
+        const names = new Set((tables[0]?.values ?? []).map((r: any) => r[0] as string));
+        if (!names.has('teams') || !names.has('sessions')) {
+          imported.close();
+          return { ok: false, error: 'File không phải dữ liệu sao lưu của Gun LMS.' };
+        }
+        imported.close();
+      } catch (err) {
+        return { ok: false, error: `File không đọc được: ${err instanceof Error ? err.message : String(err)}` };
+      }
+      db.close();
+      db = new SQL.Database(bytes);
+      db.exec('PRAGMA foreign_keys = ON;');
+      await persist();
+      location.reload();
+      return { ok: true };
+    },
     'dev:seed': async () => {
       const n = (dbLike.prepare('SELECT COUNT(*) AS n FROM teams').get() as { n: number }).n;
       if (n > 0) return { seeded: false, reason: 'already has data' };

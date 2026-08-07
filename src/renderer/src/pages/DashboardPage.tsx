@@ -8,7 +8,7 @@ import {
 } from 'recharts';
 import {
   TrendingUp, TrendingDown, Users, Target, Percent, Package,
-  AlertTriangle, Medal, Database, type LucideIcon,
+  AlertTriangle, Medal, Database, Upload, type LucideIcon,
 } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
 import { useAppDialog } from '@/lib/app-dialog';
@@ -145,6 +145,21 @@ export function DashboardPage() {
     }
   };
 
+  const importBackup = async () => {
+    if (!(await confirm({
+      message: 'Import sẽ THAY THẾ toàn bộ dữ liệu hiện tại bằng dữ liệu từ file sao lưu. Bạn có chắc chắn không?',
+      danger: true,
+      confirmLabel: 'Import',
+    }))) return;
+    try {
+      const res = await ipc<{ ok: boolean; error?: string; canceled?: boolean }>('backup:import');
+      if (res?.error) alert(res.error);
+      else if (!res?.canceled && res?.ok) window.location.reload();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Import thất bại');
+    }
+  };
+
   const seed = useQuery({
     queryKey: ['dev', 'seed'],
     queryFn: () => ipc<{ seeded: boolean }>('dev:seed'),
@@ -241,6 +256,10 @@ export function DashboardPage() {
             <Button variant="gold" onClick={() => ipc('backup:export')}>
               <Database size={14} />
               Sao lưu
+            </Button>
+            <Button variant="default" onClick={() => void importBackup()}>
+              <Upload size={14} />
+              Import
             </Button>
           </div>
         }

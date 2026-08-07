@@ -45,6 +45,17 @@ export function rawDb(): Database.Database {
   return _sqlite!;
 }
 
+/** Close the open DB (if any). Needed before replacing the DB file. */
+export function closeDb(): void {
+  try {
+    _sqlite?.close();
+  } catch {
+    /* ignore */
+  }
+  _sqlite = null;
+  _db = null;
+}
+
 // ---- Schema bootstrap (idempotent CREATE TABLE IF NOT EXISTS) ----
 // We ship DDL inline so a fresh .exe self-initializes without migration files.
 // During active development the local DB may still have the old classes/class_id schema.
