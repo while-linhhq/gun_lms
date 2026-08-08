@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import type { RfpRoundInput, RfpScorePayload } from '@shared/selection-scoring/types';
+import { parseContentTargetOverrides } from '@shared/selection-target-assignments';
 import { emptyRfpPayload, computeRfp } from '@shared/selection-scoring/templates/rfp';
 import { parsePairConfig, pairMemberTotal } from '@shared/selection-scoring/templates/pair';
 import { ipc } from '@/lib/ipc';
@@ -93,6 +94,10 @@ export function PairExamPanel({
   }, [participants]);
 
   const config = useMemo(() => parsePairConfig(exam.config_json), [exam.config_json]);
+  const simTargets = useMemo(
+    () => parseContentTargetOverrides(exam.config_json),
+    [exam.config_json],
+  );
   const computed = useMemo(
     () => (payload ? computeRfp(payload, config) : null),
     [payload, config],
@@ -230,6 +235,7 @@ export function PairExamPanel({
             computed={computed as unknown as Record<string, unknown>}
             onChange={readOnly ? () => {} : handleChange}
             readOnly={readOnly}
+            simTargets={simTargets}
             pairMode={{ memberNames, columnLabels: ['Cột 1', 'Cột 2', 'Cột 3'] }}
           />
         ) : (
