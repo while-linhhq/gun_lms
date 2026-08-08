@@ -20,7 +20,7 @@ export function ScoreColumnDetailPage() {
   const formId = Number(id);
 
   const { data: form, isLoading } = useQuery<ScoreFormDetail | null>({
-    queryKey: ['scoreForms:getDetail', id],
+    queryKey: ['scoreForms', 'getDetail', id],
     queryFn: () => ipc('scoreForms:getDetail', formId),
     enabled: Number.isFinite(formId),
   });

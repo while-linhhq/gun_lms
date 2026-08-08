@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import { useUpdate } from '@/lib/hooks';
 import type { TeamDetailed } from '@/lib/types';
 import { Button, Input, Label, Modal, Select, Textarea } from '@/components/ui';
@@ -46,8 +47,7 @@ export function TeamEditModal({
         coach_notes: form.coach_notes.trim() || null,
       },
     });
-    await qc.invalidateQueries({ queryKey: ['teams', 'detail', team.id] });
-    await qc.invalidateQueries({ queryKey: ['teams', 'activityLog', team.id] });
+    invalidateEntityDomain(qc, 'teams');
     onClose();
   };
 

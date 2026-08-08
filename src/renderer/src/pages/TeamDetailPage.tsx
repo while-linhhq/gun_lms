@@ -254,12 +254,7 @@ export function TeamDetailPage() {
         members={members ?? []}
         open={memberOpen}
         onClose={() => setMemberOpen(false)}
-        onDone={async () => {
-          await qc.invalidateQueries({ queryKey: ['teams'] });
-          await qc.invalidateQueries({ queryKey: ['teams', 'members', teamId] });
-          await qc.invalidateQueries({ queryKey: ['teams', 'activityLog', teamId] });
-          await qc.invalidateQueries({ queryKey: ['athletes'] });
-        }}
+        onDone={async () => { invalidateEntityDomain(qc, 'teams'); }}
       />
       <CreateSessionModal
         teamId={teamId}
@@ -267,8 +262,7 @@ export function TeamDetailPage() {
         initialDisciplineId={createSessionDisciplineId}
         onClose={() => { setSessionOpen(false); setCreateSessionDisciplineId(undefined); }}
         onDone={async (newSessionId) => {
-          await qc.invalidateQueries({ queryKey: ['teams'] });
-          await qc.invalidateQueries({ queryKey: ['sessions'] });
+          invalidateEntityDomain(qc, 'sessions');
           if (newSessionId) nav(`/sessions/${newSessionId}`, { state: { from: 'team', teamTab: 'sessions', teamId } });
         }}
       />
@@ -309,10 +303,7 @@ function MembersTab({
       confirmLabel: 'Gỡ',
     }))) return;
     await ipc('teams:removeMember', teamId, m.athlete_id);
-    await qc.invalidateQueries({ queryKey: ['teams'] });
-    await qc.invalidateQueries({ queryKey: ['teams', 'members', teamId] });
-    await qc.invalidateQueries({ queryKey: ['teams', 'activityLog', teamId] });
-    await qc.invalidateQueries({ queryKey: ['athletes'] });
+    invalidateEntityDomain(qc, 'teams');
   };
 
   const assignCaptain = async (m: TeamMemberRow, e: MouseEvent) => {
@@ -325,9 +316,7 @@ function MembersTab({
       if (!ok) return;
     }
     await ipc('teams:setCaptain', teamId, m.athlete_id);
-    await qc.invalidateQueries({ queryKey: ['teams'] });
-    await qc.invalidateQueries({ queryKey: ['teams', 'members', teamId] });
-    await qc.invalidateQueries({ queryKey: ['teams', 'activityLog', teamId] });
+    invalidateEntityDomain(qc, 'teams');
   };
 
   if (members.length === 0) {
@@ -451,7 +440,7 @@ function DuplicateTeamModal({
     setBusy(true);
     try {
       const res = await ipc<{ id: number }>('teams:duplicate', team.id, { name: name.trim(), copyMembers });
-      await qc.invalidateQueries({ queryKey: ['teams'] });
+      invalidateEntityDomain(qc, 'teams');
       onClose();
       onDone(res.id);
     } finally {

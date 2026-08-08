@@ -2,6 +2,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import { Settings2, ChevronRight } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
 import { getTemplate } from '@shared/selection-scoring/registry';
@@ -146,7 +147,7 @@ export function SelectionFormsTab({
         config_json: JSON.stringify(config),
         is_active: form.is_active === '1' || form.is_active === true ? 1 : 0,
       });
-      await qc.invalidateQueries({ queryKey: ['selectionContents'] });
+      invalidateEntityDomain(qc, 'selectionContents');
       setConfigOpen(false);
     } finally {
       setSaving(false);
@@ -206,7 +207,7 @@ export function SelectionFormsTab({
         content={content}
         globalAssignments={globalAssignments?.assignments}
         displayNames={globalAssignments?.displayNames}
-        onChanged={() => qc.invalidateQueries({ queryKey: ['selectionContents'] })}
+        onChanged={() => invalidateEntityDomain(qc, 'selectionContents')}
       />
 
       <Card className="overflow-x-auto p-4">
@@ -328,7 +329,7 @@ function ContentTargetPicker({
     try {
       await ipc('selectionContents:setTarget', content.id, key, targetId);
       onChanged();
-      await qc.invalidateQueries({ queryKey: ['selectionContents'] });
+      invalidateEntityDomain(qc, 'selectionContents');
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Không lưu được gán bia');
     } finally {

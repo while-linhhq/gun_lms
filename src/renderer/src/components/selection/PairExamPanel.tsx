@@ -2,6 +2,7 @@
 // Payload mỗi participant = 1 RFP round (trial + 6 string). Note lưu ở note cột participant[0].
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import type { RfpRoundInput, RfpScorePayload } from '@shared/selection-scoring/types';
 import { emptyRfpPayload, computeRfp } from '@shared/selection-scoring/templates/rfp';
 import { parsePairConfig, pairMemberTotal } from '@shared/selection-scoring/templates/pair';
@@ -128,7 +129,7 @@ export function PairExamPanel({
 
   const updateAttendance = async (participantId: number, status: string) => {
     await ipc('selectionExamParticipants:update', participantId, { attendance_status: status });
-    await qc.invalidateQueries({ queryKey: ['selectionExams', 'getDetail', exam.id] });
+    invalidateEntityDomain(qc, 'selectionExamParticipants');
   };
 
   const save = async () => {
@@ -145,8 +146,7 @@ export function PairExamPanel({
         score_payload: cur.rounds[1],
         tag_ids: tagsBRef.current.map((tag) => tag.id),
       });
-      await qc.invalidateQueries({ queryKey: ['selectionExams', 'getDetail', exam.id] });
-      await qc.invalidateQueries({ queryKey: ['selectionExams', 'listDetailed'] });
+      invalidateEntityDomain(qc, 'selectionExamParticipants');
       setDirty(false);
       showToast('Đã lưu phiếu điểm');
     } catch (err) {

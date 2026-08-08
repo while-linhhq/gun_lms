@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import type { SppScorePayload, SppTrialInput } from '@shared/selection-scoring/types';
 import type { TargetAssignmentMap } from '@shared/selection-target-assignments';
 import {
@@ -33,11 +34,7 @@ import {
 } from '@/components/selection/score-sheet-ui';
 import { Input, Select, Textarea } from '@/components/ui';
 import { ipc } from '@/lib/ipc';
-import {
-  SIM_TARGET_ASSIGNMENT_KEY,
-  useSimTargetAssignment,
-  useTargetDisplayNames,
-} from '@/lib/sim-target-assignment';
+import { useSimTargetAssignment, useTargetDisplayNames } from '@/lib/sim-target-assignment';
 
 interface Props {
   payload: SppScorePayload;
@@ -74,8 +71,7 @@ function SppStageTargetPicker({
     }
     try {
       await ipc('selectionContents:setTarget', contentId, key, targetId);
-      await qc.invalidateQueries({ queryKey: ['selectionContents'] });
-      await qc.invalidateQueries({ queryKey: SIM_TARGET_ASSIGNMENT_KEY });
+      invalidateEntityDomain(qc, 'selectionContents');
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Không lưu được gán bia');
     }

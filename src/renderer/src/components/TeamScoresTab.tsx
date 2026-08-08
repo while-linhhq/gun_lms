@@ -1,6 +1,7 @@
 // Tab Điểm trong Quản lý đội — form đánh giá VĐV theo kỳ (giống Cột điểm).
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import { Plus, Pencil, Trash2 } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
 import { useAppDialog } from '@/lib/app-dialog';
@@ -72,8 +73,7 @@ export function TeamScoresTab({ teamId, teamName }: { teamId: number; teamName: 
       });
       setSelectedFormId(created.id);
     }
-    await qc.invalidateQueries({ queryKey: ['scoreForms', 'team', teamId] });
-    await qc.invalidateQueries({ queryKey: ['scoreForms'] });
+    invalidateEntityDomain(qc, 'scoreForms');
     setFormModal(false);
   };
 
@@ -86,10 +86,7 @@ export function TeamScoresTab({ teamId, teamName }: { teamId: number; teamName: 
     }))) return;
     await ipc('scoreForms:delete', activeForm.id);
     setSelectedFormId(0);
-    await qc.invalidateQueries({ queryKey: ['scoreForms', 'team', teamId] });
-    await qc.invalidateQueries({ queryKey: ['scoreForms'] });
-    await qc.invalidateQueries({ queryKey: ['scoreForms:columns'] });
-    await qc.invalidateQueries({ queryKey: ['athleteScores'] });
+    invalidateEntityDomain(qc, 'scoreForms');
   };
 
   if (isLoading) return <Spinner />;

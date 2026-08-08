@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import { Plus, Trophy, ChevronRight, Calendar } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
 import { useList } from '@/lib/hooks';
@@ -35,8 +36,8 @@ interface SelectionExamListRow {
 }
 
 export function SelectionExamsTab() {
-  const nav = useNavigate();
   const qc = useQueryClient();
+  const nav = useNavigate();
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({
     name: '',
@@ -75,7 +76,7 @@ export function SelectionExamsTab() {
         location: form.location.trim() || null,
         note: form.note.trim() || null,
       });
-      await qc.invalidateQueries({ queryKey: ['selectionExams'] });
+      invalidateEntityDomain(qc, 'selectionExams');
       setOpen(false);
       setForm({
         name: '',

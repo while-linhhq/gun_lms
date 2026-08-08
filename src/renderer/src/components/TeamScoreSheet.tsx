@@ -1,6 +1,7 @@
 // Spreadsheet đánh giá VĐV theo cột điểm (dùng trong Cột điểm & tab Điểm của Quản lý đội).
 import { useState, useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import { Plus, Pencil, Trash2, Download } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
 import { useAppDialog } from '@/lib/app-dialog';
@@ -22,7 +23,7 @@ export function TeamScoreSheet({ formId, teamId, formTitle, formNote, teamName }
   const { confirm, alert } = useAppDialog();
 
   const { data: columns, isLoading: colsLoading } = useQuery<TeamScoreColumnRow[]>({
-    queryKey: ['scoreForms:columns', formId],
+    queryKey: ['scoreForms', 'columns', formId],
     queryFn: () => ipc('scoreForms:columns', formId),
     enabled: formId > 0,
   });
@@ -41,7 +42,7 @@ export function TeamScoreSheet({ formId, teamId, formTitle, formNote, teamName }
 
   const colIds = columns?.map((c) => c.id) ?? [];
   const { data: allScores } = useQuery<AthleteScoreRow[]>({
-    queryKey: ['athleteScores:list'],
+    queryKey: ['athleteScores', 'list'],
     queryFn: () => ipc('athleteScores:list'),
   });
 
@@ -88,16 +89,14 @@ export function TeamScoreSheet({ formId, teamId, formTitle, formNote, teamName }
         name: colName.trim(), max_score: colMax, display_order: order,
       });
     }
-    await qc.invalidateQueries({ queryKey: ['scoreForms:columns', formId] });
-    await qc.invalidateQueries({ queryKey: ['scoreForms'] });
+    invalidateEntityDomain(qc, 'scoreForms');
     setColModal(false);
   };
 
   const deleteColumn = async (colId: number) => {
     if (!(await confirm({ message: 'Xóa cột điểm này?', danger: true, confirmLabel: 'Xóa' }))) return;
     await ipc('teamScoreColumns:delete', colId);
-    await qc.invalidateQueries({ queryKey: ['scoreForms:columns', formId] });
-    await qc.invalidateQueries({ queryKey: ['scoreForms'] });
+    invalidateEntityDomain(qc, 'scoreForms');
   };
 
   const saveScore = async (athleteId: number, columnId: number, value: string) => {
@@ -112,7 +111,7 @@ export function TeamScoreSheet({ formId, teamId, formTitle, formNote, teamName }
     } else {
       await ipc('athleteScores:create', payload);
     }
-    await qc.invalidateQueries({ queryKey: ['athleteScores'] });
+    invalidateEntityDomain(qc, 'scoreForms');
   };
 
   const buildExportData = () => {

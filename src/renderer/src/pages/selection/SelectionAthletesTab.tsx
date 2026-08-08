@@ -2,6 +2,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import { Plus, Trash2, UserPlus, Search, ChevronRight } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
 import { useAppDialog } from '@/lib/app-dialog';
@@ -39,9 +40,9 @@ export function SelectionAthletesTab({
   /** When set (Nam/Nữ node), hide gender filter and only show that pool. */
   genderLock?: 'male' | 'female';
 } = {}) {
+  const qc = useQueryClient();
   const nav = useNavigate();
   const [searchParams] = useSearchParams();
-  const qc = useQueryClient();
   const { confirm } = useAppDialog();
   const locked = genderLock
     ?? (searchParams.get('gender') === 'female' ? 'female' as const
@@ -88,7 +89,7 @@ export function SelectionAthletesTab({
   const removeFromPool = async (id: number) => {
     if (!(await confirm({ message: 'Xóa VĐV khỏi pool thi tuyển? (Không xóa hồ sơ gốc)', danger: true, confirmLabel: 'Xóa' }))) return;
     await ipc('selectionPool:delete', id);
-    await qc.invalidateQueries({ queryKey: ['selectionPool'] });
+    invalidateEntityDomain(qc, 'selectionPool');
   };
 
   const importSelected = async () => {
@@ -98,7 +99,7 @@ export function SelectionAthletesTab({
     setSaving(true);
     try {
       await ipc('selectionPool:addAthletes', ids);
-      await qc.invalidateQueries({ queryKey: ['selectionPool'] });
+      invalidateEntityDomain(qc, 'selectionPool');
       setImportOpen(false);
       setPicked(new Set());
     } catch (e) {
