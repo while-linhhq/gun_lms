@@ -557,7 +557,7 @@ export function createHandlers(db: DbLike): HandlerMap {
   const normalizeWeekdays = (raw: unknown): string | null => {
     if (raw == null) return null;
     if (Array.isArray(raw)) return serializeWeekdays(raw as number[]);
-    if (typeof raw === 'string') return raw.trim() === '' ? null : raw;
+    if (typeof raw === 'string') return serializeWeekdays(parseWeekdays(raw));
     return null;
   };
   const parseClock = (raw: unknown, label: string): string | null => {
