@@ -23,9 +23,6 @@ try {
   const db = new DatabaseSync(':memory:');
   db.exec('PRAGMA foreign_keys = ON');
   db.exec(SCHEMA_DDL);
-  // Runtime-applied columns (see src/main/db/index.ts addMissingColumn).
-  db.exec(`ALTER TABLE plan_stage_athlete_plans ADD COLUMN start_time TEXT`);
-  db.exec(`ALTER TABLE plan_stage_athlete_plans ADD COLUMN end_time TEXT`);
   const handlers = createHandlers({
     prepare: (sql) => db.prepare(sql),
     exec: (sql) => db.exec(sql),

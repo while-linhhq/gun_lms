@@ -2,9 +2,9 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import { Settings2, ChevronRight } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import { getTemplate } from '@shared/selection-scoring/registry';
 import { SIMULATED_TARGETS } from '@shared/selection-scoring/simulated-targets';
 import {
@@ -147,7 +147,7 @@ export function SelectionFormsTab({
         config_json: JSON.stringify(config),
         is_active: form.is_active === '1' || form.is_active === true ? 1 : 0,
       });
-      invalidateEntityDomain(qc, 'selectionContents');
+      await invalidateEntityDomain(qc, 'selectionContents');
       setConfigOpen(false);
     } finally {
       setSaving(false);
@@ -310,9 +310,8 @@ function ContentTargetPicker({
   content: ContentContext;
   globalAssignments?: TargetAssignmentMap;
   displayNames?: TargetDisplayNameMap;
-  onChanged: () => void;
+  onChanged: () => void | Promise<void>;
 }) {
-  const qc = useQueryClient();
   const [saving, setSaving] = useState(false);
   const overrides = useMemo(
     () => parseContentTargetOverrides(content.config_json),
@@ -328,8 +327,8 @@ function ContentTargetPicker({
     setSaving(true);
     try {
       await ipc('selectionContents:setTarget', content.id, key, targetId);
-      onChanged();
-      invalidateEntityDomain(qc, 'selectionContents');
+      // Must refresh selectionExams too — chấm điểm đọc config_json (sim_targets) từ getDetail.
+      await onChanged();
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Không lưu được gán bia');
     } finally {

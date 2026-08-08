@@ -71,7 +71,7 @@ function SppStageTargetPicker({
     }
     try {
       await ipc('selectionContents:setTarget', contentId, key, targetId);
-      invalidateEntityDomain(qc, 'selectionContents');
+      await invalidateEntityDomain(qc, 'selectionContents');
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Không lưu được gán bia');
     }

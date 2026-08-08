@@ -111,14 +111,7 @@ function runMigrations(db: Database.Database) {
   addMissingColumn(db, 'resources', 'gun_origin', 'TEXT');
   seedDefaultGunFieldSuggestions(db as unknown as DbLike);
   backfillGunFieldSuggestionsFromAthleteGuns(db as unknown as DbLike);
-  addMissingColumn(db, 'plan_stages', 'start_date', 'TEXT');
-  addMissingColumn(db, 'plan_stages', 'end_date', 'TEXT');
-  addMissingColumn(db, 'plan_stage_athlete_plans', 'start_date', 'TEXT');
-  addMissingColumn(db, 'plan_stage_athlete_plans', 'end_date', 'TEXT');
-  addMissingColumn(db, 'plan_stage_athlete_plans', 'start_time', 'TEXT');
-  addMissingColumn(db, 'plan_stage_athlete_plans', 'end_time', 'TEXT');
-  addMissingColumn(db, 'plan_stage_athlete_plans', 'weekdays', 'TEXT');
-  addMissingColumn(db, 'plan_stage_athlete_ammo_schedules', 'weekdays', 'TEXT');
+  ensurePlanCalendarColumns(db);
   addMissingColumn(db, 'training_plans', 'tags', 'TEXT');
   migrateAmmoPlansToSchedules(db);
   purgeStaleAmmoSchedules(db as unknown as DbLike);
@@ -134,7 +127,22 @@ function runMigrations(db: Database.Database) {
   if (!isCompatibleSchema(db)) {
     backupCurrentDb(db);
     rebuildSchema(db);
+    // rebuildSchema only applies SCHEMA_DDL; re-apply incremental columns.
+    ensurePlanCalendarColumns(db);
+    addMissingColumn(db, 'training_plans', 'tags', 'TEXT');
   }
+}
+
+/** Columns required by athlete-stage calendar queries (legacy DBs + post-rebuild). */
+function ensurePlanCalendarColumns(db: Database.Database) {
+  addMissingColumn(db, 'plan_stages', 'start_date', 'TEXT');
+  addMissingColumn(db, 'plan_stages', 'end_date', 'TEXT');
+  addMissingColumn(db, 'plan_stage_athlete_plans', 'start_date', 'TEXT');
+  addMissingColumn(db, 'plan_stage_athlete_plans', 'end_date', 'TEXT');
+  addMissingColumn(db, 'plan_stage_athlete_plans', 'start_time', 'TEXT');
+  addMissingColumn(db, 'plan_stage_athlete_plans', 'end_time', 'TEXT');
+  addMissingColumn(db, 'plan_stage_athlete_plans', 'weekdays', 'TEXT');
+  addMissingColumn(db, 'plan_stage_athlete_ammo_schedules', 'weekdays', 'TEXT');
 }
 
 function backfillDisciplineTeams(db: Database.Database) {
