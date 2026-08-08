@@ -687,8 +687,12 @@ export function createHandlers(db: DbLike): HandlerMap {
       ? (payload.note != null && String(payload.note).trim() ? String(payload.note).trim() : null)
       : (row.note as string | null);
     const hasDates = payload.start_date !== undefined || payload.end_date !== undefined;
-    const start = hasDates ? String(payload.start_date ?? '') : row.start_date as string | null;
-    const end = hasDates ? String(payload.end_date ?? '') : row.end_date as string | null;
+    const rawStart = hasDates ? payload.start_date : row.start_date;
+    const rawEnd = hasDates ? payload.end_date : row.end_date;
+    // Normalize empty strings to null — empty-string dates slip past the null-pairing
+    // check below and get persisted as '', which reads back falsy ("Chưa có ngày").
+    const start = rawStart == null || String(rawStart).trim() === '' ? null : String(rawStart).trim();
+    const end = rawEnd == null || String(rawEnd).trim() === '' ? null : String(rawEnd).trim();
     if ((start == null) !== (end == null)) throw new Error('Giai đoạn phải có đủ ngày bắt đầu và kết thúc');
     if (start && end) {
       const range = validateStageRange(row, start, end);
