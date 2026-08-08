@@ -39,6 +39,8 @@ export const ENTITY_DOMAIN_KEYS: Record<string, readonly string[]> = {
     'selectionPool',
     'athleteTags',
     'analytics',
+    'planBoard',
+    'planStageAthleteCalendar',
   ],
   teams: ['teams', 'sessions', 'scheduleEvents', 'scoreForms', 'athletes', 'disciplines'],
   disciplines: ['disciplines', 'teams', 'sessions'],
@@ -86,22 +88,21 @@ export const ENTITY_DOMAIN_KEYS: Record<string, readonly string[]> = {
 };
 
 /** Invalidate an entity and all related query-key roots. */
-export function invalidateEntityDomain(qc: QueryClient, entity: string): void {
+export async function invalidateEntityDomain(qc: QueryClient, entity: string): Promise<void> {
   const keys = ENTITY_DOMAIN_KEYS[entity] ?? [entity];
-  for (const key of keys) {
-    void qc.invalidateQueries({ queryKey: [key] });
-  }
+  await Promise.all(keys.map((key) => qc.invalidateQueries({ queryKey: [key] })));
 }
 
 /** Invalidate several domain roots (each expands via ENTITY_DOMAIN_KEYS). */
-export function invalidateEntityDomains(qc: QueryClient, entities: string[]): void {
+export async function invalidateEntityDomains(qc: QueryClient, entities: string[]): Promise<void> {
   const seen = new Set<string>();
+  const keys: string[] = [];
   for (const entity of entities) {
-    const keys = ENTITY_DOMAIN_KEYS[entity] ?? [entity];
-    for (const key of keys) {
+    for (const key of ENTITY_DOMAIN_KEYS[entity] ?? [entity]) {
       if (seen.has(key)) continue;
       seen.add(key);
-      void qc.invalidateQueries({ queryKey: [key] });
+      keys.push(key);
     }
   }
+  await Promise.all(keys.map((key) => qc.invalidateQueries({ queryKey: [key] })));
 }

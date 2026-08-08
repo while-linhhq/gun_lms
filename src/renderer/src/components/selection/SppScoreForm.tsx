@@ -33,8 +33,8 @@ import {
 } from '@/components/selection/score-sheet-ui';
 import { Input, Select, Textarea } from '@/components/ui';
 import { ipc } from '@/lib/ipc';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import {
-  SIM_TARGET_ASSIGNMENT_KEY,
   useSimTargetAssignment,
   useTargetDisplayNames,
 } from '@/lib/sim-target-assignment';
@@ -74,8 +74,7 @@ function SppStageTargetPicker({
     }
     try {
       await ipc('selectionContents:setTarget', contentId, key, targetId);
-      await qc.invalidateQueries({ queryKey: ['selectionContents'] });
-      await qc.invalidateQueries({ queryKey: SIM_TARGET_ASSIGNMENT_KEY });
+      await invalidateEntityDomain(qc, 'selectionContents');
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Không lưu được gán bia');
     }

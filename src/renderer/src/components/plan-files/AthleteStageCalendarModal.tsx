@@ -108,11 +108,13 @@ export function AthleteStageCalendarModal({
   const { data, isLoading, isError, error: queryError } = useQuery({
     queryKey: calendarKey,
     queryFn: () => ipc<CalendarData>('planStageAthleteCalendar:get', stage.id, athlete.id),
-    enabled: open,
+    enabled: open && stage.id > 0 && athlete.id > 0,
   });
 
-  const stageStart = data?.stage.start_date ?? '';
-  const stageEnd = data?.stage.end_date ?? '';
+  // Prefer loaded calendar meta; fall back to board stage so we don't flash
+  // "chưa có ngày" while IPC is in flight (noticeable in packaged Electron).
+  const stageStart = data?.stage.start_date ?? stage.start_date ?? '';
+  const stageEnd = data?.stage.end_date ?? stage.end_date ?? '';
   const today = todayIso();
   const canShowToday = !!stageStart && !!stageEnd && today >= stageStart && today <= stageEnd;
 
@@ -450,10 +452,14 @@ export function AthleteStageCalendarModal({
         </button>
       ) : undefined}
     >
-      {!stageStart || !stageEnd ? (
-        <EmptyState title="Giai đoạn chưa có ngày" hint="Bổ sung ngày bắt đầu và kết thúc trước khi mở calendar." />
-      ) : isLoading ? <Spinner /> : isError || !data ? (
+      {isLoading ? (
+        <Spinner />
+      ) : isError ? (
         <EmptyState title="Không tải được calendar" hint={(queryError as Error)?.message ?? 'Kiểm tra kết nối backend rồi thử lại.'} />
+      ) : !stageStart || !stageEnd ? (
+        <EmptyState title="Giai đoạn chưa có ngày" hint="Bổ sung ngày bắt đầu và kết thúc trước khi mở calendar." />
+      ) : !data ? (
+        <EmptyState title="Không tải được calendar" hint="Kiểm tra kết nối backend rồi thử lại." />
       ) : (
         <div className="-mx-5 -mb-5 grid h-[calc(90vh-5.5rem)] grid-cols-[200px_minmax(0,1fr)] gap-0">
           <aside className="flex flex-col gap-2 overflow-y-auto border-r border-[var(--border)] px-3 py-3">
