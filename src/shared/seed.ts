@@ -352,7 +352,8 @@ export function seedDemo(db: DbLike): void {
       ['male', [athleteIds[0], athleteIds[2], athleteIds[4]]],
       ['female', [athleteIds[1], athleteIds[3], athleteIds[5]]],
     ];
-    const insSeason = db.prepare(`INSERT INTO selection_seasons (gender, year) VALUES (?, ?)`);
+    const insSeason = db.prepare(`INSERT OR IGNORE INTO selection_seasons (gender, year) VALUES (?, ?)`);
+    const getSeason = db.prepare(`SELECT id FROM selection_seasons WHERE gender = ? AND year = ?`);
     const insSelComp = db.prepare(`INSERT INTO selection_competitions (season_id, name, sort_order, is_active) VALUES (?, ?, ?, 1)`);
     const insSelContent = db.prepare(`INSERT INTO selection_contents (competition_id, code, name, scoring_template, config_json, is_active) VALUES (?, ?, ?, ?, ?, 1)`);
     const insPool = db.prepare(`INSERT OR IGNORE INTO selection_pool (athlete_id, note) VALUES (?, ?)`);
@@ -366,7 +367,8 @@ export function seedDemo(db: DbLike): void {
 
     const contentForTemplate = new Map<string, number>();
     for (const [gender, gAthletes] of GENDERS) {
-      const seasonId = insSeason.run(gender, 2026).lastInsertRowid as number;
+      insSeason.run(gender, 2026);
+      const seasonId = (getSeason.get(gender, 2026) as { id: number }).id;
       const compId = insSelComp.run(seasonId, 'Giải tuyển chọn đầu mùa', 1).lastInsertRowid as number;
       insSelComp.run(seasonId, 'Giải khu vực', 2);
       const tpls: Array<[string, string, string]> = gender === 'male'

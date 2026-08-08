@@ -491,6 +491,8 @@ CREATE TABLE IF NOT EXISTS plan_stage_athlete_plans (
   sort_order INTEGER NOT NULL DEFAULT 0,
   start_date TEXT,
   end_date TEXT,
+  start_time TEXT,
+  end_time TEXT,
   weekdays TEXT,
   created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
   UNIQUE(stage_id, athlete_id, plan_id)
