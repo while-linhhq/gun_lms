@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import { Boxes, CheckCircle2, Lock, Plus, Trash2, Unlock, Users } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
 import { useList } from '@/lib/hooks';
@@ -391,8 +392,7 @@ export function SessionEquipmentPanel({
       });
       await refetch();
       await refetchShooting();
-      await qc.invalidateQueries({ queryKey: ['sessionRecords', sessionId] });
-      await qc.invalidateQueries({ queryKey: ['sessions', 'get', sessionId] });
+      invalidateEntityDomain(qc, 'sessionRecords');
       setSaveOk(true);
       onSaved?.();
       window.setTimeout(() => setSaveOk(false), 3000);
@@ -496,8 +496,7 @@ export function SessionEquipmentPanel({
       }>('sessions:finalizeInventory', sessionId, confirmLines);
       setFinalizeOpen(false);
       setWarnings([]);
-      await qc.invalidateQueries({ queryKey: ['sessions', 'get', sessionId] });
-      await qc.invalidateQueries({ queryKey: ['resources'] });
+      invalidateEntityDomain(qc, 'sessions');
       onFinalizedChange?.();
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Chốt kho thất bại.';
@@ -513,8 +512,7 @@ export function SessionEquipmentPanel({
     try {
       await ipc('sessions:reopenInventory', sessionId);
       setReopenOpen(false);
-      await qc.invalidateQueries({ queryKey: ['sessions', 'get', sessionId] });
-      await qc.invalidateQueries({ queryKey: ['resources'] });
+      invalidateEntityDomain(qc, 'sessions');
       await refetch();
       onFinalizedChange?.();
     } finally {

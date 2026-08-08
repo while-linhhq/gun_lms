@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import {
   Plus, Trash2, FilterX, CalendarClock, CheckCircle2,
   Sparkles, ClipboardList, Users, SlidersHorizontal, ChevronDown,
@@ -70,8 +71,8 @@ export function TeamSessionsTab({
   disciplines: DisciplineRow[];
   onCreateSession: (disciplineId?: number) => void;
 }) {
-  const nav = useNavigate();
   const qc = useQueryClient();
+  const nav = useNavigate();
   const { confirm } = useAppDialog();
   const { data: plans = [] } = useList<TrainingPlanRow>('trainingPlans');
   const teamPlans = plans.filter((p) => p.team_id === teamId);
@@ -147,9 +148,7 @@ export function TeamSessionsTab({
       confirmLabel: 'Xóa',
     }))) return;
     await ipc('sessions:delete', session.id);
-    await qc.invalidateQueries({ queryKey: ['teams', 'sessions', teamId] });
-    await qc.invalidateQueries({ queryKey: ['teams'] });
-    await qc.invalidateQueries({ queryKey: ['scheduleEvents'] });
+    invalidateEntityDomain(qc, 'sessions');
   };
 
   if (disciplines.length === 0) {

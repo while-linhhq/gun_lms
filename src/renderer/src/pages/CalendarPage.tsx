@@ -1,6 +1,7 @@
 // Calendar: month grid with layered events (training/competition/plan). Create events.
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import {
   startOfMonth, endOfMonth, startOfWeek, endOfWeek, eachDayOfInterval,
   format, isSameMonth, isSameDay, addMonths, parseISO,
@@ -102,7 +103,7 @@ export function CalendarPage() {
       plan_id: f.plan_id || null,
       color: meta.color,
     });
-    await qc.invalidateQueries({ queryKey: ['scheduleEvents'] });
+    invalidateEntityDomain(qc, 'scheduleEvents');
     setOpen(false);
     setF({ team_id: 0, event_type: 'training', title: '', date: '', time: '07:30', endTime: '09:00', location: '', discipline_id: 0, plan_id: 0 });
   };

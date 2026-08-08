@@ -236,7 +236,7 @@ export function RfpScoreForm({ payload, configJson, computed, onChange, readOnly
                   <ScoreSheetCell className="!px-1">
                     <SimTargetCell
                       cell
-                      templateId="RFP"
+                      templateId={pairMode ? 'PAIR' : 'RFP'}
                       simTargets={simTargets}
                       trial
                       maxShots={5}
@@ -255,7 +255,7 @@ export function RfpScoreForm({ payload, configJson, computed, onChange, readOnly
                     <ScoreSheetCell key={key} className="!px-1">
                       <SimTargetCell
                         cell
-                        templateId="RFP"
+                        templateId={pairMode ? 'PAIR' : 'RFP'}
                         simTargets={simTargets}
                         maxShots={5}
                         label={label}
@@ -271,7 +271,7 @@ export function RfpScoreForm({ payload, configJson, computed, onChange, readOnly
                   ))}
 
                   <ScoreSheetCell className="!px-1">
-                    <SimOverviewTargetCell templateId="RFP" simTargets={simTargets} shots={overview} />
+                    <SimOverviewTargetCell templateId={pairMode ? 'PAIR' : 'RFP'} simTargets={simTargets} shots={overview} />
                   </ScoreSheetCell>
                   <ScoreSheetCell><span className="text-xs text-[var(--text-faint)]">—</span></ScoreSheetCell>
                 </ScoreSheetBodyRow>,

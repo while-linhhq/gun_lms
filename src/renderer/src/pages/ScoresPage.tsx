@@ -1,7 +1,8 @@
 // Scores hub: Huấn luyện (placeholder) | Biểu mẫu cũ.
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useQueryClient, useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import { Plus, FileSpreadsheet, Pencil, Trash2, ChevronRight, Construction } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
 import { useAppDialog } from '@/lib/app-dialog';
@@ -25,6 +26,7 @@ const TABS: { id: ScoresTab; label: string }[] = [
 ];
 
 export function ScoresPage() {
+  const qc = useQueryClient();
   const [tab, setTab] = useState<ScoresTab>('legacy');
 
   return (
@@ -92,8 +94,8 @@ function TrainingPlaceholder() {
 }
 
 function LegacyScoreFormsTab() {
-  const nav = useNavigate();
   const qc = useQueryClient();
+  const nav = useNavigate();
   const { confirm } = useAppDialog();
   const [open, setOpen] = useState(false);
   const [editForm, setEditForm] = useState<ScoreFormRow | null>(null);
@@ -103,7 +105,7 @@ function LegacyScoreFormsTab() {
 
   const { data: teams } = useList<TeamRow>('teams');
   const { data: allForms, isLoading } = useQuery<ScoreFormDetailedRow[]>({
-    queryKey: ['scoreForms:listDetailed'],
+    queryKey: ['scoreForms', 'listDetailed'],
     queryFn: () => ipc('scoreForms:listDetailed'),
   });
 
@@ -134,10 +136,7 @@ function LegacyScoreFormsTab() {
     } else {
       await ipc('scoreForms:create', { title: formTitle.trim(), team_id: formTeam, note: formNote.trim() || null });
     }
-    await Promise.all([
-      qc.invalidateQueries({ queryKey: ['scoreForms'] }),
-      qc.invalidateQueries({ queryKey: ['scoreForms:listDetailed'] }),
-    ]);
+    invalidateEntityDomain(qc, 'scoreForms');
     setOpen(false);
     resetForm();
   };
@@ -145,10 +144,7 @@ function LegacyScoreFormsTab() {
   const remove = async (id: number) => {
     if (!(await confirm({ message: 'Xóa form điểm này?', danger: true, confirmLabel: 'Xóa' }))) return;
     await ipc('scoreForms:delete', id);
-    await Promise.all([
-      qc.invalidateQueries({ queryKey: ['scoreForms'] }),
-      qc.invalidateQueries({ queryKey: ['scoreForms:listDetailed'] }),
-    ]);
+    invalidateEntityDomain(qc, 'scoreForms');
   };
 
   if (isLoading) return <Spinner />;

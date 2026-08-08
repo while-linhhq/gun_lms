@@ -1,6 +1,7 @@
 import { useMemo, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import {
   startOfMonth, endOfMonth, startOfWeek, endOfWeek, eachDayOfInterval,
   format, isSameMonth, isSameDay, addMonths, parseISO, isPast,
@@ -56,8 +57,8 @@ const STATUS_META: Record<'no_attendance' | 'no_scores' | 'upcoming', { label: s
 };
 
 export function TeamCalendarTab({ teamId }: { teamId: number }) {
-  const nav = useNavigate();
   const qc = useQueryClient();
+  const nav = useNavigate();
   const create = useCreate<ScheduleEventRow>('scheduleEvents');
   const { data: plans = [] } = useList<TrainingPlanRow>('trainingPlans');
   const teamPlans = plans.filter((p) => p.team_id === teamId);
@@ -192,8 +193,7 @@ export function TeamCalendarTab({ teamId }: { teamId: number }) {
       location: f.location || null,
       color: f.event_type === 'competition' ? '#dc2626' : f.event_type === 'rest' ? '#16a34a' : '#2563eb',
     });
-    await qc.invalidateQueries({ queryKey: ['teams', 'scheduleEvents', teamId] });
-    await qc.invalidateQueries({ queryKey: ['scheduleEvents'] });
+    invalidateEntityDomain(qc, 'scheduleEvents');
     setOpen(false);
   };
 

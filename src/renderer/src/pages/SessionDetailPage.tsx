@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import { ArrowLeft, Calendar, MapPin, Settings } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
 import { useList } from '@/lib/hooks';
@@ -15,6 +16,7 @@ import { CollapsibleSection } from '@/components/CollapsibleSection';
 import { teamBackUrl } from '@/lib/team-nav';
 
 export function SessionDetailPage() {
+  const qc = useQueryClient();
   const { id } = useParams();
   const sessionId = Number(id);
   const nav = useNavigate();
@@ -28,7 +30,6 @@ export function SessionDetailPage() {
   const ledgerResourceId = (location.state as { ledgerResourceId?: number } | null)?.ledgerResourceId;
   const openEquipmentOnLoad = (location.state as { openEquipment?: boolean } | null)?.openEquipment;
   const returnTeamTab = (location.state as { teamTab?: string } | null)?.teamTab;
-  const qc = useQueryClient();
   const [toast, setToast] = useState<string | null>(null);
   const [toastVisible, setToastVisible] = useState(false);
   const [equipmentOpen, setEquipmentOpen] = useState(!!openEquipmentOnLoad);
@@ -103,11 +104,7 @@ export function SessionDetailPage() {
       start_time: form.start_time,
       end_time: form.end_time,
     });
-    await qc.invalidateQueries({ queryKey: ['sessions', 'get', sessionId] });
-    await qc.invalidateQueries({ queryKey: ['teams', 'sessions', teamId] });
-    await qc.invalidateQueries({ queryKey: ['teams'] });
-    await qc.invalidateQueries({ queryKey: ['sessions'] });
-    await qc.invalidateQueries({ queryKey: ['scheduleEvents'] });
+    invalidateEntityDomain(qc, 'sessions');
   };
 
   const returnTeamId = (location.state as { from?: string; teamId?: number; teamTab?: string } | null)?.teamId ?? teamId;
@@ -230,8 +227,7 @@ export function SessionDetailPage() {
           finalizedAt={session.inventory_finalized_at}
           defaultLiveAmmoPerAthlete={session.default_live_ammo_per_athlete ?? 0}
           onFinalizedChange={() => {
-            qc.invalidateQueries({ queryKey: ['sessions', 'get', sessionId] });
-            qc.invalidateQueries({ queryKey: ['sessions', 'equipment', sessionId] });
+            invalidateEntityDomain(qc, 'sessions');
           }}
           onSaved={() => {
             setToast('Đã lưu cấu hình thiết bị buổi tập.');
@@ -351,7 +347,7 @@ export function SessionDetailPage() {
         inventoryLocked={!!session.inventory_finalized_at}
         ammoTypeLabel={ammoTypeLabel}
         defaultLiveAmmo={session.default_live_ammo_per_athlete ?? 0}
-        onColumnsSaved={() => qc.invalidateQueries({ queryKey: ['sessions', 'get', sessionId] })}
+        onColumnsSaved={() => invalidateEntityDomain(qc, 'sessions')}
         onBeforeSave={saveMeta}
         onAfterSave={handleAfterSave}
       />

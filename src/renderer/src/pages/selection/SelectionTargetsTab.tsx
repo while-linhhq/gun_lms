@@ -1,6 +1,7 @@
 // Catalog tab: list standard targets + practice face. Bia gán riêng theo nội dung ở Form điểm.
 import { useMemo, useState, type MouseEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import { Pencil } from 'lucide-react';
 import {
   SIMULATED_TARGETS,
@@ -58,7 +59,7 @@ export function SelectionTargetsTab() {
       } else {
         await ipc('selectionTargets:setDisplayName', renameTarget.id, next);
       }
-      await qc.invalidateQueries({ queryKey: ['selectionTargets'] });
+      invalidateEntityDomain(qc, 'selectionTargets');
       setRenameId(null);
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Không lưu được tên bia');
@@ -183,7 +184,7 @@ export function SelectionTargetsTab() {
                 onClick={async () => {
                   try {
                     await ipc('selectionTargets:clearDisplayName', renameTarget.id);
-                    await qc.invalidateQueries({ queryKey: ['selectionTargets'] });
+                    invalidateEntityDomain(qc, 'selectionTargets');
                     setRenameId(null);
                   } catch (err) {
                     alert(err instanceof Error ? err.message : 'Không khôi phục được');

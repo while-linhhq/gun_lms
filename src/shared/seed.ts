@@ -352,7 +352,8 @@ export function seedDemo(db: DbLike): void {
       ['male', [athleteIds[0], athleteIds[2], athleteIds[4]]],
       ['female', [athleteIds[1], athleteIds[3], athleteIds[5]]],
     ];
-    const insSeason = db.prepare(`INSERT INTO selection_seasons (gender, year) VALUES (?, ?)`);
+    const insSeason = db.prepare(`INSERT OR IGNORE INTO selection_seasons (gender, year) VALUES (?, ?)`);
+    const getSeason = db.prepare(`SELECT id FROM selection_seasons WHERE gender = ? AND year = ?`);
     const insSelComp = db.prepare(`INSERT INTO selection_competitions (season_id, name, sort_order, is_active) VALUES (?, ?, ?, 1)`);
     const insSelContent = db.prepare(`INSERT INTO selection_contents (competition_id, code, name, scoring_template, config_json, is_active) VALUES (?, ?, ?, ?, ?, 1)`);
     const insPool = db.prepare(`INSERT OR IGNORE INTO selection_pool (athlete_id, note) VALUES (?, ?)`);
@@ -366,7 +367,8 @@ export function seedDemo(db: DbLike): void {
 
     const contentForTemplate = new Map<string, number>();
     for (const [gender, gAthletes] of GENDERS) {
-      const seasonId = insSeason.run(gender, 2026).lastInsertRowid as number;
+      insSeason.run(gender, 2026);
+      const seasonId = (getSeason.get(gender, 2026) as { id: number }).id;
       const compId = insSelComp.run(seasonId, 'Giải tuyển chọn đầu mùa', 1).lastInsertRowid as number;
       insSelComp.run(seasonId, 'Giải khu vực', 2);
       const tpls: Array<[string, string, string]> = gender === 'male'
@@ -445,13 +447,13 @@ export function seedDemo(db: DbLike): void {
     if (stage1Id) {
       // Lịch giáo án cho 2 VĐV nhóm 1, cùng giáo án planId.
       const insAthPlan = db.prepare(`INSERT INTO plan_stage_athlete_plans (stage_id, athlete_id, plan_id, sort_order, start_date, end_date, weekdays) VALUES (?, ?, ?, ?, ?, ?, ?)`);
-      insAthPlan.run(stage1Id, athleteIds[0], planId, 1, todayStr, stageEndStr, '1,2,4');
-      insAthPlan.run(stage1Id, athleteIds[2], planId, 1, todayStr, stageEndStr, '2,4,6');
+      insAthPlan.run(stage1Id, athleteIds[0], planId, 1, todayStr, stageEndStr, '[1,2,4]');
+      insAthPlan.run(stage1Id, athleteIds[2], planId, 1, todayStr, stageEndStr, '[2,4,6]');
       // Kế hoạch đạn: mẫu A (nếu có) + dòng đạn thực.
       const ammoTemplate = db.prepare(`SELECT id FROM ammo_plan_templates ORDER BY sort_order, id LIMIT 1`).get() as { id: number } | undefined;
       const insAmmoSched = db.prepare(`INSERT INTO plan_stage_athlete_ammo_schedules (stage_id, athlete_id, template_id, name, start_date, end_date, weekdays, start_time, end_time, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
       const insAmmoLine = db.prepare(`INSERT INTO plan_stage_athlete_ammo_schedule_lines (schedule_id, resource_id, quantity, sort_order) VALUES (?, ?, ?, ?)`);
-      const schedId = insAmmoSched.run(stage1Id, athleteIds[0], ammoTemplate?.id ?? null, ammoTemplate ? 'Kế hoạch đạn A' : 'Kế hoạch đạn tuần', todayStr, stageEndStr, '1,2,4', '07:30', '09:30', 'Kế hoạch đạn theo mẫu').lastInsertRowid as number;
+      const schedId = insAmmoSched.run(stage1Id, athleteIds[0], ammoTemplate?.id ?? null, ammoTemplate ? 'Kế hoạch đạn A' : 'Kế hoạch đạn tuần', todayStr, stageEndStr, '[1,2,4]', '07:30', '09:30', 'Kế hoạch đạn theo mẫu').lastInsertRowid as number;
       if (ammoRes) {
         insAmmoLine.run(schedId, ammoRes.id, 30, 1);
         insAmmoLine.run(schedId, ammoRes.id, 50, 2);

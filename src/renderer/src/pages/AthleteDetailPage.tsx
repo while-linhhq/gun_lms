@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import {
   ArrowLeft, Plus, Pencil, Phone, CalendarDays,
   TrendingUp, TrendingDown, Crosshair, Activity, Award, Medal,
@@ -200,6 +201,7 @@ function ageFromDob(dob?: string | null): number | null {
 }
 
 export function AthleteDetailPage() {
+  const qc = useQueryClient();
   const { id } = useParams();
   const athleteId = Number(id);
   const nav = useNavigate();
@@ -728,7 +730,7 @@ function AthleteGunsEditModal({
     setSaving(true);
     try {
       await ipc('athleteGuns:syncForAthlete', athleteId, drafts);
-      await qc.invalidateQueries({ queryKey: ['athletes', 'profile', athleteId] });
+      invalidateEntityDomain(qc, 'athleteGuns');
       invalidate(['gunFieldSuggestions']);
       onClose();
     } catch (error) {

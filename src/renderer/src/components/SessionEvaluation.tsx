@@ -1,6 +1,7 @@
 // Per-session athlete evaluation — compact, attendance-first layout.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import {
   Plus, Save, Trash2, Users, X, Camera, ChevronLeft, ChevronRight,
   Columns, ChevronDown,
@@ -185,8 +186,7 @@ export function SessionEvaluation({
   const saveColumns = async (next: ScoreColumnDef[]) => {
     setColumns(next);
     await ipc('teams:updateSession', sessionId, { score_columns_json: stringifyScoreColumns(next) });
-    await qc.invalidateQueries({ queryKey: ['sessions'] });
-    await qc.invalidateQueries({ queryKey: ['teams', 'sessions'] });
+    invalidateEntityDomain(qc, 'sessions');
     onColumnsSaved?.();
   };
 
@@ -290,15 +290,7 @@ export function SessionEvaluation({
         return out;
       });
       await qc.refetchQueries({ queryKey: ['sessionRecords', sessionId] });
-      await qc.invalidateQueries({ queryKey: ['sessions', 'liveAmmo', sessionId] });
-      await qc.invalidateQueries({ queryKey: ['sessions', 'shootingSummary', sessionId] });
-      await qc.invalidateQueries({ queryKey: ['teams', 'sessions'] });
-      await qc.invalidateQueries({ queryKey: ['analytics'] });
-      await Promise.all(snapshot.map((d) => Promise.all([
-        qc.invalidateQueries({ queryKey: ['athleteTags', 'list', d.athlete_id] }),
-        qc.invalidateQueries({ queryKey: ['athleteTags', 'summary', d.athlete_id] }),
-        qc.invalidateQueries({ queryKey: ['athletes', 'evaluationHistory', d.athlete_id] }),
-      ])));
+      invalidateEntityDomain(qc, 'sessionRecords');
       onAfterSave?.();
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : 'Không lưu được đánh giá';
@@ -308,7 +300,7 @@ export function SessionEvaluation({
       const context = athleteName ? `${athleteName}: ` : snapshot.length === 1 ? `${snapshot[0].athlete_name}: ` : '';
       setSaveError(`${context}${message}`);
       if (/đã bị ẩn|tag.*ẩn|tag.*inactive|tag.*archiv/i.test(message)) {
-        await Promise.all(snapshot.map((d) => qc.invalidateQueries({ queryKey: ['athleteTags', 'list', d.athlete_id] })));
+        invalidateEntityDomain(qc, 'athleteTags');
       }
       return;
     } finally {
@@ -418,7 +410,7 @@ export function SessionEvaluation({
                     const updated = { ...current, confirm_photos: photos };
                     patch(a.athlete_id, { confirm_photos: photos });
                     await saveRow(updated);
-                    await qc.invalidateQueries({ queryKey: ['sessionRecords', sessionId] });
+                    invalidateEntityDomain(qc, 'sessionRecords');
                   }}
                 />
               );

@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import { ATHLETE_TAG_COLORS } from '@shared/athlete-tags';
 import type { AthleteTagColor } from '@shared/athlete-tags';
 import { Button, Input, Label, cn } from '@/components/ui';
@@ -59,11 +60,11 @@ export function AthleteTagInput({
   error,
   compact = false,
 }: Props) {
+  const queryClient = useQueryClient();
   const inputId = useId();
   const listId = `${inputId}-list`;
   const descriptionId = `${inputId}-description`;
   const errorId = `${inputId}-error`;
-  const queryClient = useQueryClient();
   const disabledRef = useRef(disabled);
   const [input, setInput] = useState('');
   const [open, setOpen] = useState(false);
@@ -126,7 +127,7 @@ export function AthleteTagInput({
       setLocalError('');
       setOpen(false);
       setActiveIndex(null);
-      void queryClient.invalidateQueries({ queryKey: ['athleteTags', 'list', athleteId] });
+      invalidateEntityDomain(queryClient, 'athleteTags');
       focusInput(inputId);
     },
     onError: (cause: Error) => setLocalError(cause.message),

@@ -10,6 +10,7 @@ import {
 } from 'recharts';
 import { AlertTriangle, RefreshCw, Settings, TrendingDown, TrendingUp } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import { useList } from '@/lib/hooks';
 import { ipc } from '@/lib/ipc';
 import { genderDisplay } from '@/lib/gender';
@@ -219,7 +220,7 @@ export function AnalyticsPage() {
   const retryProfile = () => void profileQuery.refetch();
   const handleAlertSettingsSaved = (settings: AnalyticsAlertSettings[]) => {
     queryClient.setQueryData(['analytics', 'alertSettings'], settings);
-    void queryClient.invalidateQueries({ queryKey: ['analytics', 'athleteProfile'] });
+    invalidateEntityDomain(queryClient, 'athletes');
   };
 
   return (

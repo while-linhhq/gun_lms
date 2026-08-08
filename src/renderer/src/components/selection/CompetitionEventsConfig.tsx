@@ -1,6 +1,7 @@
 // Configure competition events (pass threshold, time limits, etc.).
 import { useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import { Settings2 } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
 import { genderDisplay } from '@/lib/gender';
@@ -92,7 +93,7 @@ export function CompetitionEventsConfig() {
         config_json: JSON.stringify(config),
         is_active: form.is_active ? 1 : 0,
       });
-      await qc.invalidateQueries({ queryKey: ['competitionEvents'] });
+      invalidateEntityDomain(qc, 'competitionEvents');
       setOpen(false);
       setEditId(null);
     } finally {
