@@ -15,6 +15,7 @@ import {
   Trophy,
   PanelLeftClose,
   PanelLeftOpen,
+  Settings,
   type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/components/ui';
@@ -36,6 +37,7 @@ import { TeamsPage } from '@/pages/TeamsPage';
 import { TeamDetailPage } from '@/pages/TeamDetailPage';
 import { ScoresPage } from '@/pages/ScoresPage';
 import { ScoreColumnDetailPage } from '@/pages/ScoreColumnDetailPage';
+import { SettingsPage } from '@/pages/SettingsPage';
 import { SelectionModulePage } from '@/pages/selection/SelectionModulePage';
 import { SelectionExplorerPage } from '@/pages/selection/SelectionExplorerPage';
 import { SelectionExamDetailPage } from '@/pages/selection/SelectionExamDetailPage';
@@ -112,7 +114,7 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
       {/* Olympic ring strip */}
       {!collapsed && <div className="ring-strip mx-5 h-1 rounded-full opacity-90" />}
 
-      <nav className="relative mt-4 flex-1 space-y-1 overflow-y-auto px-3 pb-4">
+      <nav className="relative mt-4 flex-1 space-y-1 overflow-y-auto px-3 pb-2">
         {NAV.map((item) => (
           <NavLink
             key={item.to}
@@ -152,6 +154,44 @@ function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => 
           </NavLink>
         ))}
       </nav>
+
+      <div className="relative border-t border-white/10 px-3 py-2">
+        <NavLink
+          to="/settings"
+          title={collapsed ? 'Cài đặt' : undefined}
+          className={({ isActive }) =>
+            cn(
+              'group relative flex items-center gap-3 rounded-lg border px-3 transition-colors',
+              collapsed ? 'justify-center py-2' : 'py-2',
+              'text-sm',
+              isActive
+                ? 'border-white/20 bg-white/15 font-bold text-white shadow-[inset_3px_0_0_var(--gold)]'
+                : 'border-transparent font-medium text-white/60 hover:bg-white/5 hover:text-white',
+            )
+          }
+        >
+          {({ isActive }) => (
+            <>
+              {!collapsed && (
+                <span
+                  className={cn(
+                    'absolute left-0 top-1/2 h-6 w-1 -translate-y-1/2 rounded-r-full bg-[var(--gold)] transition-opacity',
+                    isActive ? 'opacity-100' : 'opacity-0',
+                  )}
+                />
+              )}
+              <Settings
+                size={18}
+                className={cn(
+                  'shrink-0 transition-colors',
+                  isActive ? 'text-[var(--gold)]' : 'text-white/50 group-hover:text-white/80',
+                )}
+              />
+              {!collapsed && 'Cài đặt'}
+            </>
+          )}
+        </NavLink>
+      </div>
 
       {!collapsed && (
         <div className="relative border-t border-white/10 px-5 py-3">
@@ -209,6 +249,7 @@ export function App() {
             <Route path="/resources" element={<ResourcesPage />} />
             <Route path="/analytics" element={<AnalyticsPage />} />
             <Route path="/journal" element={<JournalPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
             <Route path="/selection" element={<SelectionModulePage />}>
               <Route path="athletes" element={<RedirectToSetup />} />
               <Route path="setup/scoring/:id" element={<RedirectScoringDetail />} />

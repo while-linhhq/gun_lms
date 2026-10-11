@@ -65,27 +65,27 @@ function RfpLabels({
   );
 }
 
-/** Vạch ngắm trắng: từ biên vòng 5 vào tới biên ngoài vòng 9 (không xuyên vòng 9/10). */
+/** Vạch ngắm trắng: từ mép đen (vòng 5) vào chạm rìa ngoài vòng 8. */
 function RfpAimingLines({
   cx,
   cy,
-  r5,
-  r9,
+  rOuter,
+  rInner,
   scale,
 }: {
   cx: number;
   cy: number;
-  r5: number;
-  r9: number;
+  rOuter: number;
+  rInner: number;
   scale: number;
 }) {
-  const span = r5 - r9;
+  const span = rOuter - rInner;
   if (span <= 0) return null;
   const h = ISSF_RFP25.aimingLineHeightMm * scale;
   return (
     <>
-      <rect x={cx - r5} y={cy - h / 2} width={span} height={h} fill={TARGET_PAPER} />
-      <rect x={cx + r9} y={cy - h / 2} width={span} height={h} fill={TARGET_PAPER} />
+      <rect x={cx - rOuter} y={cy - h / 2} width={span} height={h} fill={TARGET_PAPER} />
+      <rect x={cx + rInner} y={cy - h / 2} width={span} height={h} fill={TARGET_PAPER} />
     </>
   );
 }
@@ -95,8 +95,9 @@ export function IssfRfp25TargetLayers({ viewport, viewSize, innerTenR }: Props) 
   const rings = buildRingGeometry(ISSF_RFP25.ringOuterMm, ISSF_RFP25.scoreMin, scale);
   const cardR = (ISSF_RFP25.cardVisibleMm / 2) * scale;
   const blackR = (ISSF_RFP25.blackOuterMm / 2) * scale;
-  const r5 = blackR;
-  const r9 = (ISSF_RFP25.ringOuterMm[1] / 2) * scale;
+  const rOuter = blackR;
+  // ringOuterMm: 10,9,8,7,6,5 — index 2 = Ø vòng 8 (260 mm) → rìa ngoài vòng 8.
+  const r8Outer = (ISSF_RFP25.ringOuterMm[2] / 2) * scale;
   const ringStroke = rfpRingStroke(scale);
 
   return (
@@ -139,7 +140,7 @@ export function IssfRfp25TargetLayers({ viewport, viewSize, innerTenR }: Props) 
         />
       )}
 
-      <RfpAimingLines cx={cx} cy={cy} r5={r5} r9={r9} scale={scale} />
+      <RfpAimingLines cx={cx} cy={cy} rOuter={rOuter} rInner={r8Outer} scale={scale} />
 
       <RfpLabels cx={cx} cy={cy} rings={rings} innerTenR={innerTenR} scale={scale} />
     </>

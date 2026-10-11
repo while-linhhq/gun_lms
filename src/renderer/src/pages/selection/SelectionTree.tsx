@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ChevronDown, ChevronRight, Plus, Calendar, Trophy, Crosshair,
+  PanelLeftClose, PanelLeftOpen,
 } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
 import { genderDisplay } from '@/lib/gender';
@@ -105,7 +106,13 @@ function TreeNode({
   );
 }
 
-export function SelectionTree() {
+export function SelectionTree({
+  collapsed = false,
+  onToggle,
+}: {
+  collapsed?: boolean;
+  onToggle?: () => void;
+} = {}) {
   const nav = useSelectionNav();
   const qc = useQueryClient();
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(['male', 'female']));
@@ -191,6 +198,28 @@ export function SelectionTree() {
     }
   };
 
+  if (collapsed) {
+    return (
+      <div className="flex h-full min-h-0 flex-col items-center overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)]/40 py-2">
+        <button
+          type="button"
+          onClick={onToggle}
+          className="rounded-md p-2 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
+          title="Mở cây thi tuyển"
+          aria-label="Mở cây thi tuyển"
+        >
+          <PanelLeftOpen size={18} />
+        </button>
+        <span
+          className="mt-3 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]"
+          style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
+        >
+          Thi tuyển
+        </span>
+      </div>
+    );
+  }
+
   if (isLoading) {
     return (
       <div className="flex h-48 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)]/40">
@@ -201,10 +230,21 @@ export function SelectionTree() {
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)]/40">
-      <div className="border-b border-[var(--border)] px-3 py-2">
+      <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] px-3 py-2">
         <p className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
           Thi tuyển
         </p>
+        {onToggle && (
+          <button
+            type="button"
+            onClick={onToggle}
+            className="rounded-md p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
+            title="Thu gọn cây thi tuyển"
+            aria-label="Thu gọn cây thi tuyển"
+          >
+            <PanelLeftClose size={16} />
+          </button>
+        )}
       </div>
 
       <div className="selection-scroll min-h-0 flex-1 overflow-y-auto py-2">

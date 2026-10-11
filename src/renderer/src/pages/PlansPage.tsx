@@ -123,7 +123,7 @@ export function PlansPage() {
         <TabBtn active={tab === 'library'} onClick={() => setTab('library')}>Thư viện giáo án</TabBtn>
         <TabBtn active={tab === 'ammo'} onClick={() => setTab('ammo')}>Kế hoạch đạn</TabBtn>
       </div>
-      {tab === 'library' ? <LibraryTab yearId={yearId} /> : tab === 'ammo' ? <AmmoPlanTab year={year} /> : <PlanBoardTab yearId={yearId} />}
+      {tab === 'library' ? <LibraryTab yearId={yearId} /> : tab === 'ammo' ? <AmmoPlanTab year={year} /> : <PlanBoardTab yearId={yearId} planYear={year.year} />}
     </div>
   );
 }
@@ -513,7 +513,12 @@ type NameModalState =
   | { kind: 'edit-stage'; id: number; name: string; note: string }
   | null;
 
-function PlanBoardTab({ yearId }: { yearId: number }) {
+function yearsOutsidePlan(start: string, end: string, planYear: number): number[] {
+  const years = new Set([Number(start.slice(0, 4)), Number(end.slice(0, 4))]);
+  return [...years].filter((y) => Number.isInteger(y) && y !== planYear).sort((a, b) => a - b);
+}
+
+function PlanBoardTab({ yearId, planYear }: { yearId: number; planYear: number }) {
   const nav = useNavigate();
   const location = useLocation();
   const qc = useQueryClient();
@@ -535,7 +540,6 @@ function PlanBoardTab({ yearId }: { yearId: number }) {
   const [assignError, setAssignError] = useState('');
   const [viewPlanId, setViewPlanId] = useState<number | null>(null);
   const [calendarTarget, setCalendarTarget] = useState<{ stage: PlanBoardStage; athlete: PlanBoardAthlete } | null>(null);
-  const [stageDateError, setStageDateError] = useState('');
 
   useEffect(() => {
     const reopen = (location.state as ReopenCalendarState | null)?.reopenCalendar;
@@ -557,12 +561,12 @@ function PlanBoardTab({ yearId }: { yearId: number }) {
 
   const openCalendar = (stage: PlanBoardStage, athlete: PlanBoardAthlete) => {
     if (!stage.start_date || !stage.end_date) {
-      const message = 'Giai đoạn chưa có ngày — hãy bổ sung ngày trước khi mở calendar';
-      setStageDateError(message);
-      void alert({ title: 'Không mở được lịch VĐV', message });
+      void alert({
+        title: 'Không mở được lịch VĐV',
+        message: 'Giai đoạn chưa có ngày — hãy bổ sung ngày trước khi mở calendar',
+      });
       return;
     }
-    setStageDateError('');
     setCalendarTarget({ stage, athlete });
   };
 
@@ -574,17 +578,6 @@ function PlanBoardTab({ yearId }: { yearId: number }) {
   const [stageStart, setStageStart] = useState('');
   const [stageEnd, setStageEnd] = useState('');
 
-
-  const submitStageModal = async () => {
-    const name = nameVal.trim();
-    if (!name || !nameModal || (nameModal.kind !== 'create-stage' && nameModal.kind !== 'edit-stage')) return;
-    if (!stageStart || !stageEnd) { setStageDateError('Ngày bắt đầu và kết thúc là bắt buộc'); return; }
-    setStageDateError('');
-    const note = noteVal.trim() || null;
-    if (nameModal.kind === 'create-stage') await createStage.mutateAsync({ competition_id: nameModal.competition_id, name, note, start_date: stageStart, end_date: stageEnd });
-    else await updateStage.mutateAsync({ id: nameModal.id, payload: { name, note, start_date: stageStart, end_date: stageEnd } });
-    setNameModal(null);
-  };
 
   const invalidate = () => invalidateEntityDomain(qc, 'planBoard');
 
@@ -643,7 +636,6 @@ function PlanBoardTab({ yearId }: { yearId: number }) {
     setNoteVal('');
     setStageStart('');
     setStageEnd('');
-    setStageDateError('');
   };
   const openEditStage = (s: PlanBoardStage) => {
     setNameModal({ kind: 'edit-stage', id: s.id, name: s.name, note: s.note ?? '' });
@@ -651,7 +643,6 @@ function PlanBoardTab({ yearId }: { yearId: number }) {
     setNoteVal(s.note ?? '');
     setStageStart(s.start_date ?? '');
     setStageEnd(s.end_date ?? '');
-    setStageDateError('');
   };
   const openAssign = (stage: PlanBoardStage, athlete: PlanBoardAthlete) => {
     setAssignTarget({ stage, athlete });
@@ -689,22 +680,57 @@ function PlanBoardTab({ yearId }: { yearId: number }) {
     });
   };
 
+  const confirmStageDatesOutsideYear = async (start: string, end: string) => {
+    const outside = yearsOutsidePlan(start, end, planYear);
+    if (!outside.length) return true;
+    const yearLabel = outside.length === 1 ? `năm ${outside[0]}` : `năm ${outside.join(', ')}`;
+    return confirm({
+      title: 'Ngày lệch năm kế hoạch',
+      message:
+        `Đây là giáo án và kế hoạch năm ${planYear}. `
+        + `Bạn có chắc chắn muốn tạo giai đoạn với ngày thuộc ${yearLabel} không?`,
+      confirmLabel: 'Tiếp tục lưu',
+    });
+  };
+
   const submitNameModal = async () => {
     const name = nameVal.trim();
     if (!name || !nameModal) return;
     const note = noteVal.trim() || null;
-    if (nameModal.kind === 'create-comp') {
-      await createComp.mutateAsync({ skill_group: nameModal.skill_group, name, note });
-    } else if (nameModal.kind === 'edit-comp') {
-      await updateComp.mutateAsync({ id: nameModal.id, payload: { name, note } });
-    } else if (nameModal.kind === 'create-stage') {
-      if (!stageStart || !stageEnd) { setStageDateError('Ngày bắt đầu và kết thúc là bắt buộc'); return; }
-      await createStage.mutateAsync({ competition_id: nameModal.competition_id, name, note, start_date: stageStart, end_date: stageEnd });
-    } else {
-      if (!stageStart || !stageEnd) { setStageDateError('Ngày bắt đầu và kết thúc là bắt buộc'); return; }
-      await updateStage.mutateAsync({ id: nameModal.id, payload: { name, note, start_date: stageStart, end_date: stageEnd } });
+    try {
+      if (nameModal.kind === 'create-comp') {
+        await createComp.mutateAsync({ skill_group: nameModal.skill_group, name, note });
+      } else if (nameModal.kind === 'edit-comp') {
+        await updateComp.mutateAsync({ id: nameModal.id, payload: { name, note } });
+      } else if (nameModal.kind === 'create-stage') {
+        if (!stageStart || !stageEnd) {
+          await alert({ title: 'Không lưu được', message: 'Ngày bắt đầu và kết thúc là bắt buộc' });
+          return;
+        }
+        if (!(await confirmStageDatesOutsideYear(stageStart, stageEnd))) return;
+        await createStage.mutateAsync({
+          competition_id: nameModal.competition_id,
+          name,
+          note,
+          start_date: stageStart,
+          end_date: stageEnd,
+        });
+      } else {
+        if (!stageStart || !stageEnd) {
+          await alert({ title: 'Không lưu được', message: 'Ngày bắt đầu và kết thúc là bắt buộc' });
+          return;
+        }
+        if (!(await confirmStageDatesOutsideYear(stageStart, stageEnd))) return;
+        await updateStage.mutateAsync({
+          id: nameModal.id,
+          payload: { name, note, start_date: stageStart, end_date: stageEnd },
+        });
+      }
+      setNameModal(null);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Không lưu được';
+      await alert({ title: 'Không lưu được', message });
     }
-    setNameModal(null);
   };
 
   const submitAssign = async () => {
@@ -979,15 +1005,20 @@ function PlanBoardTab({ yearId }: { yearId: number }) {
           </div>
           {(nameModal?.kind === 'create-stage' || nameModal?.kind === 'edit-stage') && (
             <div className="grid gap-3 sm:grid-cols-2">
-              <div><Label>Ngày bắt đầu</Label><DatePicker value={stageStart} onChange={setStageStart} /></div>
-              <div><Label>Ngày kết thúc</Label><DatePicker value={stageEnd} onChange={setStageEnd} /></div>
+              <div>
+                <Label>Ngày bắt đầu</Label>
+                <DatePicker value={stageStart} onChange={setStageStart} />
+              </div>
+              <div>
+                <Label>Ngày kết thúc</Label>
+                <DatePicker value={stageEnd} onChange={setStageEnd} />
+              </div>
             </div>
           )}
           <div>
             <Label>Ghi chú</Label>
             <Textarea rows={2} value={noteVal} onChange={(e) => setNoteVal(e.target.value)} />
           </div>
-          {stageDateError && <p className="text-sm text-red-600">{stageDateError}</p>}
           <div className="flex justify-end gap-2 pt-1">
             <Button onClick={() => setNameModal(null)}>Hủy</Button>
             <Button variant="primary" disabled={!nameVal.trim() || pending} onClick={() => { void submitNameModal(); }}>
@@ -1147,12 +1178,14 @@ function PlanBoardTab({ yearId }: { yearId: number }) {
         </div>
       </Modal>
 
-      {stageDateError && !nameModal && <p className="text-sm text-red-600">{stageDateError}</p>}
       <AthleteStageCalendarModal
         stage={calendarTarget?.stage ?? ({ id: 0, name: '', start_date: null, end_date: null } as PlanBoardStage)}
         athlete={calendarTarget?.athlete ?? ({ id: 0, full_name: '', athlete_code: null, avatar_path: null, plans: [] } as PlanBoardAthlete)}
         open={calendarTarget != null}
         onClose={() => setCalendarTarget(null)}
+        onAthleteChange={(next) => {
+          setCalendarTarget((prev) => (prev ? { ...prev, athlete: next } : null));
+        }}
         onOpenPlan={(id) => { setViewPlanId(id); }}
       />
       <PlanDetailModal

@@ -406,9 +406,11 @@ export function seedDemo(db: DbLike): void {
           }
           const computed = computeScoreSheet(tpl, payload, '{}') as Record<string, unknown>;
           const participantId = insParticipant.run(examId, aid, 'present', null, JSON.stringify(payload), JSON.stringify(computed), null).lastInsertRowid as number;
-          // Gán tag đánh giá cho phiếu thi tuyển.
-          const tagNameFor = Object.keys(tagIds).find((t) => t === 'Kỹ thuật tốt' || t === 'Thành tích cao');
-          if (tagNameFor) insSelPartTag.run(participantId, tagIds[tagNameFor]);
+          // Gán tag thuộc đúng VĐV của phiếu (tránh seed gắn nhầm tag VĐV khác).
+          const ownedTag = db.prepare(
+            `SELECT id FROM athlete_tags WHERE athlete_id = ? AND is_active = 1 ORDER BY id LIMIT 1`,
+          ).get(aid) as { id: number } | undefined;
+          if (ownedTag) insSelPartTag.run(participantId, ownedTag.id);
         });
         // VĐV còn lại: attendance chưa xử lý, payload rỗng.
         if (gAthletes[2]) {

@@ -63,6 +63,7 @@ export function PairExamPanel({
   const tagsBRef = useRef<EvaluationTag[]>([]);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [toast, setToast] = useState<string | null>(null);
   const [toastVisible, setToastVisible] = useState(false);
 
@@ -131,9 +132,10 @@ export function PairExamPanel({
     await qc.invalidateQueries({ queryKey: ['selectionExams', 'getDetail', exam.id] });
   };
 
-  const save = async () => {
+  const save = async (opts?: { silent?: boolean }) => {
     const cur = payloadRef.current;
-    if (!cur) return;
+    if (!cur || savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     try {
       await ipc('selectionExamParticipants:update', a.id, {
@@ -148,13 +150,25 @@ export function PairExamPanel({
       await qc.invalidateQueries({ queryKey: ['selectionExams', 'getDetail', exam.id] });
       await qc.invalidateQueries({ queryKey: ['selectionExams', 'listDetailed'] });
       setDirty(false);
-      showToast('Đã lưu phiếu điểm');
+      if (!opts?.silent) showToast('Đã lưu phiếu điểm');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Không lưu được phiếu điểm');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
+
+  const saveRef = useRef(save);
+  saveRef.current = save;
+
+  useEffect(() => {
+    if (readOnly || !dirty || !payload) return;
+    const timer = window.setTimeout(() => {
+      void saveRef.current({ silent: true });
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [dirty, payload, tagsA, tagsB, readOnly]);
 
   return (
     <div className="space-y-4">
@@ -210,13 +224,19 @@ export function PairExamPanel({
           })}
           <div className="flex items-center justify-end gap-2">
             {!readOnly && (
-              <Button
-                variant={dirty ? 'primary' : 'ghost'}
-                onClick={() => void save()}
-                disabled={saving || !dirty}
-              >
-                {saving ? 'Đang lưu...' : dirty ? 'Lưu phiếu điểm' : 'Đã lưu'}
-              </Button>
+              <>
+                <span className="text-xs text-[var(--text-muted)]">
+                  {saving ? 'Đang lưu...' : dirty ? 'Chưa lưu — sẽ tự lưu' : 'Đã tự lưu'}
+                </span>
+                <Button
+                  variant={dirty ? 'primary' : 'ghost'}
+                  onClick={() => void save()}
+                  disabled={saving || !dirty}
+                  title="Lưu ngay (không bắt buộc — hệ thống tự lưu)"
+                >
+                  {saving ? 'Đang lưu...' : dirty ? 'Lưu ngay' : 'Đã lưu'}
+                </Button>
+              </>
             )}
           </div>
         </div>

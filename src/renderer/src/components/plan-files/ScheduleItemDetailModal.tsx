@@ -4,8 +4,10 @@ import { Badge, Button, Input, Label, Modal, Select, Textarea } from '@/componen
 import { DatePicker } from '@/components/DatePicker';
 import type { ResourceRow, TrainingPlanRow } from '@/lib/types';
 import type { SimShotMark } from '@shared/selection-scoring/types';
-import { SIMULATED_TARGETS, getSimulatedTarget } from '@shared/selection-scoring/simulated-targets';
+import { getSimulatedTarget } from '@shared/selection-scoring/simulated-targets';
 import { SimulatedTargetFace } from '@/components/selection/SimulatedTargetFace';
+import { usePickerTargets } from '@/lib/sim-target-assignment';
+import { TargetResultPhotos } from './TargetResultPhotos';
 import { TimeSelect } from './TimeSelect';
 
 export type ScheduleDraft =
@@ -38,6 +40,7 @@ export type ScheduleDraft =
       targetId: string;
       shots: SimShotMark[];
       notes: string;
+      photos: string[];
       id?: number;
     };
 
@@ -273,7 +276,9 @@ function TargetDraftBody({
 }) {
   const update = (patch: Partial<typeof draft>) => onChange({ ...draft, ...patch });
   const target = getSimulatedTarget(draft.targetId);
+  const pickerTargets = usePickerTargets(draft.targetId);
   const [showNotes, setShowNotes] = useState(false);
+  const photos = draft.photos ?? [];
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -293,7 +298,7 @@ function TargetDraftBody({
             value={draft.targetId}
             onChange={(e) => update({ targetId: e.target.value, shots: [] })}
           >
-            {SIMULATED_TARGETS.map((t) => (
+            {pickerTargets.map((t) => (
               <option key={t.id} value={t.id}>{t.name}</option>
             ))}
           </Select>
@@ -312,10 +317,18 @@ function TargetDraftBody({
         )}
       </div>
 
+      <div className="shrink-0 pt-2">
+        <TargetResultPhotos
+          photos={photos}
+          onChange={(next) => update({ photos: next })}
+        />
+      </div>
+
       <div className="flex shrink-0 items-center justify-between gap-2 pt-2">
         <span className="text-xs text-[var(--text-muted)]">
           {draft.shots.length} phát · {draft.shots.filter((s) => s.innerTen).length} X ·{' '}
           Tổng {draft.shots.reduce((s, sh) => s + sh.score, 0).toFixed(1)}
+          {photos.length ? ` · ${photos.length} ảnh` : ''}
         </span>
         <Button variant="ghost" onClick={() => setShowNotes((v) => !v)}>
           {showNotes ? 'Ẩn ghi chú' : 'Ghi chú'}

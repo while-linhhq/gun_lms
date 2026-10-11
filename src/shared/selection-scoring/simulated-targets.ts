@@ -439,6 +439,14 @@ export function countSimInnerTens(shots: SimShotMark[] | null | undefined): numb
   return shots.filter((sh) => sh.innerTen).length;
 }
 
+/** Số viên 10x nhập tay: null nếu trống; còn lại clamp 0..max (số nguyên). */
+export function clampInnerTensInput(raw: unknown, max: number): number | null {
+  if (raw == null || raw === '') return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || Number.isNaN(n)) return null;
+  return Math.min(max, Math.max(0, Math.trunc(n)));
+}
+
 /** Gộp các phát từ nhiều loạt (read-only bia tổng quát). */
 export function mergeSimShotsForOverview(
   groups: Array<SimShotMark[] | null | undefined>,
@@ -462,7 +470,7 @@ export function withScoresFromShots<T extends { score?: number | null; sim_shots
   if (!shots?.length) return row;
   const score = sumSimShotScores(shots);
   const next = { ...row, score };
-  if (opts?.withInnerTens) {
+  if (opts?.withInnerTens && (row.inner_tens == null || Number.isNaN(Number(row.inner_tens)))) {
     next.inner_tens = countSimInnerTens(shots);
   }
   return next;

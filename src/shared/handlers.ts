@@ -40,10 +40,12 @@ import {
   isTargetAssignmentKey,
   parseContentTargetOverrides,
   SIM_TARGETS_CONFIG_KEY,
+  TARGET_ASSIGNMENT_KEYS,
+  DEFAULT_TARGET_ASSIGNMENTS,
   type TargetAssignmentMap,
   type TargetDisplayNameMap,
 } from './selection-target-assignments';
-import { getSimulatedTarget, scoreShotOnTarget } from './selection-scoring/simulated-targets';
+import { getSimulatedTarget, scoreShotOnTarget, SIMULATED_TARGETS } from './selection-scoring/simulated-targets';
 import { buildAnalyticsAlerts, median, validateAlertSettings, type AnalyticsAlert, type AnalyticsSkillGroup, type AlertSettingsInput } from './athlete-analytics';
 import { normalizeAthleteTagName, validateAthleteTagColor, validateAthleteTagName, validateTagIds } from './athlete-tags';
 import { listGunFieldSuggestions, upsertGunFieldSuggestions } from './gun-field-suggestions';
@@ -81,9 +83,10 @@ export type HandlerMap = Record<string, (...args: any[]) => any>;
 export function createHandlers(db: DbLike): HandlerMap {
   const h: HandlerMap = {};
 
-  // Per-form / per-SPP-stage simulated target assignment + optional display names.
+  // Per-form / per-SPP-stage simulated target assignment + optional display names + soft-hide.
   let cachedAssignment: TargetAssignmentMap | null = null;
   let cachedDisplayNames: TargetDisplayNameMap | null = null;
+  let cachedHiddenIds: string[] | null = null;
   let cachedFormDisplayNames: TargetDisplayNameMap | null = null;
   const assignmentMap = (): TargetAssignmentMap => {
     if (cachedAssignment) return cachedAssignment;
@@ -106,6 +109,95 @@ export function createHandlers(db: DbLike): HandlerMap {
       cachedDisplayNames = {};
     }
     return cachedDisplayNames;
+  };
+  const hiddenIdList = (): string[] => {
+    if (cachedHiddenIds) return cachedHiddenIds;
+    try {
+      const rows = db.prepare(
+        `SELECT target_id FROM selection_target_visibility WHERE hidden = 1`,
+      ).all() as { target_id: string }[];
+      cachedHiddenIds = rows.map((r) => r.target_id);
+    } catch {
+      cachedHiddenIds = [];
+    }
+    return cachedHiddenIds;
+  };
+  const assertTargetAssignable = (targetId: string) => {
+    if (!getSimulatedTarget(targetId)) throw new Error('Bia không tồn tại');
+    if (hiddenIdList().includes(targetId)) {
+      throw new Error('Bia đang ẩn — hiện lại trước khi gán hoặc chọn bia khác');
+    }
+  };
+  const usagesOfTarget = (targetId: string): string[] => {
+    const labels: Record<string, string> = {
+      APM: 'APM',
+      SPP_S1: 'SPP giai đoạn 1',
+      SPP_S2: 'SPP giai đoạn 2',
+      STP: 'STP',
+      RFP: 'RFP',
+      PAIR: 'PAIR',
+    };
+    const usages: string[] = [];
+    for (const [key, id] of Object.entries(assignmentMap())) {
+      if (id === targetId && isTargetAssignmentKey(key)) {
+        usages.push(`gán toàn cục ${labels[key] ?? key}`);
+      }
+    }
+    const contents = db.prepare(`SELECT id, name, config_json FROM selection_contents`).all() as Array<{
+      id: number;
+      name: string;
+      config_json: string;
+    }>;
+    for (const c of contents) {
+      const overrides = parseContentTargetOverrides(c.config_json);
+      for (const [key, id] of Object.entries(overrides)) {
+        if (id === targetId && isTargetAssignmentKey(key)) {
+          usages.push(`nội dung "${c.name}" (${labels[key] ?? key})`);
+        }
+      }
+    }
+    return usages;
+  };
+  const replacementForKey = (key: (typeof TARGET_ASSIGNMENT_KEYS)[number], excluding: string): string => {
+    const def = DEFAULT_TARGET_ASSIGNMENTS[key];
+    if (def !== excluding && !hiddenIdList().includes(def)) return def;
+    const alt = SIMULATED_TARGETS.find((t) => t.id !== excluding && !hiddenIdList().includes(t.id));
+    if (!alt) throw new Error('Không còn bia khác để thay thế — hiện lại một bia trước khi ẩn');
+    return alt.id;
+  };
+  const reassignTargetUsages = (targetId: string) => {
+    const upGlobal = db.prepare(`
+      UPDATE selection_target_assignments
+      SET target_id = ?, updated_at = CURRENT_TIMESTAMP
+      WHERE template = ? AND target_id = ?
+    `);
+    for (const key of TARGET_ASSIGNMENT_KEYS) {
+      if (assignmentMap()[key] === targetId) {
+        upGlobal.run(replacementForKey(key, targetId), key, targetId);
+      }
+    }
+    cachedAssignment = null;
+    const contents = db.prepare(`SELECT id, config_json FROM selection_contents`).all() as Array<{
+      id: number;
+      config_json: string;
+    }>;
+    const upContent = db.prepare(`UPDATE selection_contents SET config_json = ? WHERE id = ?`);
+    for (const c of contents) {
+      const overrides = parseContentTargetOverrides(c.config_json);
+      let changed = false;
+      const next = { ...overrides };
+      for (const key of TARGET_ASSIGNMENT_KEYS) {
+        if (next[key] === targetId) {
+          next[key] = replacementForKey(key, targetId);
+          changed = true;
+        }
+      }
+      if (!changed) continue;
+      let cfg: Record<string, unknown> = {};
+      try { cfg = JSON.parse(c.config_json || '{}'); } catch { /* giữ {} */ }
+      cfg[SIM_TARGETS_CONFIG_KEY] = next;
+      upContent.run(JSON.stringify(cfg), c.id);
+    }
   };
   const formDisplayNameMap = (): TargetDisplayNameMap => {
     if (cachedFormDisplayNames) return cachedFormDisplayNames;
@@ -148,14 +240,24 @@ export function createHandlers(db: DbLike): HandlerMap {
     const map = new Map<number, EvaluationTagRow[]>();
     if (!sourceIds.length) return map;
     const placeholders = sourceIds.map(() => '?').join(',');
-    const table = source === 'selection' ? 'selection_participant_tags' : 'session_record_tags';
-    const sourceColumn = source === 'selection' ? 'participant_id' : 'session_record_id';
-    const rows = db.prepare(`
-      SELECT l.${sourceColumn} AS source_id, t.id, t.name, t.color, t.is_active
-      FROM ${table} l JOIN athlete_tags t ON t.id = l.tag_id
-      WHERE l.${sourceColumn} IN (${placeholders})
-      ORDER BY l.${sourceColumn}, t.id
-    `).all(...sourceIds) as Array<{ source_id: number } & EvaluationTagRow>;
+    // Chỉ trả tag đúng owner — bỏ qua liên kết lệch VĐV (seed cũ / dữ liệu hỏng).
+    const rows = source === 'selection'
+      ? db.prepare(`
+          SELECT l.participant_id AS source_id, t.id, t.name, t.color, t.is_active
+          FROM selection_participant_tags l
+          JOIN athlete_tags t ON t.id = l.tag_id
+          JOIN selection_exam_participants sep ON sep.id = l.participant_id AND sep.athlete_id = t.athlete_id
+          WHERE l.participant_id IN (${placeholders})
+          ORDER BY l.participant_id, t.id
+        `).all(...sourceIds) as Array<{ source_id: number } & EvaluationTagRow>
+      : db.prepare(`
+          SELECT l.session_record_id AS source_id, t.id, t.name, t.color, t.is_active
+          FROM session_record_tags l
+          JOIN athlete_tags t ON t.id = l.tag_id
+          JOIN session_records sr ON sr.id = l.session_record_id AND sr.athlete_id = t.athlete_id
+          WHERE l.session_record_id IN (${placeholders})
+          ORDER BY l.session_record_id, t.id
+        `).all(...sourceIds) as Array<{ source_id: number } & EvaluationTagRow>;
     for (const row of rows) {
       const tags = map.get(row.source_id) ?? [];
       tags.push(tagOutput(row));
@@ -163,15 +265,33 @@ export function createHandlers(db: DbLike): HandlerMap {
     }
     return map;
   };
+  const purgeOrphanTagLinks = (
+    table: 'selection_participant_tags' | 'session_record_tags',
+    sourceColumn: 'participant_id' | 'session_record_id',
+    sourceId: number,
+    athleteId: number,
+    tx: DbLike = db,
+  ) => {
+    const orphans = tx.prepare(`
+      SELECT l.tag_id AS tag_id
+      FROM ${table} l
+      JOIN athlete_tags t ON t.id = l.tag_id
+      WHERE l.${sourceColumn} = ? AND t.athlete_id <> ?
+    `).all(sourceId, athleteId) as Array<{ tag_id: number }>;
+    if (!orphans.length) return;
+    const del = tx.prepare(`DELETE FROM ${table} WHERE ${sourceColumn} = ? AND tag_id = ?`);
+    for (const row of orphans) del.run(sourceId, row.tag_id);
+  };
   const assertAttachableOwnedTagIds = (athleteId: number, raw: unknown, currentLinkedIds: number[], tx: DbLike = db) => {
     const ids = validateTagIds(raw);
     if (!ids.length) return ids;
     const rows = tx.prepare(`SELECT id, athlete_id, is_active FROM athlete_tags WHERE id IN (${ids.map(() => '?').join(',')})`).all(...ids) as Array<{ id: number; athlete_id: number; is_active: number }>;
-    const byId = new Map(rows.map((row) => [row.id, row]));
-    const current = new Set(currentLinkedIds);
+    const byId = new Map(rows.map((row) => [Number(row.id), row]));
+    const current = new Set(currentLinkedIds.map(Number));
+    const ownerId = Number(athleteId);
     for (const id of ids) {
       const row = byId.get(id);
-      if (!row || row.athlete_id !== athleteId) throw new Error('Tag không thuộc VĐV');
+      if (!row || Number(row.athlete_id) !== ownerId) throw new Error('Tag không thuộc VĐV');
       if (!row.is_active && !current.has(id)) throw new Error('Tag đã bị ẩn');
     }
     return ids;
@@ -629,13 +749,12 @@ export function createHandlers(db: DbLike): HandlerMap {
     JOIN training_years ty ON ty.id = pc.year_id
     WHERE ps.id = ?
   `).get(stageId) as (Record<string, unknown> & { year_id: number; skill_group: string; year: number }) | undefined;
-  const validateStageRange = (stage: { year: number }, rawStart: unknown, rawEnd: unknown) => {
+  // Year bound is not hard-blocked: UI confirms when stage dates leave the plan year.
+  // Calendar items are still constrained to the stage via validateItemRange.
+  const validateStageRange = (_stage: { year: number }, rawStart: unknown, rawEnd: unknown) => {
     const start = isoDate(rawStart, 'Ngày bắt đầu');
     const end = isoDate(rawEnd, 'Ngày kết thúc');
     if (start > end) throw new Error('Ngày bắt đầu phải trước hoặc bằng ngày kết thúc');
-    if (start < `${stage.year}-01-01` || end > `${stage.year}-12-31`) {
-      throw new Error('Khoảng ngày phải nằm trong năm đã chọn');
-    }
     inclusiveDays(start, end);
     return { start, end };
   };
@@ -652,12 +771,22 @@ export function createHandlers(db: DbLike): HandlerMap {
   };
   const checkStageOverlap = (competitionId: number, stageId: number | null, start: string, end: string) => {
     const conflict = db.prepare(`
-      SELECT 1 FROM plan_stages
+      SELECT id, name, start_date, end_date FROM plan_stages
       WHERE competition_id = ? AND (? IS NULL OR id <> ?)
         AND start_date IS NOT NULL AND end_date IS NOT NULL
         AND start_date <= ? AND end_date >= ? LIMIT 1
-    `).get(competitionId, stageId, stageId, end, start);
-    if (conflict) throw new Error('Giai đoạn bị trùng ngày trong cùng giải');
+    `).get(competitionId, stageId, stageId, end, start) as
+      { id: number; name: string; start_date: string; end_date: string } | undefined;
+    if (conflict) {
+      const fmt = (iso: string) => {
+        const [y, m, d] = iso.split('-');
+        return y && m && d ? `${d}/${m}/${y}` : iso;
+      };
+      throw new Error(
+        `Trùng ngày với giai đoạn "${conflict.name}" (${fmt(conflict.start_date)} → ${fmt(conflict.end_date)}). `
+        + 'Trong cùng một giải, các giai đoạn không được chồng ngày.',
+      );
+    }
   };
 
   h['planStages:create'] = (payload: Record<string, unknown>) => {
@@ -762,13 +891,20 @@ export function createHandlers(db: DbLike): HandlerMap {
       ORDER BY full_name COLLATE NOCASE, id
     `).all(stage.skill_group, athleteId) as Array<{ id: number; full_name: string; athlete_code: string | null; avatar_path: string | null }>;
     const targetResultRows = db.prepare(`
-      SELECT id, target_date, target_id, shots, total_score, inner_tens, notes
+      SELECT id, target_date, target_id, shots, total_score, inner_tens, notes, photo_path
       FROM plan_stage_athlete_target_results
       WHERE stage_id = ? AND athlete_id = ?
         AND target_date >= ? AND target_date <= ?
       ORDER BY target_date, id
-    `).all(stageId, athleteId, stage.start_date, stage.end_date) as Array<{ id: number; target_date: string; target_id: string; shots: string; total_score: number; inner_tens: number; notes: string | null }>;
-    const targetResults = targetResultRows.map((r) => ({ ...r, shots: JSON.parse(r.shots) as Array<{ id: string; nx: number; ny: number; score: number; innerTen: boolean }> }));
+    `).all(stageId, athleteId, stage.start_date, stage.end_date) as Array<{
+      id: number; target_date: string; target_id: string; shots: string; total_score: number;
+      inner_tens: number; notes: string | null; photo_path: string | null;
+    }>;
+    const targetResults = targetResultRows.map((r) => ({
+      ...r,
+      shots: JSON.parse(r.shots) as Array<{ id: string; nx: number; ny: number; score: number; innerTen: boolean }>,
+      photo_path: r.photo_path ?? null,
+    }));
     return {
       stage: { ...stage, week_count: weekCount(stage.start_date as string, stage.end_date as string) },
       athlete,
@@ -930,38 +1066,91 @@ export function createHandlers(db: DbLike): HandlerMap {
     if (stage.end_date && dateRaw > stage.end_date) throw new Error('Ngày nằm ngoài giai đoạn');
     return dateRaw;
   };
+  const normalizeTargetPhotoPath = (raw: unknown): string | null => {
+    if (raw == null) return null;
+    if (typeof raw === 'string') {
+      const trimmed = raw.trim();
+      if (!trimmed) return null;
+      if (trimmed.startsWith('[')) {
+        try {
+          const parsed = JSON.parse(trimmed) as unknown;
+          if (!Array.isArray(parsed)) return trimmed;
+          const list = parsed
+            .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+            .slice(0, 3);
+          return list.length ? JSON.stringify(list) : null;
+        } catch {
+          return trimmed;
+        }
+      }
+      return trimmed;
+    }
+    if (Array.isArray(raw)) {
+      const list = raw
+        .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+        .slice(0, 3);
+      return list.length ? JSON.stringify(list) : null;
+    }
+    throw new Error('Ảnh bia không hợp lệ');
+  };
   h['planStageAthleteTargetResult:create'] = (stageId: number, athleteId: number, payload: Record<string, unknown>) => {
     const stage = calendarStage(stageId, athleteId);
     const targetDate = validateTargetDate(stage, payload.target_date ?? payload.targetDate);
     const targetId = String(payload.target_id ?? payload.targetId ?? '');
-    if (!getSimulatedTarget(targetId)) throw new Error('Loại bia không hợp lệ');
+    assertTargetAssignable(targetId);
     const shots = Array.isArray(payload.shots) ? payload.shots : [];
     const { totalScore, innerTens } = computeTargetScore(targetId, shots as Array<{ nx: number; ny: number }>);
     const notes = payload.notes != null && String(payload.notes).trim() ? String(payload.notes).trim() : null;
+    const photoPath = normalizeTargetPhotoPath(payload.photo_path ?? payload.photoPath ?? payload.photos);
     const info = db.prepare(`
       INSERT INTO plan_stage_athlete_target_results
-        (stage_id, athlete_id, target_date, target_id, shots, total_score, inner_tens, notes)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(stageId, athleteId, targetDate, targetId, JSON.stringify(shots), totalScore, innerTens, notes);
+        (stage_id, athlete_id, target_date, target_id, shots, total_score, inner_tens, notes, photo_path)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(stageId, athleteId, targetDate, targetId, JSON.stringify(shots), totalScore, innerTens, notes, photoPath);
     const id = Number(info.lastInsertRowid);
-    return { id, target_date: targetDate, target_id: targetId, shots, total_score: totalScore, inner_tens: innerTens, notes };
+    return {
+      id, target_date: targetDate, target_id: targetId, shots,
+      total_score: totalScore, inner_tens: innerTens, notes, photo_path: photoPath,
+    };
   };
   h['planStageAthleteTargetResult:update'] = (id: number, payload: Record<string, unknown>) => {
-    const row = db.prepare(`SELECT stage_id, athlete_id, target_id, shots FROM plan_stage_athlete_target_results WHERE id = ?`).get(id) as { stage_id: number; athlete_id: number; target_id: string; shots: string } | undefined;
+    const row = db.prepare(`SELECT stage_id, athlete_id, target_id, shots, photo_path FROM plan_stage_athlete_target_results WHERE id = ?`).get(id) as {
+      stage_id: number; athlete_id: number; target_id: string; shots: string; photo_path: string | null;
+    } | undefined;
     if (!row) throw new Error('Không tìm thấy kết quả bia đạn');
     calendarStage(row.stage_id, row.athlete_id);
     const targetId = payload.target_id ?? payload.targetId != null ? String(payload.target_id ?? payload.targetId) : row.target_id;
     if (!getSimulatedTarget(targetId)) throw new Error('Loại bia không hợp lệ');
+    if (targetId !== row.target_id) assertTargetAssignable(targetId);
     const shots = Array.isArray(payload.shots) ? payload.shots : JSON.parse(row.shots);
     const { totalScore, innerTens } = computeTargetScore(targetId, shots as Array<{ nx: number; ny: number }>);
     const notes = payload.notes !== undefined ? (payload.notes != null && String(payload.notes).trim() ? String(payload.notes).trim() : null) : undefined;
-    db.prepare(`
-      UPDATE plan_stage_athlete_target_results
-      SET target_id = ?, shots = ?, total_score = ?, inner_tens = ?, ${notes !== undefined ? 'notes = ?,' : ''} updated_at = CURRENT_TIMESTAMP
-      WHERE id = ?
-    `).run(...(notes !== undefined ? [targetId, JSON.stringify(shots), totalScore, innerTens, notes, id] : [targetId, JSON.stringify(shots), totalScore, innerTens, id]));
-    const updated = db.prepare(`SELECT id, target_date, target_id, shots, total_score, inner_tens, notes FROM plan_stage_athlete_target_results WHERE id = ?`).get(id) as { id: number; target_date: string; target_id: string; shots: string; total_score: number; inner_tens: number; notes: string | null };
-    return { ...updated, shots: JSON.parse(updated.shots) };
+    const hasPhoto = payload.photo_path !== undefined || payload.photoPath !== undefined || payload.photos !== undefined;
+    const photoPath = hasPhoto
+      ? normalizeTargetPhotoPath(payload.photo_path ?? payload.photoPath ?? payload.photos)
+      : undefined;
+    const sets = [
+      'target_id = ?',
+      'shots = ?',
+      'total_score = ?',
+      'inner_tens = ?',
+      ...(notes !== undefined ? ['notes = ?'] : []),
+      ...(photoPath !== undefined ? ['photo_path = ?'] : []),
+      'updated_at = CURRENT_TIMESTAMP',
+    ];
+    const args: unknown[] = [targetId, JSON.stringify(shots), totalScore, innerTens];
+    if (notes !== undefined) args.push(notes);
+    if (photoPath !== undefined) args.push(photoPath);
+    args.push(id);
+    db.prepare(`UPDATE plan_stage_athlete_target_results SET ${sets.join(', ')} WHERE id = ?`).run(...args);
+    const updated = db.prepare(`
+      SELECT id, target_date, target_id, shots, total_score, inner_tens, notes, photo_path
+      FROM plan_stage_athlete_target_results WHERE id = ?
+    `).get(id) as {
+      id: number; target_date: string; target_id: string; shots: string; total_score: number;
+      inner_tens: number; notes: string | null; photo_path: string | null;
+    };
+    return { ...updated, shots: JSON.parse(updated.shots), photo_path: updated.photo_path ?? null };
   };
   h['planStageAthleteTargetResult:delete'] = (id: number) => {
     const row = db.prepare(`SELECT stage_id, athlete_id FROM plan_stage_athlete_target_results WHERE id = ?`).get(id) as { stage_id: number; athlete_id: number } | undefined;
@@ -981,12 +1170,14 @@ export function createHandlers(db: DbLike): HandlerMap {
     validateAthlete(stageMeta(stageId)!, sourceAthleteId);
     const copyLessons = options.copyLessons !== false;
     const copyAmmo = options.copyAmmo !== false;
+    const copyTargets = options.copyTargets === true;
     const replaceLessonConflicts = options.replaceLessonConflicts === true;
-    if (!copyLessons && !copyAmmo) throw new Error('Chọn ít nhất một loại lịch cần copy');
+    if (!copyLessons && !copyAmmo && !copyTargets) throw new Error('Chọn ít nhất một loại lịch cần copy');
 
     let copiedLessons = 0;
     let skippedLessons = 0;
     let copiedAmmo = 0;
+    let copiedTargets = 0;
 
     db.transaction(() => {
       if (copyLessons) {
@@ -1056,9 +1247,32 @@ export function createHandlers(db: DbLike): HandlerMap {
           copiedAmmo += 1;
         }
       }
+      if (copyTargets) {
+        const sourceTargets = db.prepare(`
+          SELECT target_date, target_id, shots, total_score, inner_tens, notes, photo_path
+          FROM plan_stage_athlete_target_results
+          WHERE stage_id = ? AND athlete_id = ?
+          ORDER BY target_date, id
+        `).all(stageId, sourceAthleteId) as Array<{
+          target_date: string; target_id: string; shots: string; total_score: number;
+          inner_tens: number; notes: string | null; photo_path: string | null;
+        }>;
+        const insertTarget = db.prepare(`
+          INSERT INTO plan_stage_athlete_target_results
+            (stage_id, athlete_id, target_date, target_id, shots, total_score, inner_tens, notes, photo_path)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `);
+        for (const src of sourceTargets) {
+          insertTarget.run(
+            stageId, targetAthleteId, src.target_date, src.target_id,
+            src.shots, src.total_score, src.inner_tens, src.notes, src.photo_path ?? null,
+          );
+          copiedTargets += 1;
+        }
+      }
     })();
 
-    return { copiedLessons, skippedLessons, copiedAmmo };
+    return { copiedLessons, skippedLessons, copiedAmmo, copiedTargets };
   };
   h['ammoPlanTemplates:list'] = (rawYearId: number) => {
     const yearId = yearById(rawYearId);
@@ -2185,6 +2399,7 @@ export function createHandlers(db: DbLike): HandlerMap {
 
     const affectsRanking = 'attendance_status' in payload || 'score_payload' in payload || 'pass_override' in payload;
     return db.transaction(() => {
+      purgeOrphanTagLinks('selection_participant_tags', 'participant_id', participantId, existing.athlete_id);
       if (Object.prototype.hasOwnProperty.call(payload, 'tag_ids')) replaceSelectionParticipantTags(participantId, existing.athlete_id, payload.tag_ids);
       if ('attendance_status' in payload) {
         const status = payload.attendance_status;
@@ -3498,13 +3713,14 @@ export function createHandlers(db: DbLike): HandlerMap {
   h['selectionTargets:get'] = () => ({
     assignments: assignmentMap(),
     displayNames: displayNameMap(),
+    hiddenIds: hiddenIdList(),
   });
 
   h['selectionTargets:set'] = (assignmentKey: unknown, targetId: unknown) => {
     if (!isTargetAssignmentKey(assignmentKey)) {
       throw new Error('Template không hợp lệ');
     }
-    if (!getSimulatedTarget(String(targetId))) throw new Error('Bia không tồn tại');
+    assertTargetAssignable(String(targetId));
     db.prepare(`
       INSERT INTO selection_target_assignments (template, target_id, updated_at)
       VALUES (?, ?, CURRENT_TIMESTAMP)
@@ -3537,13 +3753,41 @@ export function createHandlers(db: DbLike): HandlerMap {
     return h['selectionTargets:get']();
   };
 
+  h['selectionTargets:setHidden'] = (targetId: unknown, hidden: unknown, force?: unknown) => {
+    const id = String(targetId ?? '').trim();
+    if (!getSimulatedTarget(id)) throw new Error('Bia không tồn tại');
+    const wantHidden = Boolean(hidden);
+    if (!wantHidden) {
+      db.prepare(`DELETE FROM selection_target_visibility WHERE target_id = ?`).run(id);
+      cachedHiddenIds = null;
+      return h['selectionTargets:get']();
+    }
+    const usages = usagesOfTarget(id);
+    if (usages.length && !force) {
+      throw new Error(
+        `Bia đang được dùng: ${usages.join('; ')}. Xác nhận để gỡ gán về bia mặc định rồi ẩn.`,
+      );
+    }
+    db.transaction(() => {
+      if (usages.length) reassignTargetUsages(id);
+      db.prepare(`
+        INSERT INTO selection_target_visibility (target_id, hidden, updated_at)
+        VALUES (?, 1, CURRENT_TIMESTAMP)
+        ON CONFLICT(target_id) DO UPDATE SET hidden = 1, updated_at = CURRENT_TIMESTAMP
+      `).run(id);
+    })();
+    cachedHiddenIds = null;
+    cachedAssignment = null;
+    return h['selectionTargets:get']();
+  };
+
   // Per-content target override (bia riêng cho từng nội dung, độc lập toàn cục).
   h['selectionContents:setTarget'] = (contentId: unknown, assignmentKey: unknown, targetId: unknown) => {
     const id = positiveId(contentId, 'content_id');
     const row = db.prepare(`SELECT config_json FROM selection_contents WHERE id = ?`).get(id) as { config_json: string } | undefined;
     if (!row) throw new Error('Không tìm thấy nội dung');
     if (!isTargetAssignmentKey(assignmentKey)) throw new Error('Template không hợp lệ');
-    if (!getSimulatedTarget(String(targetId))) throw new Error('Bia không tồn tại');
+    assertTargetAssignable(String(targetId));
     let cfg: Record<string, unknown> = {};
     try { cfg = JSON.parse(row.config_json || '{}'); } catch { /* giữ {} */ }
     const targets = typeof cfg[SIM_TARGETS_CONFIG_KEY] === 'object' && cfg[SIM_TARGETS_CONFIG_KEY]

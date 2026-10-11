@@ -50,6 +50,7 @@ export const ENTITY_DOMAIN_KEYS: Record<string, readonly string[]> = {
   athleteScores: ['athleteScores', 'scoreForms', 'analytics'],
   athleteTags: ['athleteTags', 'athletes', 'analytics'],
   resources: ['resources', 'sessions'],
+  coachJournal: ['coachJournal'],
 
   // Thi tuyển
   selectionSeasons: [

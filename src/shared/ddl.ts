@@ -449,6 +449,13 @@ CREATE TABLE IF NOT EXISTS selection_target_display_names (
   updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
 );
 
+-- Soft-hide catalog targets from pickers (id + lịch sử vẫn giữ nguyên).
+CREATE TABLE IF NOT EXISTS selection_target_visibility (
+  target_id TEXT PRIMARY KEY,
+  hidden INTEGER NOT NULL DEFAULT 1 CHECK (hidden IN (0, 1)),
+  updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+);
+
 -- Optional display-name overrides for score form templates (tab "Form điểm").
 CREATE TABLE IF NOT EXISTS selection_form_display_names (
   template TEXT PRIMARY KEY,
@@ -592,6 +599,7 @@ CREATE TABLE IF NOT EXISTS plan_stage_athlete_target_results (
   total_score REAL NOT NULL DEFAULT 0,
   inner_tens INTEGER NOT NULL DEFAULT 0,
   notes TEXT,
+  photo_path TEXT,
   created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
   updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
 );

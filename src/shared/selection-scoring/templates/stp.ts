@@ -1,6 +1,7 @@
 import type { StpComputed, StpEventConfig, StpScorePayload, StpSeriesInput } from '../types';
 import { seriesElapsedSecondsFromNotation, sumSeriesElapsedSeconds } from '../format-time';
 import {
+  clampInnerTensInput,
   countSimInnerTens,
   normalizeSimShots,
   sumSimShotScores,
@@ -89,6 +90,7 @@ function normSeriesRow(row: Partial<StpSeriesInput>, target?: SimulatedTargetDef
   const sim_shots = normalizeSimShots(row.sim_shots, target);
   const fromSimScore = sumSimShotScores(sim_shots);
   const fromSimTens = countSimInnerTens(sim_shots);
+  const manualInner = clampInnerTensInput(row.inner_tens, STP_SHOTS_PER_SERIES);
   const shot_times = typeof row.shot_times === 'string' && row.shot_times.trim()
     ? row.shot_times.trim()
     : null;
@@ -99,9 +101,8 @@ function normSeriesRow(row: Partial<StpSeriesInput>, target?: SimulatedTargetDef
 
   return {
     score: fromSimScore ?? (row.score != null && !Number.isNaN(Number(row.score)) ? Number(row.score) : null),
-    inner_tens: fromSimTens ?? (row.inner_tens != null && !Number.isNaN(Number(row.inner_tens))
-      ? Number(row.inner_tens)
-      : null),
+    // 10x: HLV nhập tay ưu tiên; chỉ lấy từ bia khi chưa nhập.
+    inner_tens: manualInner ?? fromSimTens,
     sim_shots,
     shot_times,
     elapsed_seconds: shot_times ? seriesElapsedSecondsFromNotation(shot_times) : null,
@@ -148,7 +149,9 @@ export function normalizeStpPayload(
 }
 
 function effectiveStpInnerTens(s: StpSeriesInput): number {
-  if (s.inner_tens != null && !Number.isNaN(s.inner_tens)) return s.inner_tens;
+  if (s.inner_tens != null && !Number.isNaN(s.inner_tens)) {
+    return clampInnerTensInput(s.inner_tens, STP_SHOTS_PER_SERIES) ?? 0;
+  }
   return 0;
 }
 

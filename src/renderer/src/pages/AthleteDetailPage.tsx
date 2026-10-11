@@ -92,7 +92,7 @@ import {
 } from '@/components/ui';
 import { fileToAvatarDataUrl } from '@/lib/image';
 import { DatePicker } from '@/components/DatePicker';
-import { formatDisplayDate } from '@shared/date-utils';
+import { formatDisplayDate, formatShortDate } from '@shared/date-utils';
 import {
   ATHLETE_GEAR_GROUPS,
   athleteGearFromRow,
@@ -269,14 +269,14 @@ export function AthleteDetailPage() {
       </button>
 
       {/* Profile header */}
-      <HeroCard className="mb-5 p-4">
-        <div className="flex gap-3 sm:gap-4">
-          <Avatar name={athlete.full_name} src={athlete.avatar_path} size={72} />
+      <HeroCard className="mb-5 p-4 sm:p-5">
+        <div className="flex gap-4">
+          <Avatar name={athlete.full_name} src={athlete.avatar_path} size={80} />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="truncate text-xl font-bold text-[var(--text)]">{athlete.full_name}</h1>
+                  <h1 className="truncate text-xl font-bold text-[var(--text)] sm:text-2xl">{athlete.full_name}</h1>
                   <Badge color={athlete.status === 'active' ? 'green' : 'gray'}>
                     {athlete.status === 'active' ? 'Đang tập' : 'Nghỉ'}
                   </Badge>
@@ -286,36 +286,45 @@ export function AthleteDetailPage() {
                     onChange={(next) => { void saveSkillGroup(next); }}
                   />
                 </div>
-                <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--text-muted)]">
-                  <span>{genderDisplay(athlete.gender)}</span>
-                  {age != null && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span>{age} tuổi ({formatDisplayDate(athlete.dob)})</span>
-                    </>
-                  )}
-                  {athlete.phone && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className="inline-flex items-center gap-1"><Phone size={12} />{athlete.phone}</span>
-                    </>
-                  )}
-                  <span aria-hidden="true">·</span>
-                  <span>Vào đội {formatDisplayDate(athlete.join_date) || '—'}</span>
-                  {athlete.team_names && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className="truncate">{athlete.team_names}</span>
-                    </>
-                  )}
-                </p>
               </div>
               <Button variant="gold" size="sm" className="shrink-0" onClick={() => setEditOpen(true)}>
                 <Pencil size={14} /> Sửa hồ sơ
               </Button>
             </div>
+
+            <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3 lg:grid-cols-6">
+              <div className="min-w-0">
+                <dt className="text-[11px] font-medium uppercase tracking-wide text-[var(--text-muted)]">Giới tính</dt>
+                <dd className="mt-0.5 text-sm font-semibold text-[var(--text)]">{genderDisplay(athlete.gender)}</dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-[11px] font-medium uppercase tracking-wide text-[var(--text-muted)]">Tuổi</dt>
+                <dd className="mt-0.5 text-sm font-semibold tabular-nums text-[var(--text)]">{age != null ? `${age} tuổi` : '—'}</dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-[11px] font-medium uppercase tracking-wide text-[var(--text-muted)]">Ngày sinh</dt>
+                <dd className="mt-0.5 text-sm font-medium tabular-nums text-[var(--text)]">{formatShortDate(athlete.dob) || '—'}</dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-[11px] font-medium uppercase tracking-wide text-[var(--text-muted)]">Điện thoại</dt>
+                <dd className="mt-0.5 flex items-center gap-1 text-sm font-medium text-[var(--text)]">
+                  {athlete.phone ? (<><Phone size={13} className="shrink-0 text-[var(--text-muted)]" />{athlete.phone}</>) : '—'}
+                </dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-[11px] font-medium uppercase tracking-wide text-[var(--text-muted)]">Vào đội</dt>
+                <dd className="mt-0.5 text-sm font-medium tabular-nums text-[var(--text)]">{formatShortDate(athlete.join_date) || '—'}</dd>
+              </div>
+              <div className="min-w-0 sm:col-span-2 lg:col-span-1">
+                <dt className="text-[11px] font-medium uppercase tracking-wide text-[var(--text-muted)]">Đội</dt>
+                <dd className="mt-0.5 truncate text-sm font-medium text-[var(--text)]" title={athlete.team_names ?? undefined}>
+                  {athlete.team_names || '—'}
+                </dd>
+              </div>
+            </dl>
+
             {athlete.notes && (
-              <p className="mt-2 line-clamp-2 rounded-md bg-[var(--bg-subtle)] px-3 py-1.5 text-xs text-[var(--text-muted)]">
+              <p className="mt-3 line-clamp-2 rounded-md bg-[var(--bg-subtle)] px-3 py-1.5 text-xs text-[var(--text-muted)]">
                 {athlete.notes}
               </p>
             )}
@@ -330,59 +339,32 @@ export function AthleteDetailPage() {
             return { label, value: String(value).trim() };
           };
 
-          const row1: DetailItem[] = [
+          const details: DetailItem[] = [
             chip('Mã VĐV', athlete.athlete_code),
             chip('CMND/CCCD', athlete.id_card),
+            chip('Ngày cấp', formatShortDate(athlete.id_card_issue_date) || null),
+            chip('Nơi cấp', athlete.id_card_issue_place),
             chip('Email', athlete.email),
             chip('Dân tộc', athlete.ethnic_group),
             chip('Chiều cao', athlete.height_cm != null ? `${athlete.height_cm} cm` : null),
-          ].filter(Boolean) as DetailItem[];
-
-          const row2Compact: DetailItem[] = [
-            chip('Ngày cấp', athlete.id_card_issue_date),
-            chip('Nơi cấp', athlete.id_card_issue_place),
             chip('Cân nặng', athlete.weight_kg != null ? `${athlete.weight_kg} kg` : null),
             chip('Ký túc xá', athlete.dormitory),
+            chip('Thường trú', athlete.address),
+            chip('Tạm trú', athlete.temporary_address),
           ].filter(Boolean) as DetailItem[];
 
-          const thuongTru = chip('Thường trú', athlete.address);
-          const tamTru = chip('Tạm trú', athlete.temporary_address);
-
-          if (row1.length === 0 && row2Compact.length === 0 && !thuongTru && !tamTru) return null;
-
-          const renderChip = (d: DetailItem) => (
-            <div key={d.label} className="min-w-0 text-sm leading-snug">
-              <span className="text-[var(--text-muted)]">{d.label} : </span>
-              <span className="font-medium text-[var(--text)]">{d.value}</span>
-            </div>
-          );
-
-          const row2HasAddresses = !!(thuongTru || tamTru);
+          if (details.length === 0) return null;
 
           return (
-            <div className="mt-3 space-y-2 border-t border-[var(--border)] pt-3">
-              {row1.length > 0 && (
-                <div className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-3 lg:grid-cols-5">
-                  {row1.map(renderChip)}
-                </div>
-              )}
-              {(row2Compact.length > 0 || row2HasAddresses) && (
-                <div
-                  className={cn(
-                    'grid gap-y-1',
-                    row2HasAddresses && row2Compact.length > 0 && 'lg:grid-cols-[max-content_minmax(0,1fr)_minmax(0,1fr)] lg:gap-x-12 lg:items-start',
-                    row2HasAddresses && row2Compact.length === 0 && 'lg:grid-cols-2 lg:gap-x-16',
-                  )}
-                >
-                  {row2Compact.length > 0 && (
-                    <div className="flex flex-wrap gap-x-5 gap-y-1">
-                      {row2Compact.map(renderChip)}
-                    </div>
-                  )}
-                  {thuongTru && renderChip(thuongTru)}
-                  {tamTru && renderChip(tamTru)}
-                </div>
-              )}
+            <div className="mt-4 border-t border-[var(--border)] pt-4">
+              <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                {details.map((d) => (
+                  <div key={d.label} className="min-w-0">
+                    <dt className="text-[11px] font-medium uppercase tracking-wide text-[var(--text-muted)]">{d.label}</dt>
+                    <dd className="mt-0.5 break-words text-sm font-medium text-[var(--text)]">{d.value}</dd>
+                  </div>
+                ))}
+              </dl>
             </div>
           );
         })()}
@@ -933,10 +915,10 @@ function EditModal({
           <h3 className="mb-4 text-sm font-bold text-[var(--text)]">Thông tin cá nhân</h3>
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             <div><Label htmlFor="athlete-gender">Giới tính</Label><Select id="athlete-gender" value={f.gender} onChange={(e) => setF({ ...f, gender: e.target.value })}><option value="male">Nam</option><option value="female">Nữ</option></Select></div>
-            <div><Label htmlFor="athlete-dob">Ngày sinh</Label><DatePicker id="athlete-dob" value={f.dob} onChange={(dob) => setF({ ...f, dob })} /></div>
-            <div><Label htmlFor="athlete-join-date">Ngày vào đội</Label><DatePicker id="athlete-join-date" value={f.join_date} onChange={(join_date) => setF({ ...f, join_date })} /></div>
+            <div><Label htmlFor="athlete-dob">Ngày sinh</Label><DatePicker id="athlete-dob" format="short" value={f.dob} onChange={(dob) => setF({ ...f, dob })} /></div>
+            <div><Label htmlFor="athlete-join-date">Ngày vào đội</Label><DatePicker id="athlete-join-date" format="short" value={f.join_date} onChange={(join_date) => setF({ ...f, join_date })} /></div>
             <div><Label htmlFor="athlete-id-card">CMND/CCCD</Label><Input id="athlete-id-card" value={f.id_card} onChange={(e) => setF({ ...f, id_card: e.target.value })} /></div>
-            <div><Label htmlFor="athlete-id-card-date">Ngày cấp</Label><DatePicker id="athlete-id-card-date" value={f.id_card_issue_date} onChange={(id_card_issue_date) => setF({ ...f, id_card_issue_date })} /></div>
+            <div><Label htmlFor="athlete-id-card-date">Ngày cấp</Label><DatePicker id="athlete-id-card-date" format="short" value={f.id_card_issue_date} onChange={(id_card_issue_date) => setF({ ...f, id_card_issue_date })} /></div>
             <div><Label htmlFor="athlete-id-card-place">Nơi cấp</Label><Input id="athlete-id-card-place" value={f.id_card_issue_place} onChange={(e) => setF({ ...f, id_card_issue_place: e.target.value })} placeholder="Công an quận/huyện..." /></div>
             <div><Label htmlFor="athlete-ethnic-group">Dân tộc</Label><Input id="athlete-ethnic-group" value={f.ethnic_group} onChange={(e) => setF({ ...f, ethnic_group: e.target.value })} /></div>
             <div><Label>Đẳng cấp</Label><SkillGroupSelect value={f.skill_group} disabled={update.isPending} onChange={(next) => setF({ ...f, skill_group: next })} /></div>

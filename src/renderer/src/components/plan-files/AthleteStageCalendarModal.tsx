@@ -14,8 +14,11 @@ import type {
   ResourceRow,
   TrainingPlanRow,
 } from '@/lib/types';
+import { useAppDialog } from '@/lib/app-dialog';
 import { Button, EmptyState, Input, Modal, Select, Spinner } from '@/components/ui';
-import { SIMULATED_TARGETS } from '@shared/selection-scoring/simulated-targets';
+import { getSimulatedTarget } from '@shared/selection-scoring/simulated-targets';
+import { usePickerTargets } from '@/lib/sim-target-assignment';
+import { parseConfirmPhotos, stringifyConfirmPhotos } from '@/lib/session-photos';
 import { AmmoPlanTemplateEditorModal } from './AmmoPlanTemplateEditorModal';
 import { CopyCalendarModal } from './CopyCalendarModal';
 import { ScheduleItemDetailModal, type ScheduleDraft } from './ScheduleItemDetailModal';
@@ -81,14 +84,18 @@ export function AthleteStageCalendarModal({
   open,
   onClose,
   onOpenPlan,
+  onAthleteChange,
 }: {
   stage: PlanBoardStage;
   athlete: PlanBoardAthlete;
   open: boolean;
   onClose: () => void;
   onOpenPlan?: (planId: number) => void;
+  /** Đổi VĐV trong modal mà không đóng lịch (D7). */
+  onAthleteChange?: (athlete: PlanBoardAthlete) => void;
 }) {
   const qc = useQueryClient();
+  const { confirm } = useAppDialog();
   const [draft, setDraft] = useState<Draft>(null);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
@@ -103,7 +110,14 @@ export function AthleteStageCalendarModal({
   const [filterAmmoTemplateId, setFilterAmmoTemplateId] = useState(0);
   const [copyOpen, setCopyOpen] = useState(false);
   const [gridDate, setGridDate] = useState<string | null>(null);
+  const pickerTargets = usePickerTargets();
   const calendarKey = ['planStageAthleteCalendar', 'get', stage.id, athlete.id];
+
+  const rosterAthletes = useMemo(() => {
+    const fromStage = stage.athletes ?? [];
+    if (fromStage.some((a) => a.id === athlete.id)) return fromStage;
+    return [athlete, ...fromStage.filter((a) => a.id !== athlete.id)];
+  }, [stage.athletes, athlete]);
 
   const { data, isLoading, isError, error: queryError } = useQuery({
     queryKey: calendarKey,
@@ -192,6 +206,7 @@ export function AthleteStageCalendarModal({
         target_id: value.targetId,
         shots: value.shots,
         notes: value.notes,
+        photo_path: stringifyConfirmPhotos(value.photos ?? []),
       }),
     ...mutationOptions,
   });
@@ -201,6 +216,7 @@ export function AthleteStageCalendarModal({
         target_id: value.targetId,
         shots: value.shots,
         notes: value.notes,
+        photo_path: stringifyConfirmPhotos(value.photos ?? []),
       }),
     ...mutationOptions,
   });
@@ -246,6 +262,7 @@ export function AthleteStageCalendarModal({
     ).map(([date]) => {
       const day = data.targetResults.filter((t) => t.target_date === date);
       const total = day.reduce((s, t) => s + t.total_score, 0);
+      const photoCount = day.reduce((n, t) => n + parseConfirmPhotos(t.photo_path).length, 0);
       return {
         key: `target:${date}`,
         kind: 'target' as const,
@@ -254,7 +271,9 @@ export function AthleteStageCalendarModal({
         end: date,
         startTime: DEFAULT_START_TIME,
         endTime: DEFAULT_END_TIME,
-        label: `Bia đạn · ${Number(total.toFixed(1))} · ${day.length} bia`,
+        label: photoCount > 0
+          ? `Bia đạn · ${Number(total.toFixed(1))} · ${day.length} bia · ${photoCount} ảnh`
+          : `Bia đạn · ${Number(total.toFixed(1))} · ${day.length} bia`,
         weekdays: null,
       };
     });
@@ -296,9 +315,9 @@ export function AthleteStageCalendarModal({
         ...defaults,
       });
     } else {
-      const target = SIMULATED_TARGETS.find((t) => t.id === String(payload.id));
+      const target = getSimulatedTarget(String(payload.id));
       if (!target) { setError('Không tìm thấy loại bia'); return; }
-      setDraft({ kind: 'target', targetDate: date, targetId: target.id, shots: [], notes: '' });
+      setDraft({ kind: 'target', targetDate: date, targetId: target.id, shots: [], notes: '', photos: [] });
     }
   };
 
@@ -431,8 +450,27 @@ export function AthleteStageCalendarModal({
   };
 
   const modalTitle = stageStart && stageEnd
-    ? `${athlete.full_name} · ${stage.name} · ${formatShortDate(stageStart)}–${formatShortDate(stageEnd)}`
-    : `${athlete.full_name} · ${stage.name}`;
+    ? `${stage.name} · ${formatShortDate(stageStart)}–${formatShortDate(stageEnd)}`
+    : stage.name;
+
+  const switchAthlete = async (nextId: number) => {
+    if (!onAthleteChange || nextId === athlete.id) return;
+    const next = rosterAthletes.find((a) => a.id === nextId);
+    if (!next) return;
+    if (draft || gridDate) {
+      const ok = await confirm({
+        title: 'Đổi vận động viên',
+        message: 'Đang mở chi tiết lịch. Đổi VĐV sẽ đóng bản nháp hiện tại. Tiếp tục?',
+        confirmLabel: 'Đổi VĐV',
+      });
+      if (!ok) return;
+    }
+    setDraft(null);
+    setGridDate(null);
+    setError('');
+    setCopyOpen(false);
+    onAthleteChange(next);
+  };
 
   return (
     <Modal
@@ -440,17 +478,39 @@ export function AthleteStageCalendarModal({
       onClose={onClose}
       title={modalTitle}
       xl2
-      headerActions={data?.peerAthletes?.length ? (
-        <button
-          type="button"
-          title="Copy lịch từ VĐV khác trong nhóm"
-          className="flex h-8 items-center gap-1 rounded-md px-2 text-xs font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
-          onClick={() => setCopyOpen(true)}
-        >
-          <Copy size={14} />
-          Copy lịch
-        </button>
-      ) : undefined}
+      headerActions={(
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          {rosterAthletes.length > 1 && onAthleteChange ? (
+            <Select
+              className="h-8 max-w-[220px] py-1 text-xs"
+              value={athlete.id}
+              title="Đổi VĐV — giữ nguyên bảng lịch"
+              onChange={(e) => { void switchAthlete(Number(e.target.value)); }}
+            >
+              {rosterAthletes.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.full_name}{a.athlete_code ? ` (${a.athlete_code})` : ''}
+                </option>
+              ))}
+            </Select>
+          ) : (
+            <span className="max-w-[220px] truncate text-xs font-medium text-[var(--text)]" title={athlete.full_name}>
+              {athlete.full_name}
+            </span>
+          )}
+          {data?.peerAthletes?.length ? (
+            <button
+              type="button"
+              title="Copy lịch từ VĐV khác trong nhóm"
+              className="flex h-8 items-center gap-1 rounded-md px-2 text-xs font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
+              onClick={() => setCopyOpen(true)}
+            >
+              <Copy size={14} />
+              Copy lịch
+            </button>
+          ) : null}
+        </div>
+      )}
     >
       {isLoading ? (
         <Spinner />
@@ -527,8 +587,13 @@ export function AthleteStageCalendarModal({
                 </button>
                 {sidebarPanel === 'target' && (
                   <div className="border-t border-emerald-200 p-2">
+                    <p className="mb-2 text-[10px] leading-snug text-[var(--text-muted)]">
+                      Kéo bia vào ngày → mở chi tiết để <span className="font-medium text-[var(--text)]">chấm giả lập</span>
+                      {' '}hoặc <span className="font-medium text-[var(--text)]">Tải ảnh bia</span>.
+                      Click ô xanh trên lịch cũng mở cùng màn hình.
+                    </p>
                     <div className="space-y-1">
-                      {SIMULATED_TARGETS.map((t) => (
+                      {pickerTargets.map((t) => (
                         <div
                           key={t.id}
                           draggable
@@ -540,7 +605,7 @@ export function AthleteStageCalendarModal({
                           className="cursor-grab rounded border border-emerald-200 bg-emerald-50/80 px-2 py-1.5 text-xs hover:bg-emerald-100 active:cursor-grabbing"
                         >
                           <div className="font-medium">{t.name}</div>
-                          <div className="text-[10px] text-[var(--text-muted)]">Kéo vào ngày để ghi kết quả</div>
+                          <div className="text-[10px] text-[var(--text-muted)]">Kéo vào ngày</div>
                         </div>
                       ))}
                     </div>
@@ -646,16 +711,31 @@ export function AthleteStageCalendarModal({
               busy={busy}
               error={gridDate ? error : null}
               onClose={() => { setGridDate(null); setError(''); }}
-              onCreate={async (targetId) => {
+              onCreate={async (targetId, photos = []) => {
                 if (!gridDate) return;
                 try {
-                  await createTarget.mutateAsync({ kind: 'target', targetDate: gridDate, targetId, shots: [], notes: '' });
+                  await createTarget.mutateAsync({
+                    kind: 'target',
+                    targetDate: gridDate,
+                    targetId,
+                    shots: [],
+                    notes: '',
+                    photos,
+                  });
                 } catch (e) { setError((e as Error).message); }
               }}
-              onUpdate={async (id, targetId, shots, notes) => {
+              onUpdate={async (id, targetId, shots, notes, photos) => {
                 if (!gridDate) return;
                 try {
-                  await updateTarget.mutateAsync({ kind: 'target', id, targetDate: gridDate, targetId, shots, notes });
+                  await updateTarget.mutateAsync({
+                    kind: 'target',
+                    id,
+                    targetDate: gridDate,
+                    targetId,
+                    shots,
+                    notes,
+                    photos,
+                  });
                 } catch (e) { setError((e as Error).message); }
               }}
               onDelete={async (id) => {

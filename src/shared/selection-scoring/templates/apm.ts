@@ -5,7 +5,13 @@ import {
   elapsedSecondsToShotTimes,
 } from '../format-time';
 import { buildApmShotScores } from '../apm-ranking';
-import { normalizeSimShots, sumSimShotScores, countSimInnerTens, type SimulatedTargetDef } from '../simulated-targets';
+import {
+  normalizeSimShots,
+  sumSimShotScores,
+  countSimInnerTens,
+  clampInnerTensInput,
+  type SimulatedTargetDef,
+} from '../simulated-targets';
 
 export const APM_SERIES_COUNT = 6;
 export const APM_MAX_SERIES_SCORE = 100;
@@ -85,11 +91,11 @@ export function normalizeApmPayload(
     const sim_shots = normalizeSimShots(row.sim_shots, target);
     const fromSimScore = sumSimShotScores(sim_shots);
     const fromSimInner = countSimInnerTens(sim_shots);
+    const manualInner = clampInnerTensInput(row.inner_tens, 10);
     return {
       score: fromSimScore ?? (row.score != null && !Number.isNaN(Number(row.score)) ? Number(row.score) : null),
-      inner_tens: fromSimInner ?? (row.inner_tens != null && !Number.isNaN(Number(row.inner_tens))
-        ? Number(row.inner_tens)
-        : null),
+      // 10x: HLV nhập tay ưu tiên; chỉ lấy từ bia khi chưa nhập.
+      inner_tens: manualInner ?? fromSimInner,
       target_image: typeof row.target_image === 'string' ? row.target_image : null,
       target_image_crop: typeof row.target_image_crop === 'string' ? row.target_image_crop : null,
       sim_shots,
@@ -107,7 +113,9 @@ export function normalizeApmPayload(
 
 /** Inner 10s (10x): giá trị nhập / từ bia; để trống = 0 (không suy diễn). */
 export function effectiveApmInnerTens(s: ApmSeriesInput): number {
-  if (s.inner_tens != null && !Number.isNaN(s.inner_tens)) return s.inner_tens;
+  if (s.inner_tens != null && !Number.isNaN(s.inner_tens)) {
+    return clampInnerTensInput(s.inner_tens, 10) ?? 0;
+  }
   return 0;
 }
 

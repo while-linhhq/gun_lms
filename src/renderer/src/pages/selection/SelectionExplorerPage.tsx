@@ -1,4 +1,5 @@
 // Explorer layout: cây trái + nội dung phải (setup hoặc results).
+import { useState } from 'react';
 import { SelectionTree } from './SelectionTree';
 import { SelectionAthletesTab } from './SelectionAthletesTab';
 import { SelectionCompetitionsTab } from './SelectionCompetitionsTab';
@@ -6,7 +7,7 @@ import { SelectionContentsTab } from './SelectionContentsTab';
 import { SelectionContentPanel } from './SelectionContentPanel';
 import { SelectionResultsPanel } from './SelectionResultsPanel';
 import { useSelectionNav } from './selection-context';
-import { EmptyState } from '@/components/ui';
+import { EmptyState, cn } from '@/components/ui';
 
 export type SelectionExplorerMode = 'setup' | 'results';
 
@@ -42,9 +43,21 @@ function SelectionExplorerPanel({ mode }: { mode: SelectionExplorerMode }) {
 }
 
 export function SelectionExplorerPage({ mode = 'setup' }: { mode?: SelectionExplorerMode }) {
+  const [treeCollapsed, setTreeCollapsed] = useState(false);
+
   return (
-    <div className="grid h-[calc(100vh-13.5rem)] min-h-[520px] grid-cols-1 gap-4 overflow-hidden lg:grid-cols-[260px_minmax(0,1fr)]">
-      <SelectionTree />
+    <div
+      className={cn(
+        'grid h-[calc(100vh-13.5rem)] min-h-[520px] grid-cols-1 gap-4 overflow-hidden transition-[grid-template-columns] duration-200',
+        treeCollapsed
+          ? 'lg:grid-cols-[48px_minmax(0,1fr)]'
+          : 'lg:grid-cols-[260px_minmax(0,1fr)]',
+      )}
+    >
+      <SelectionTree
+        collapsed={treeCollapsed}
+        onToggle={() => setTreeCollapsed((v) => !v)}
+      />
       <div className="selection-scroll min-h-0 min-w-0 overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--bg)] p-4">
         <SelectionExplorerPanel mode={mode} />
       </div>

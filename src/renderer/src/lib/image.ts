@@ -110,14 +110,18 @@ export const RESULT_PHOTO_MAX_BYTES = 10 * 1024 * 1024;
  * for browser localStorage / IndexedDB persistence.
  */
 /** Persist a JPEG/data URL to app media storage; returns path (or data URL in browser). */
-export async function persistResultPhoto(stored: string, fileName = 'target.jpg'): Promise<string> {
+export async function persistResultPhoto(
+  stored: string,
+  fileName = 'target.jpg',
+  sub = 'selection-targets',
+): Promise<string> {
   if (!stored.startsWith('data:')) return stored;
   const m = stored.match(/^data:image\/(\w+);base64,(.+)$/);
   if (!m) throw new Error('Ảnh không hợp lệ');
   const ext = m[1] === 'jpeg' ? 'jpg' : m[1];
   try {
     const result = await ipc<{ path: string }>('media:saveImage', {
-      sub: 'selection-targets',
+      sub,
       fileName: fileName.replace(/\.\w+$/, '') + `.${ext}`,
       dataBase64: m[2],
     });
@@ -126,6 +130,19 @@ export async function persistResultPhoto(stored: string, fileName = 'target.jpg'
     // Fallback: lưu data URL trực tiếp (giống avatar VĐV) nếu ghi file thất bại.
     return stored;
   }
+}
+
+/** Persist up to N result photos; keeps already-saved paths as-is. */
+export async function persistResultPhotos(
+  photos: string[],
+  opts?: { max?: number; fileName?: string; sub?: string },
+): Promise<string[]> {
+  const max = opts?.max ?? 3;
+  const out: string[] = [];
+  for (const photo of photos.filter(Boolean).slice(0, max)) {
+    out.push(await persistResultPhoto(photo, opts?.fileName ?? 'target.jpg', opts?.sub ?? 'selection-targets'));
+  }
+  return out;
 }
 
 export async function fileToResultPhotoDataUrl(file: File): Promise<string> {
