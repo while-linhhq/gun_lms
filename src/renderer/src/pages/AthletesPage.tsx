@@ -293,7 +293,7 @@ export function AthletesPage() {
                               confirmLabel: 'Xóa',
                             })) {
                               remove.mutate(a.id, {
-                                onSuccess: () => qc.invalidateQueries({ queryKey: ['athletes'] }),
+                                onSuccess: () => invalidateEntityDomain(qc, 'athletes'),
                               });
                             }
                           })();

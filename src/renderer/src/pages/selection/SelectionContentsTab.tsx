@@ -64,7 +64,8 @@ export function SelectionContentsTab({ embedded }: { embedded?: boolean } = {}) 
       case 'APM': return JSON.stringify({ ...DEFAULT_APM_CONFIG, ...withTargets, display_name: displayName });
       case 'SPP': return JSON.stringify({ ...DEFAULT_SPP_CONFIG, ...withTargets, display_name: displayName });
       case 'STP': return JSON.stringify({ ...DEFAULT_STP_CONFIG, ...withTargets, display_name: displayName });
-      case 'RFP': return JSON.stringify({ ...DEFAULT_RFP_CONFIG, ...withTargets, display_name: displayName });
+      case 'RFP':
+      case 'PAIR': return JSON.stringify({ ...DEFAULT_RFP_CONFIG, ...withTargets, display_name: displayName });
       default: return '{}';
     }
   };

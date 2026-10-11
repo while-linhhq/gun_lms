@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import { ATHLETE_TAG_COLORS, normalizeAthleteTagName } from '@shared/athlete-tags';
 import type { AthleteTagColor } from '@shared/athlete-tags';
 import { Button, Input, Modal, Spinner, cn } from '@/components/ui';
@@ -114,10 +115,7 @@ export function AthleteTagManageModal({ open, athleteId, onClose }: AthleteTagMa
   }, [search, tagsQuery.data]);
 
   const invalidateTagQueries = () => {
-    void queryClient.invalidateQueries({ queryKey: ['athleteTags', 'list', athleteId] });
-    void queryClient.invalidateQueries({ queryKey: ['athleteTags', 'summary', athleteId] });
-    void queryClient.invalidateQueries({ queryKey: ['athletes', 'evaluationHistory', athleteId] });
-    void queryClient.invalidateQueries({ queryKey: ['athletes', 'profile', athleteId] });
+    invalidateEntityDomain(queryClient, 'athleteTags');
   };
 
   const update = useMutation({

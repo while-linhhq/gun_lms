@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import type { SppScorePayload, SppTrialInput } from '@shared/selection-scoring/types';
 import type { TargetAssignmentMap } from '@shared/selection-target-assignments';
 import {
@@ -32,7 +33,6 @@ import {
 } from '@/components/selection/score-sheet-ui';
 import { Input, Select, Textarea } from '@/components/ui';
 import { ipc } from '@/lib/ipc';
-import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import {
   usePickerTargets,
   useSimTargetAssignment,

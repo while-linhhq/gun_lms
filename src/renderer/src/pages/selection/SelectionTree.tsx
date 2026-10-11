@@ -1,6 +1,7 @@
 // Explorer tree: Nam/Nữ → Năm → Giải → Nội dung.
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import {
   ChevronDown, ChevronRight, Plus, Calendar, Trophy, Crosshair,
   PanelLeftClose, PanelLeftOpen,
@@ -113,8 +114,8 @@ export function SelectionTree({
   collapsed?: boolean;
   onToggle?: () => void;
 } = {}) {
-  const nav = useSelectionNav();
   const qc = useQueryClient();
+  const nav = useSelectionNav();
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(['male', 'female']));
   const [addOpen, setAddOpen] = useState(false);
   const [addGender, setAddGender] = useState<'male' | 'female'>('male');
@@ -185,8 +186,7 @@ export function SelectionTree({
         year,
         note: note.trim() || null,
       });
-      await qc.invalidateQueries({ queryKey: ['selectionNav', 'getTree'] });
-      await qc.invalidateQueries({ queryKey: ['selectionSeasons'] });
+      invalidateEntityDomain(qc, 'selectionSeasons');
       setAddOpen(false);
       setNote('');
       nav.selectSeason(row);

@@ -1,6 +1,7 @@
 // Chấm điểm: phiên thi theo Giải × Nội dung × Ngày (1 phiếu = 1 VĐV).
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import { Plus, ChevronRight } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
 import { genderDisplay } from '@/lib/gender';
@@ -50,8 +51,8 @@ export function SelectionScoringTab({
   onRequestEnableForm?: () => void;
   formDisabled?: boolean;
 } = {}) {
-  const nav = useSelectionNav();
   const qc = useQueryClient();
+  const nav = useSelectionNav();
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({
     exam_date: new Date().toISOString().slice(0, 10),
@@ -127,7 +128,7 @@ export function SelectionScoringTab({
         note: form.note.trim() || null,
         athlete_ids: content?.scoring_template === 'PAIR' ? pairIds : undefined,
       });
-      await qc.invalidateQueries({ queryKey: ['selectionExams'] });
+      invalidateEntityDomain(qc, 'selectionExams');
       setOpen(false);
       setPairIds([]);
       if (embedded && onCreateExam) onCreateExam(detail.exam.id);

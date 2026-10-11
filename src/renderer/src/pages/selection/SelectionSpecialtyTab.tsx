@@ -2,6 +2,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import { Plus, Calendar } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
 import { genderDisplay } from '@/lib/gender';
@@ -65,9 +66,9 @@ function YearGrid({
 }
 
 export function SelectionSpecialtyTab() {
+  const qc = useQueryClient();
   const nav = useSelectionNav();
   const navigate = useNavigate();
-  const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [addGender, setAddGender] = useState<'male' | 'female'>('male');
   const [yearInput, setYearInput] = useState(String(new Date().getFullYear()));
@@ -105,7 +106,7 @@ export function SelectionSpecialtyTab() {
         year,
         note: note.trim() || null,
       });
-      await qc.invalidateQueries({ queryKey: ['selectionSeasons'] });
+      invalidateEntityDomain(qc, 'selectionSeasons');
       setOpen(false);
       setNote('');
       pickSeason(row);

@@ -14,12 +14,14 @@ export function parseWeekdays(raw: string | null | undefined): Weekdays | null {
   try {
     value = JSON.parse(text);
   } catch {
-    return null;
+    value = text.split(',').map((token) => token.trim());
   }
   if (!Array.isArray(value)) return null;
-  const nums = value
-    .map((n) => Number(n))
-    .filter((n) => Number.isInteger(n) && WEEKDAY_SET.has(n));
+  const tokens = value.map((n) => String(n).trim());
+  if (tokens.some((token) => !/^\d+$/.test(token))) return null;
+  const nums = tokens
+    .map(Number)
+    .filter((n) => WEEKDAY_SET.has(n));
   if (!nums.length) return null;
   return [...new Set(nums)].sort((a, b) => a - b);
 }

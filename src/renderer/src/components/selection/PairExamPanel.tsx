@@ -2,7 +2,9 @@
 // Payload mỗi participant = 1 RFP round (trial + 6 string). Note lưu ở note cột participant[0].
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import type { RfpRoundInput, RfpScorePayload } from '@shared/selection-scoring/types';
+import { parseContentTargetOverrides } from '@shared/selection-target-assignments';
 import { emptyRfpPayload, computeRfp } from '@shared/selection-scoring/templates/rfp';
 import { parsePairConfig, pairMemberTotal } from '@shared/selection-scoring/templates/pair';
 import { ipc } from '@/lib/ipc';
@@ -93,6 +95,10 @@ export function PairExamPanel({
   }, [participants]);
 
   const config = useMemo(() => parsePairConfig(exam.config_json), [exam.config_json]);
+  const simTargets = useMemo(
+    () => parseContentTargetOverrides(exam.config_json),
+    [exam.config_json],
+  );
   const computed = useMemo(
     () => (payload ? computeRfp(payload, config) : null),
     [payload, config],
@@ -129,7 +135,7 @@ export function PairExamPanel({
 
   const updateAttendance = async (participantId: number, status: string) => {
     await ipc('selectionExamParticipants:update', participantId, { attendance_status: status });
-    await qc.invalidateQueries({ queryKey: ['selectionExams', 'getDetail', exam.id] });
+    invalidateEntityDomain(qc, 'selectionExamParticipants');
   };
 
   const save = async (opts?: { silent?: boolean }) => {
@@ -147,8 +153,7 @@ export function PairExamPanel({
         score_payload: cur.rounds[1],
         tag_ids: tagsBRef.current.map((tag) => tag.id),
       });
-      await qc.invalidateQueries({ queryKey: ['selectionExams', 'getDetail', exam.id] });
-      await qc.invalidateQueries({ queryKey: ['selectionExams', 'listDetailed'] });
+      invalidateEntityDomain(qc, 'selectionExamParticipants');
       setDirty(false);
       if (!opts?.silent) showToast('Đã lưu phiếu điểm');
     } catch (err) {
@@ -250,6 +255,7 @@ export function PairExamPanel({
             computed={computed as unknown as Record<string, unknown>}
             onChange={readOnly ? () => {} : handleChange}
             readOnly={readOnly}
+            simTargets={simTargets}
             pairMode={{ memberNames, columnLabels: ['Cột 1', 'Cột 2', 'Cột 3'] }}
           />
         ) : (

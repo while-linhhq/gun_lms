@@ -1,6 +1,7 @@
 // Catalog tab "Form điểm": liệt kê 4 template chấm điểm + bia mặc định + đổi tên hiển thị.
 import { useMemo, useState, type MouseEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import { Pencil } from 'lucide-react';
 import { SCORING_TEMPLATES, TEMPLATE_IDS } from '@shared/selection-scoring/registry';
 import type { ScoringTemplateId } from '@shared/selection-scoring/types';
@@ -27,11 +28,10 @@ type FormsPayload = {
 };
 
 export function SelectionFormsCatalogTab() {
+  const qc = useQueryClient();
   const [renameId, setRenameId] = useState<ScoringTemplateId | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [previewId, setPreviewId] = useState<ScoringTemplateId | null>(null);
-  const qc = useQueryClient();
-
   const { data: targetsData } = useQuery({
     queryKey: ['selectionTargets', 'get'],
     queryFn: () => ipc<TargetsPayload>('selectionTargets:get'),
@@ -84,7 +84,7 @@ export function SelectionFormsCatalogTab() {
       } else {
         await ipc('selectionForms:setDisplayName', renameTarget.id, next);
       }
-      await qc.invalidateQueries({ queryKey: ['selectionForms'] });
+      invalidateEntityDomain(qc, 'selectionForms');
       setRenameId(null);
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Không lưu được tên form');
@@ -177,7 +177,7 @@ export function SelectionFormsCatalogTab() {
                 onClick={async () => {
                   try {
                     await ipc('selectionForms:clearDisplayName', renameTarget.id);
-                    await qc.invalidateQueries({ queryKey: ['selectionForms'] });
+                    invalidateEntityDomain(qc, 'selectionForms');
                     setRenameId(null);
                   } catch (err) {
                     alert(err instanceof Error ? err.message : 'Không khôi phục được');

@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useLocation } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import {
   ArrowLeft, ChevronDown, ChevronUp, PanelLeftClose, PanelLeftOpen, Pencil, Save, Trash2, UserPlus,
 } from 'lucide-react';
@@ -89,6 +90,7 @@ export function SelectionExamDetailView({
   onBack?: () => void;
   onDeleted?: () => void;
 }) {
+  const qc = useQueryClient();
   const nav = useNavigate();
   const location = useLocation();
   const fromSelectionModule = location.pathname.startsWith('/selection/');
@@ -112,7 +114,6 @@ export function SelectionExamDetailView({
       ? (readOnly ? 'Danh sách phiên' : 'Danh sách phiếu')
       : (fromSelectionModule ? 'Danh sách phiên chấm' : 'Điểm (legacy)')
   );
-  const qc = useQueryClient();
   const { confirm } = useAppDialog();
   const [activeParticipantId, setActiveParticipantId] = useState<number | null>(null);
   const [draftPayload, setDraftPayload] = useState<unknown>(null);
@@ -265,19 +266,12 @@ export function SelectionExamDetailView({
         patch,
       );
       syncPayloadFromRow(updated);
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: ['selectionExams', 'detail', examId] }),
-        qc.invalidateQueries({ queryKey: ['selectionExams', 'getDetail', examId] }),
-        qc.invalidateQueries({ queryKey: ['selectionExams', 'listDetailed'] }),
-        qc.invalidateQueries({ queryKey: ['athleteTags', 'list', activeParticipant?.athlete_id] }),
-        qc.invalidateQueries({ queryKey: ['athleteTags', 'summary', activeParticipant?.athlete_id] }),
-        qc.invalidateQueries({ queryKey: ['athletes', 'evaluationHistory', activeParticipant?.athlete_id] }),
-      ]);
+      invalidateEntityDomain(qc, 'selectionExamParticipants');
       if (!opts?.silent) showToast('Đã lưu phiếu điểm');
     } catch (e) {
       const message = e instanceof Error ? e.message : 'Không lưu được phiếu điểm';
       if (/tag.*ẩn|tag.*inactive|tag.*archiv/i.test(message)) {
-        await qc.invalidateQueries({ queryKey: ['athleteTags', 'list', activeParticipant?.athlete_id] });
+        invalidateEntityDomain(qc, 'athleteTags');
       }
       showToast(message);
     } finally {
@@ -314,7 +308,7 @@ export function SelectionExamDetailView({
 
   const updateAttendance = async (participantId: number, status: string) => {
     await ipc('selectionExamParticipants:update', participantId, { attendance_status: status });
-    await qc.invalidateQueries({ queryKey: ['selectionExams', 'getDetail', examId] });
+    invalidateEntityDomain(qc, 'selectionExamParticipants');
   };
 
   const removeParticipant = async (participantId: number, name: string) => {
@@ -327,13 +321,13 @@ export function SelectionExamDetailView({
       draftTagsRef.current = [];
       tagsDirtyRef.current = false;
     }
-    await qc.invalidateQueries({ queryKey: ['selectionExams', 'getDetail', examId] });
+    invalidateEntityDomain(qc, 'selectionExamParticipants');
   };
 
   const deleteExam = async () => {
     if (!(await confirm({ message: `Xóa kỳ thi "${exam?.name}"?`, danger: true, confirmLabel: 'Xóa' }))) return;
     await ipc('selectionExams:delete', examId);
-    await qc.invalidateQueries({ queryKey: ['selectionExams'] });
+    invalidateEntityDomain(qc, 'selectionExams');
     if (embedded) {
       onDeleted?.();
       return;
@@ -362,8 +356,7 @@ export function SelectionExamDetailView({
       location: editForm.location.trim() || null,
       note: editForm.note.trim() || null,
     });
-    await qc.invalidateQueries({ queryKey: ['selectionExams', 'getDetail', examId] });
-    await qc.invalidateQueries({ queryKey: ['selectionExams', 'listDetailed'] });
+    invalidateEntityDomain(qc, 'selectionExams');
     setEditOpen(false);
   };
 
@@ -372,7 +365,7 @@ export function SelectionExamDetailView({
     await ipc('selectionExamParticipants:addAthletes', examId, addIds);
     setAddOpen(false);
     setAddIds([]);
-    await qc.invalidateQueries({ queryKey: ['selectionExams', 'getDetail', examId] });
+    invalidateEntityDomain(qc, 'selectionExamParticipants');
   };
 
   const availableToAdd = useMemo(() => {

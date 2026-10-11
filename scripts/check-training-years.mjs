@@ -87,21 +87,24 @@ try {
 
   const lessonSchedule = handlers['planStageAthleteCalendar:get'](stage.id, activeA).plans[0];
   handlers['planStageAthletePlans:updateRange'](lessonSchedule.id, '2026-01-02', '2026-01-04');
-  assert.throws(() => handlers['planStageAthletePlans:create'](stage.id, activeA, lessonSchedule.plan_id, '2026-01-05', 1), /đã tồn tại/);
+  const updatedExisting = handlers['planStageAthletePlans:create'](stage.id, activeA, lessonSchedule.plan_id, '2026-01-05', '2026-01-06');
+  assert.equal(updatedExisting.start_date, '2026-01-05');
+  assert.equal(updatedExisting.end_date, '2026-01-06');
   assert.throws(() => handlers['planStages:update'](stage.id, { start_date: '2026-01-01', end_date: '2026-01-03' }), /vượt giai đoạn/);
   assert.equal(db.prepare('SELECT end_date FROM plan_stages WHERE id = ?').get(stage.id).end_date, '2026-01-08');
 
   const ammo = db.prepare(`INSERT INTO resources (name, resource_type, unit, current_qty) VALUES (?, 'ammo', 'viên', 100)`).run('Đạn 5.6mm').lastInsertRowid;
   const gun = db.prepare(`INSERT INTO resources (name, resource_type, unit, current_qty) VALUES (?, 'gun', 'khẩu', 2)`).run('Súng mẫu').lastInsertRowid;
-  const ammoPlanA = handlers['planStageAthleteAmmo:create'](stage.id, activeA, ammo, 30, '2026-01-01', 5, 'Tổng 30 viên');
-  const ammoPlanB = handlers['planStageAthleteAmmo:create'](stage.id, activeA, ammo, 20, '2026-01-06', 2, null);
-  assert.equal(ammoPlanA.quantity, 30);
-  assert.equal(handlers['planStageAthleteCalendar:get'](stage.id, activeA).ammoPlans.length, 2);
-  handlers['planStageAthleteAmmo:update'](ammoPlanB.id, ammo, 25, '2026-01-05', '2026-01-07', 'Sửa');
-  assert.throws(() => handlers['planStageAthleteAmmo:create'](stage.id, activeA, gun, 10, '2026-01-01', 1), /loại đạn/);
-  assert.throws(() => handlers['planStageAthleteAmmo:create'](stage.id, activeA, ammo, 0, '2026-01-01', 1), /số nguyên dương/i);
-  handlers['planStageAthleteAmmo:delete'](ammoPlanB.id);
-  assert.equal(handlers['planStageAthleteCalendar:get'](stage.id, activeA).ammoPlans.length, 1);
+  const ammoPlanA = handlers['planStageAthleteAmmoSchedules:create'](stage.id, activeA, { name: 'Kế hoạch đạn A', lines: [{ resource_id: ammo, quantity: 30 }], start_date: '2026-01-01', end_date: '2026-01-05' });
+  const ammoPlanB = handlers['planStageAthleteAmmoSchedules:create'](stage.id, activeA, { name: 'Kế hoạch đạn B', lines: [{ resource_id: ammo, quantity: 20 }], start_date: '2026-01-06', end_date: '2026-01-08' });
+  assert.equal(ammoPlanA.lines[0].quantity, 30);
+  assert.equal(handlers['planStageAthleteCalendar:get'](stage.id, activeA).ammoSchedules.length, 2);
+  const updatedAmmo = handlers['planStageAthleteAmmoSchedules:update'](ammoPlanB.id, { name: 'Kế hoạch đạn B sửa', lines: [{ resource_id: ammo, quantity: 25 }], start_date: '2026-01-05', end_date: '2026-01-07' });
+  assert.equal(updatedAmmo.lines[0].quantity, 25);
+  assert.throws(() => handlers['planStageAthleteAmmoSchedules:create'](stage.id, activeA, { name: 'Súng', lines: [{ resource_id: gun, quantity: 10 }], start_date: '2026-01-01', end_date: '2026-01-01' }), /loại đạn/);
+  assert.throws(() => handlers['planStageAthleteAmmoSchedules:create'](stage.id, activeA, { name: 'Rỗng', lines: [{ resource_id: ammo, quantity: 0 }], start_date: '2026-01-01', end_date: '2026-01-01' }), /số nguyên dương/i);
+  handlers['planStageAthleteAmmoSchedules:delete'](ammoPlanB.id);
+  assert.equal(handlers['planStageAthleteCalendar:get'](stage.id, activeA).ammoSchedules.length, 1);
   assert.throws(() => handlers['trainingPlans:copyToYear'](source.id, year2026.id), /năm khác/);
   assert.throws(() => handlers['trainingYears:create']({ year: 2026 }), /đã tồn tại/);
   assert.throws(() => handlers['trainingYears:delete'](year2027.id), /Không thể xóa năm/);
