@@ -77,6 +77,10 @@ function shotHoleStyle(score: number): { fill: string; stroke: string } {
   return { fill: '#3f3f46', stroke: '#d4d4d8' };
 }
 
+const ZOOM_MIN = 1;
+const ZOOM_MAX = 3.5;
+const ZOOM_STEP = 0.25;
+
 function ShotMark({
   x,
   y,
@@ -86,6 +90,7 @@ function ShotMark({
   holeLabelFs,
   decimalScoring,
   preview,
+  selected,
 }: {
   x: number;
   y: number;
@@ -95,17 +100,29 @@ function ShotMark({
   holeLabelFs: number;
   decimalScoring: boolean;
   preview?: boolean;
+  selected?: boolean;
 }) {
   const style = shotHoleStyle(score);
   return (
     <g opacity={preview ? 0.88 : 1}>
+      {selected && (
+        <circle
+          cx={x}
+          cy={y}
+          r={holeR + 2.2}
+          fill="none"
+          stroke="#38bdf8"
+          strokeWidth={1.6}
+          opacity={0.95}
+        />
+      )}
       <circle
         cx={x}
         cy={y}
         r={holeR + 0.55}
         fill="none"
-        stroke={style.stroke}
-        strokeWidth={preview ? 1.1 : 0.5}
+        stroke={selected ? '#7dd3fc' : style.stroke}
+        strokeWidth={preview ? 1.1 : selected ? 1.1 : 0.5}
         strokeDasharray={preview ? '3 2' : undefined}
         opacity={0.55}
       />
@@ -153,6 +170,9 @@ export function SimulatedTargetFace({
   const svgRef = useRef<SVGSVGElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const draggingRef = useRef(false);
+  const panningRef = useRef(false);
+  const panLastRef = useRef<{ x: number; y: number } | null>(null);
+  const [isPanning, setIsPanning] = useState(false);
   /** Fill: cạnh vuông thực tế của box (min chiều rộng/cao khung) — giữ box vuông,
    *  SVG không letterbox → mapping click chính xác. */
   const [fitSize, setFitSize] = useState<number | null>(null);
@@ -170,6 +190,9 @@ export function SimulatedTargetFace({
     return () => ro.disconnect();
   }, [fill]);
   const [draft, setDraft] = useState<DraftShot | null>(null);
+  const [selectedShotId, setSelectedShotId] = useState<string | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
   /** RIF / RIF(1) / AR: nhập điểm → vòng dẫn → chọn vị trí. */
   const [entryScoreRaw, setEntryScoreRaw] = useState('');
   const entryScore = parseEntryScore(entryScoreRaw);
@@ -226,13 +249,20 @@ export function SimulatedTargetFace({
     onShotsChange?.(rescoreShots(target, next));
   };
 
+  /** SVG view coords → after inverse zoom/pan around bia center. */
+  const screenSvgToWorld = (sx: number, sy: number) => ({
+    x: (sx - cx - pan.x) / zoom + cx,
+    y: (sy - cy - pan.y) / zoom + cy,
+  });
+
   const clientToNorm = (clientX: number, clientY: number) => {
     const svg = svgRef.current;
     if (!svg) return null;
     const rect = svg.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
-    const x = ((clientX - rect.left) / rect.width) * TARGET_VIEW;
-    const y = ((clientY - rect.top) / rect.height) * TARGET_VIEW;
+    const sx = ((clientX - rect.left) / rect.width) * TARGET_VIEW;
+    const sy = ((clientY - rect.top) / rect.height) * TARGET_VIEW;
+    const { x, y } = screenSvgToWorld(sx, sy);
     return {
       nx: ((x - cx) / faceRSvg) * normScale,
       ny: ((y - cy) / faceRSvg) * normScale,
@@ -243,6 +273,33 @@ export function SimulatedTargetFace({
     x: cx + (nx / normScale) * faceRSvg,
     y: cy + (ny / normScale) * faceRSvg,
   });
+
+  const hitShotId = (clientX: number, clientY: number): string | null => {
+    const pt = clientToNorm(clientX, clientY);
+    if (!pt || !shots.length) return null;
+    const hitR = (holeR / faceRSvg) * normScale * 1.85;
+    let best: { id: string; d2: number } | null = null;
+    for (const s of shots) {
+      const dx = s.nx - pt.nx;
+      const dy = s.ny - pt.ny;
+      const d2 = dx * dx + dy * dy;
+      if (d2 <= hitR * hitR && (!best || d2 < best.d2)) best = { id: s.id, d2 };
+    }
+    return best?.id ?? null;
+  };
+
+  const clampZoom = (z: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(z / ZOOM_STEP) * ZOOM_STEP));
+  const resetView = () => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  };
+  const nudgeZoom = (delta: number) => {
+    setZoom((z) => {
+      const next = clampZoom(z + delta);
+      if (next <= ZOOM_MIN) setPan({ x: 0, y: 0 });
+      return next;
+    });
+  };
 
   const scoreAt = (nx: number, ny: number): DraftShot => {
     const { score, innerTen } = scoreShotOnTarget(target, nx, ny);
@@ -279,26 +336,67 @@ export function SimulatedTargetFace({
   };
 
   useEffect(() => {
-    if (!draft) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        cancelDraft();
+        if (draft) cancelDraft();
+        else setSelectedShotId(null);
+        return;
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && canEdit && selectedShotId && !draft) {
+        e.preventDefault();
+        pushShots(shots.filter((s) => s.id !== selectedShotId));
+        setSelectedShotId(null);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [draft]);
+  }, [draft, canEdit, selectedShotId, shots]);
 
-  // Đổi bia / hết slot → hủy draft + nhập điểm.
+  // Đổi bia → hủy draft / chọn / zoom.
   useEffect(() => {
     cancelDraft();
     setEntryScoreRaw('');
+    setSelectedShotId(null);
+    resetView();
   }, [target.id]);
 
-  const onPointerDown = (e: ReactPointerEvent<SVGSVGElement>) => {
-    if (!canEdit || atMax || e.button !== 0) return;
+  useEffect(() => {
+    if (!selectedShotId) return;
+    if (!shots.some((s) => s.id === selectedShotId)) setSelectedShotId(null);
+  }, [shots, selectedShotId]);
+
+  const onWheel = (e: React.WheelEvent<SVGSVGElement>) => {
+    if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault();
+    nudgeZoom(e.deltaY > 0 ? -ZOOM_STEP : ZOOM_STEP);
+  };
+
+  const onPointerDown = (e: ReactPointerEvent<SVGSVGElement>) => {
+    // Pan: nút giữa / phải, hoặc Alt+kéo trái khi đã zoom.
+    const wantPan = e.button === 1 || e.button === 2 || (e.button === 0 && e.altKey && zoom > 1);
+    if (wantPan) {
+      e.preventDefault();
+      panningRef.current = true;
+      setIsPanning(true);
+      panLastRef.current = { x: e.clientX, y: e.clientY };
+      e.currentTarget.setPointerCapture(e.pointerId);
+      return;
+    }
+
+    if (!canEdit || e.button !== 0) return;
+    e.preventDefault();
+
+    // Click vào viên đã đặt → chọn (xóa có chủ đích).
+    const hit = hitShotId(e.clientX, e.clientY);
+    if (hit) {
+      setSelectedShotId((prev) => (prev === hit ? null : hit));
+      cancelDraft();
+      return;
+    }
+    setSelectedShotId(null);
+
+    if (atMax) return;
     const pt = clientToNorm(e.clientX, e.clientY);
     if (!pt) return;
 
@@ -315,6 +413,19 @@ export function SimulatedTargetFace({
   };
 
   const onPointerMove = (e: ReactPointerEvent<SVGSVGElement>) => {
+    if (panningRef.current && panLastRef.current) {
+      const dx = e.clientX - panLastRef.current.x;
+      const dy = e.clientY - panLastRef.current.y;
+      panLastRef.current = { x: e.clientX, y: e.clientY };
+      const svg = svgRef.current;
+      if (!svg) return;
+      const rect = svg.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const sx = (dx / rect.width) * TARGET_VIEW;
+      const sy = (dy / rect.height) * TARGET_VIEW;
+      setPan((p) => ({ x: p.x + sx, y: p.y + sy }));
+      return;
+    }
     if (!draggingRef.current || scoreEntryActive) return;
     const pt = clientToNorm(e.clientX, e.clientY);
     if (!pt) return;
@@ -322,6 +433,13 @@ export function SimulatedTargetFace({
   };
 
   const onPointerUp = (e: ReactPointerEvent<SVGSVGElement>) => {
+    if (panningRef.current) {
+      panningRef.current = false;
+      setIsPanning(false);
+      panLastRef.current = null;
+      try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* */ }
+      return;
+    }
     if (!draggingRef.current || scoreEntryActive) return;
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
@@ -335,6 +453,9 @@ export function SimulatedTargetFace({
   };
 
   const onPointerCancel = () => {
+    panningRef.current = false;
+    setIsPanning(false);
+    panLastRef.current = null;
     cancelDraft();
   };
 
@@ -429,17 +550,21 @@ export function SimulatedTargetFace({
             }
             className={cn(
               'mx-auto block select-none',
-              canEdit && !atMax && 'cursor-crosshair',
+              isPanning && 'cursor-grabbing',
+              canEdit && !atMax && !isPanning && 'cursor-crosshair',
               draft && 'cursor-grabbing',
-              scoreEntryActive && 'cursor-pointer',
+              scoreEntryActive && !isPanning && 'cursor-pointer',
             )}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerCancel}
+            onWheel={onWheel}
+            onContextMenu={(e) => e.preventDefault()}
             role={canEdit ? 'img' : 'presentation'}
             aria-label={target.nameVi}
           >
+          <g transform={`translate(${cx + pan.x} ${cy + pan.y}) scale(${zoom}) translate(${-cx} ${-cy})`}>
           {issfAp10 ? (
             <IssfAp10TargetLayers
               viewport={viewport}
@@ -544,6 +669,7 @@ export function SimulatedTargetFace({
               label={i + 1}
               holeLabelFs={holeLabelFs}
               decimalScoring={decimalScoring}
+              selected={s.id === selectedShotId}
             />
           ))}
 
@@ -559,10 +685,11 @@ export function SimulatedTargetFace({
               preview
             />
           )}
+          </g>
         </svg>
         </div>
 
-        <div className="flex shrink-0 items-center justify-between border-t border-zinc-700/60 bg-zinc-900/90 px-3 py-1.5 text-[11px] text-zinc-400">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-zinc-700/60 bg-zinc-900/90 px-3 py-1.5 text-[11px] text-zinc-400">
           <span className="font-medium tracking-wide text-zinc-300">
             {target.code}
             <span className="ml-1.5 font-normal text-zinc-500">ISSF {target.issfSection}</span>
@@ -570,16 +697,46 @@ export function SimulatedTargetFace({
               <span className="ml-2 font-normal text-amber-400/90">
                 đang kéo · {decimalScoring ? draft.score.toFixed(1) : draft.score}
               </span>
+            ) : selectedShotId ? (
+              <span className="ml-2 font-normal text-sky-400/90">đã chọn viên · Del để xóa</span>
             ) : scoreEntryActive && entryScore != null ? (
               <span className="ml-2 font-normal text-amber-400/90">
                 nhập {entryScore.toFixed(1)} · click / chọn hướng
               </span>
             ) : null}
           </span>
-          <span className={cn('tabular-nums', draft && 'text-amber-300')}>
-            {liveCount} phát · Σ {decimalScoring ? liveSum.toFixed(1) : liveSum}
-            {liveInnerTens > 0 ? ` · X ${liveInnerTens}` : ''}
-          </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              title="Thu nhỏ (Ctrl+lăn chuột)"
+              className="rounded border border-zinc-600 px-1.5 py-0.5 text-zinc-300 hover:bg-zinc-800 disabled:opacity-40"
+              disabled={zoom <= ZOOM_MIN}
+              onClick={() => nudgeZoom(-ZOOM_STEP)}
+            >
+              −
+            </button>
+            <button
+              type="button"
+              title="Đặt lại zoom"
+              className="min-w-[3rem] rounded border border-zinc-600 px-1.5 py-0.5 tabular-nums text-zinc-300 hover:bg-zinc-800"
+              onClick={resetView}
+            >
+              {Math.round(zoom * 100)}%
+            </button>
+            <button
+              type="button"
+              title="Phóng to (Ctrl+lăn chuột)"
+              className="rounded border border-zinc-600 px-1.5 py-0.5 text-zinc-300 hover:bg-zinc-800 disabled:opacity-40"
+              disabled={zoom >= ZOOM_MAX}
+              onClick={() => nudgeZoom(ZOOM_STEP)}
+            >
+              +
+            </button>
+            <span className={cn('ml-1 tabular-nums', draft && 'text-amber-300')}>
+              {liveCount} phát · Σ {decimalScoring ? liveSum.toFixed(1) : liveSum}
+              {liveInnerTens > 0 ? ` · X ${liveInnerTens}` : ''}
+            </span>
+          </div>
         </div>
       </div>
 
@@ -588,8 +745,23 @@ export function SimulatedTargetFace({
           <button
             type="button"
             className="rounded-md border border-[var(--border)] px-3 py-1.5 text-[var(--text-muted)] transition hover:bg-[var(--bg-subtle)] disabled:opacity-40"
+            disabled={!selectedShotId || !!draft}
+            onClick={() => {
+              if (!selectedShotId) return;
+              pushShots(shots.filter((s) => s.id !== selectedShotId));
+              setSelectedShotId(null);
+            }}
+          >
+            Xóa viên đã chọn
+          </button>
+          <button
+            type="button"
+            className="rounded-md border border-[var(--border)] px-3 py-1.5 text-[var(--text-muted)] transition hover:bg-[var(--bg-subtle)] disabled:opacity-40"
             disabled={!shots.length || !!draft}
-            onClick={() => pushShots(shots.slice(0, -1))}
+            onClick={() => {
+              pushShots(shots.slice(0, -1));
+              setSelectedShotId(null);
+            }}
           >
             Xóa phát cuối
           </button>
@@ -597,7 +769,10 @@ export function SimulatedTargetFace({
             type="button"
             className="rounded-md border border-[var(--border)] px-3 py-1.5 text-[var(--text-muted)] transition hover:bg-[var(--bg-subtle)] disabled:opacity-40"
             disabled={!shots.length || !!draft}
-            onClick={() => pushShots([])}
+            onClick={() => {
+              pushShots([]);
+              setSelectedShotId(null);
+            }}
           >
             Xóa hết
           </button>
@@ -608,8 +783,8 @@ export function SimulatedTargetFace({
           )}
           <span className="text-[var(--text-faint)]">
             {scoreEntryActive
-              ? 'Click trên vòng dẫn hoặc chọn hướng · Esc hủy kéo'
-              : 'Giữ chuột kéo để chỉnh · Esc hủy'}
+              ? 'Click vòng dẫn / hướng · Ctrl+lăn zoom · Alt+kéo pan'
+              : 'Click viên để chọn · Ctrl+lăn zoom · Alt+kéo pan'}
           </span>
         </div>
       )}

@@ -6,11 +6,11 @@ import { Settings2, ChevronRight } from 'lucide-react';
 import { ipc } from '@/lib/ipc';
 import { invalidateEntityDomain } from '@/lib/query-invalidation';
 import { getTemplate } from '@shared/selection-scoring/registry';
-import { SIMULATED_TARGETS } from '@shared/selection-scoring/simulated-targets';
 import {
   DEFAULT_TARGET_ASSIGNMENTS,
   parseContentTargetOverrides,
   SIM_TARGETS_CONFIG_KEY,
+  targetsForPicker,
   type TargetAssignmentKey,
   type TargetAssignmentMap,
   type TargetDisplayNameMap,
@@ -67,7 +67,11 @@ export function SelectionFormsTab({
 
   const { data: globalAssignments } = useQuery({
     queryKey: ['selectionTargets', 'get'],
-    queryFn: () => ipc<{ assignments: TargetAssignmentMap; displayNames: TargetDisplayNameMap }>('selectionTargets:get'),
+    queryFn: () => ipc<{
+      assignments: TargetAssignmentMap;
+      displayNames: TargetDisplayNameMap;
+      hiddenIds: string[];
+    }>('selectionTargets:get'),
     staleTime: 30_000,
   });
 
@@ -207,6 +211,7 @@ export function SelectionFormsTab({
         content={content}
         globalAssignments={globalAssignments?.assignments}
         displayNames={globalAssignments?.displayNames}
+        hiddenIds={globalAssignments?.hiddenIds}
         onChanged={() => invalidateEntityDomain(qc, 'selectionContents')}
       />
 
@@ -305,11 +310,13 @@ function ContentTargetPicker({
   content,
   globalAssignments,
   displayNames,
+  hiddenIds,
   onChanged,
 }: {
   content: ContentContext;
   globalAssignments?: TargetAssignmentMap;
   displayNames?: TargetDisplayNameMap;
+  hiddenIds?: string[];
   onChanged: () => void | Promise<void>;
 }) {
   const [saving, setSaving] = useState(false);
@@ -318,7 +325,7 @@ function ContentTargetPicker({
     [content.config_json],
   );
   const keys = targetKeysForTemplate(content.scoring_template);
-  const labelOf = (t: typeof SIMULATED_TARGETS[number]) => {
+  const labelOf = (t: { id: string; nameVi: string }) => {
     const custom = displayNames?.[t.id]?.trim();
     return custom || t.nameVi;
   };
@@ -347,6 +354,7 @@ function ContentTargetPicker({
         {keys.map((key) => {
           const current = overrides[key] ?? globalAssignments?.[key] ?? DEFAULT_TARGET_ASSIGNMENTS[key];
           const isDefault = overrides[key] == null;
+          const options = targetsForPicker(hiddenIds, current);
           return (
             <div key={key} className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
@@ -363,7 +371,7 @@ function ContentTargetPicker({
                 onChange={(e) => void setTarget(key, e.target.value)}
                 className="max-w-[280px]"
               >
-                {SIMULATED_TARGETS.map((t) => (
+                {options.map((t) => (
                   <option key={t.id} value={t.id}>{labelOf(t)}</option>
                 ))}
               </Select>

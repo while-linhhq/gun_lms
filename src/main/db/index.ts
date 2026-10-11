@@ -143,6 +143,7 @@ function ensurePlanCalendarColumns(db: Database.Database) {
   addMissingColumn(db, 'plan_stage_athlete_plans', 'end_time', 'TEXT');
   addMissingColumn(db, 'plan_stage_athlete_plans', 'weekdays', 'TEXT');
   addMissingColumn(db, 'plan_stage_athlete_ammo_schedules', 'weekdays', 'TEXT');
+  addMissingColumn(db, 'plan_stage_athlete_target_results', 'photo_path', 'TEXT');
 }
 
 function backfillDisciplineTeams(db: Database.Database) {
@@ -226,6 +227,8 @@ function backfillScoreForms(db: Database.Database) {
 
 function addMissingColumn(db: Database.Database, table: string, column: string, def: string) {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+  // Table missing (CREATE IF NOT EXISTS chưa chạy) — bỏ qua, tránh ALTER fail.
+  if (!cols.length) return;
   if (!cols.some((c) => c.name === column)) {
     db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${def}`);
   }
@@ -373,6 +376,11 @@ function seedSelectionTargetAssignments(db: Database.Database) {
     CREATE TABLE IF NOT EXISTS selection_target_display_names (
       target_id TEXT PRIMARY KEY,
       name_vi TEXT NOT NULL,
+      updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
+    );
+    CREATE TABLE IF NOT EXISTS selection_target_visibility (
+      target_id TEXT PRIMARY KEY,
+      hidden INTEGER NOT NULL DEFAULT 1 CHECK (hidden IN (0, 1)),
       updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP)
     );
     CREATE TABLE IF NOT EXISTS selection_form_display_names (

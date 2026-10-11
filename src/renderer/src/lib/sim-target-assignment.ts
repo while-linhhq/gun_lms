@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ipc } from '@/lib/ipc';
 import {
   resolveTemplateTarget,
+  targetsForPicker,
   type TargetAssignmentMap,
   type TargetDisplayNameMap,
 } from '@shared/selection-target-assignments';
@@ -15,6 +16,7 @@ const QUERY_KEY = ['selectionTargets', 'get'] as const;
 export type SelectionTargetsPayload = {
   assignments: TargetAssignmentMap;
   displayNames: TargetDisplayNameMap;
+  hiddenIds: string[];
 };
 
 function useAssignments() {
@@ -50,4 +52,15 @@ export function useSimTargetAssignment(
 export function useTargetDisplayNames(): TargetDisplayNameMap {
   const { data } = useAssignments();
   return data?.displayNames ?? {};
+}
+
+export function useHiddenTargetIds(): string[] {
+  const { data } = useAssignments();
+  return data?.hiddenIds ?? [];
+}
+
+/** Picker list excluding soft-hidden targets; keepId stays visible when already selected. */
+export function usePickerTargets(keepId?: string | null): SimulatedTargetDef[] {
+  const hiddenIds = useHiddenTargetIds();
+  return useMemo(() => targetsForPicker(hiddenIds, keepId), [hiddenIds, keepId]);
 }

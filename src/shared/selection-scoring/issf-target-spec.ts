@@ -68,7 +68,7 @@ export const ISSF_RFP25 = {
   printedScores: [9, 8, 7, 6, 5],
   labelLayout: 'vertical' as const,
   blackFromScore: 5,
-  /** Aiming line bar height (mm). Length = r5 − r9 per side (stops at ring 9). */
+  /** Aiming line bar height (mm). */
   aimingLineHeightMm: 5,
 } as const;
 /** GTR 6.3.4.1 — 50m Rifle (RIF). Điểm phẩy .0–.9 theo tỉ lệ span vòng. */

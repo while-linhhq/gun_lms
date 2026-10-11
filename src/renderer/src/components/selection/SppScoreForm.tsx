@@ -13,7 +13,6 @@ import { formatDurationSeconds } from '@shared/selection-scoring/format-time';
 import {
   mergeSimShotsForOverview,
   sumSimShotScores,
-  SIMULATED_TARGETS,
 } from '@shared/selection-scoring/simulated-targets';
 import {
   DEFAULT_TARGET_ASSIGNMENTS,
@@ -34,7 +33,11 @@ import {
 } from '@/components/selection/score-sheet-ui';
 import { Input, Select, Textarea } from '@/components/ui';
 import { ipc } from '@/lib/ipc';
-import { useSimTargetAssignment, useTargetDisplayNames } from '@/lib/sim-target-assignment';
+import {
+  usePickerTargets,
+  useSimTargetAssignment,
+  useTargetDisplayNames,
+} from '@/lib/sim-target-assignment';
 
 interface Props {
   payload: SppScorePayload;
@@ -62,6 +65,7 @@ function SppStageTargetPicker({
   const qc = useQueryClient();
   const assigned = useSimTargetAssignment('SPP', stageIdx, simTargets);
   const displayNames = useTargetDisplayNames();
+  const pickerTargets = usePickerTargets(assigned.id);
   const key = sppStageAssignmentKey(stageIdx);
 
   const onPick = async (targetId: string) => {
@@ -87,7 +91,7 @@ function SppStageTargetPicker({
         className="h-8 max-w-[260px] py-1 text-xs"
         title="Chọn bia cho stage này (tùy chọn trong danh mục)"
       >
-        {SIMULATED_TARGETS.map((t) => (
+        {pickerTargets.map((t) => (
           <option key={t.id} value={t.id}>
             {displayNameForTarget(t, displayNames)}
           </option>

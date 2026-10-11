@@ -15,6 +15,7 @@ type CopyResult = {
   copiedLessons: number;
   skippedLessons: number;
   copiedAmmo: number;
+  copiedTargets: number;
 };
 
 export function CopyCalendarModal({
@@ -37,6 +38,7 @@ export function CopyCalendarModal({
   const [sourceId, setSourceId] = useState(0);
   const [copyLessons, setCopyLessons] = useState(true);
   const [copyAmmo, setCopyAmmo] = useState(true);
+  const [copyTargets, setCopyTargets] = useState(false);
   const [replaceLessonConflicts, setReplaceLessonConflicts] = useState(false);
   const [result, setResult] = useState<CopyResult | null>(null);
   const [error, setError] = useState('');
@@ -45,6 +47,7 @@ export function CopyCalendarModal({
     mutationFn: () => ipc<CopyResult>('planStageAthleteCalendar:copyFrom', stageId, targetAthleteId, sourceId, {
       copyLessons,
       copyAmmo,
+      copyTargets,
       replaceLessonConflicts,
     }),
     onSuccess: (value) => {
@@ -56,11 +59,13 @@ export function CopyCalendarModal({
   });
 
   const source = peers.find((p) => p.id === sourceId);
+  const canCopy = copyLessons || copyAmmo || copyTargets;
 
   const handleClose = () => {
     setSourceId(0);
     setCopyLessons(true);
     setCopyAmmo(true);
+    setCopyTargets(false);
     setReplaceLessonConflicts(false);
     setResult(null);
     setError('');
@@ -71,8 +76,8 @@ export function CopyCalendarModal({
     <Modal open={open} onClose={handleClose} title="Copy lịch từ VĐV khác" wide elevated>
       <div className="space-y-4">
         <p className="text-sm text-[var(--text-muted)]">
-          Áp dụng lịch giáo án / kế hoạch đạn của VĐV cùng nhóm cho <strong>{targetName}</strong>.
-          Giáo án và kế hoạch đạn được copy <strong>độc lập</strong> — có thể chọn một hoặc cả hai.
+          Áp dụng lịch của VĐV cùng nhóm cho <strong>{targetName}</strong>.
+          Giáo án, kế hoạch đạn và kết quả bia được copy <strong>độc lập</strong>.
         </p>
 
         {peers.length === 0 ? (
@@ -108,14 +113,21 @@ export function CopyCalendarModal({
                 <input type="checkbox" className="mt-0.5" checked={copyLessons} onChange={(e) => setCopyLessons(e.target.checked)} />
                 <span>
                   <strong>Giáo án</strong> — copy khung thời gian trên lịch (cùng giáo án thư viện).
-                  Nếu VĐV đích đã có giáo án đó: bỏ qua hoặc thay thị (tùy tùy chọn bên dưới).
+                  Nếu VĐV đích đã có giáo án đó: bỏ qua hoặc thay thế (tùy tùy chọn bên dưới).
                 </span>
               </label>
               <label className="flex items-start gap-2">
                 <input type="checkbox" className="mt-0.5" checked={copyAmmo} onChange={(e) => setCopyAmmo(e.target.checked)} />
                 <span>
                   <strong>Kế hoạch đạn</strong> — copy toàn bộ lịch đạn (ngày, giờ, loại &amp; số lượng).
-                  Không bị ảnh hưởng bởi giáo án; luôn thêm bản ghi mới.
+                  Luôn thêm bản ghi mới.
+                </span>
+              </label>
+              <label className="flex items-start gap-2">
+                <input type="checkbox" className="mt-0.5" checked={copyTargets} onChange={(e) => setCopyTargets(e.target.checked)} />
+                <span>
+                  <strong>Kết quả bia đạn</strong> — copy điểm chấm giả lập và ảnh chụp bia theo ngày.
+                  Thêm bản ghi mới (không xóa bia đã có của VĐV đích).
                 </span>
               </label>
               {copyLessons && (
@@ -130,8 +142,8 @@ export function CopyCalendarModal({
             </div>
 
             <div className="rounded border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900">
-              <strong>Ví dụ:</strong> VĐV A cùng giáo án X nhưng khác kế hoạch đạn → copy chỉ giáo án sẽ lấy lịch giáo án của A;
-              copy chỉ kế hoạch đạn sẽ lấy lịch đạn của A. Copy cả hai = gộp độc lập từng phần.
+              <strong>Ví dụ:</strong> chỉ copy giáo án / đạn để nhân lịch tập; bật «Kết quả bia»
+              khi muốn nhân cả điểm và ảnh chụp sang VĐV khác trong cùng giai đoạn.
             </div>
           </>
         )}
@@ -141,7 +153,9 @@ export function CopyCalendarModal({
           <p className="rounded border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">
             Đã copy {result.copiedLessons} giáo án
             {result.skippedLessons > 0 ? ` (bỏ qua ${result.skippedLessons} trùng)` : ''}
-            {result.copiedAmmo > 0 ? `, ${result.copiedAmmo} kế hoạch đạn` : ''}.
+            {result.copiedAmmo > 0 ? `, ${result.copiedAmmo} kế hoạch đạn` : ''}
+            {result.copiedTargets > 0 ? `, ${result.copiedTargets} kết quả bia` : ''}
+            .
           </p>
         )}
 
@@ -150,7 +164,7 @@ export function CopyCalendarModal({
           {peers.length > 0 && !result && (
             <Button
               variant="primary"
-              disabled={!sourceId || copy.isPending || (!copyLessons && !copyAmmo)}
+              disabled={!sourceId || copy.isPending || !canCopy}
               onClick={() => { void copy.mutate(); }}
             >
               <Copy size={14} /> Copy lịch

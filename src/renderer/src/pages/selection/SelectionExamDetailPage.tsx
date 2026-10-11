@@ -3,7 +3,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useLocation } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { invalidateEntityDomain } from '@/lib/query-invalidation';
-import { ArrowLeft, Pencil, Save, Trash2, UserPlus } from 'lucide-react';
+import {
+  ArrowLeft, ChevronDown, ChevronUp, PanelLeftClose, PanelLeftOpen, Pencil, Save, Trash2, UserPlus,
+} from 'lucide-react';
 import { ipc } from '@/lib/ipc';
 import { useAppDialog } from '@/lib/app-dialog';
 import { genderDisplay, SELECTION_ATTENDANCE_LABELS, SELECTION_ATTENDANCE_OPTIONS } from '@/lib/gender';
@@ -118,12 +120,16 @@ export function SelectionExamDetailView({
   const draftPayloadRef = useRef<unknown>(null);
   const [draftTags, setDraftTags] = useState<EvaluationTag[]>([]);
   const draftTagsRef = useRef<EvaluationTag[]>([]);
+  const tagsDirtyRef = useRef(false);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const dirtyRef = useRef(false);
+  const savingRef = useRef(false);
   const [toast, setToast] = useState<string | null>(null);
   const [toastVisible, setToastVisible] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [listCollapsed, setListCollapsed] = useState(false);
   const [addIds, setAddIds] = useState<number[]>([]);
   const [editForm, setEditForm] = useState({
     name: '', exam_date: '', location: '', note: '',
@@ -144,11 +150,16 @@ export function SelectionExamDetailView({
   }, [draftTags]);
 
   useEffect(() => {
+    dirtyRef.current = dirty;
+  }, [dirty]);
+
+  useEffect(() => {
     if (!activeParticipantId || dirty) return;
     const participant = data?.participants.find((p) => p.id === activeParticipantId);
     if (!participant) return;
     setDraftTags(participant.tags ?? []);
     draftTagsRef.current = participant.tags ?? [];
+    tagsDirtyRef.current = false;
   }, [activeParticipantId, data?.participants, dirty]);
 
   const showToast = (msg: string) => {
@@ -190,30 +201,34 @@ export function SelectionExamDetailView({
     return parseComputed(activeParticipant.score_computed_json).passed === true;
   })();
 
-  const openParticipant = (p: ParticipantRow) => {
+  const loadParticipantDraft = (p: ParticipantRow) => {
     setActiveParticipantId(p.id);
     let raw: unknown = {};
     try { raw = JSON.parse(p.score_payload_json); } catch { /* ignore */ }
-    if (exam) {
-      const normalized = normalizePayloadForTemplate(exam.scoring_template, raw, exam.config_json);
-      setDraftPayload(normalized);
-      draftPayloadRef.current = normalized;
-      setDraftTags(p.tags ?? []);
-      draftTagsRef.current = p.tags ?? [];
-      setDirty(false);
-    }
+    if (!exam) return;
+    const normalized = normalizePayloadForTemplate(exam.scoring_template, raw, exam.config_json);
+    setDraftPayload(normalized);
+    draftPayloadRef.current = normalized;
+    setDraftTags(p.tags ?? []);
+    draftTagsRef.current = p.tags ?? [];
+    tagsDirtyRef.current = false;
+    setDirty(false);
+    dirtyRef.current = false;
   };
 
   const handlePayloadChange = (next: unknown) => {
     setDraftPayload(next);
     draftPayloadRef.current = next;
     setDirty(true);
+    dirtyRef.current = true;
   };
 
   const handleTagsChange = (next: EvaluationTag[]) => {
     setDraftTags(next);
     draftTagsRef.current = next;
+    tagsDirtyRef.current = true;
     setDirty(true);
+    dirtyRef.current = true;
   };
 
   const syncPayloadFromRow = (row: { score_payload_json?: string; tags?: EvaluationTag[] }) => {
@@ -227,20 +242,28 @@ export function SelectionExamDetailView({
         setDraftTags(row.tags);
         draftTagsRef.current = row.tags;
       }
+      tagsDirtyRef.current = false;
       setDirty(false);
+      dirtyRef.current = false;
     } catch { /* ignore */ }
   };
 
   const saveScore = async (opts?: { silent?: boolean }) => {
     const payloadToSave = draftPayloadRef.current ?? draftPayload;
     const tagsToSave = draftTagsRef.current;
-    if (!activeParticipantId || payloadToSave == null) return;
+    if (!activeParticipantId || payloadToSave == null || savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     try {
+      // Chỉ gửi tag_ids khi HLV sửa tag — tránh autosave điểm (10x…) dính lỗi tag lệch VĐV.
+      const patch: { score_payload: unknown; tag_ids?: number[] } = { score_payload: payloadToSave };
+      if (tagsDirtyRef.current) {
+        patch.tag_ids = tagsToSave.map((tag) => Number(tag.id));
+      }
       const updated = await ipc<{ score_payload_json?: string; tags?: EvaluationTag[] }>(
         'selectionExamParticipants:update',
         activeParticipantId,
-        { score_payload: payloadToSave, tag_ids: tagsToSave.map((tag) => tag.id) },
+        patch,
       );
       syncPayloadFromRow(updated);
       invalidateEntityDomain(qc, 'selectionExamParticipants');
@@ -252,8 +275,35 @@ export function SelectionExamDetailView({
       }
       showToast(message);
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
+  };
+
+  const saveScoreRef = useRef(saveScore);
+  saveScoreRef.current = saveScore;
+
+  // Autosave: debounce after edits; flush when switching athlete.
+  useEffect(() => {
+    if (readOnly || !dirty || !activeParticipantId || draftPayload == null) return;
+    const timer = window.setTimeout(() => {
+      void saveScoreRef.current({ silent: true });
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [dirty, draftPayload, draftTags, activeParticipantId, readOnly]);
+
+  const openParticipant = (p: ParticipantRow) => {
+    void (async () => {
+      if (
+        dirtyRef.current
+        && activeParticipantId != null
+        && activeParticipantId !== p.id
+        && !readOnly
+      ) {
+        await saveScoreRef.current({ silent: true });
+      }
+      loadParticipantDraft(p);
+    })();
   };
 
   const updateAttendance = async (participantId: number, status: string) => {
@@ -269,6 +319,7 @@ export function SelectionExamDetailView({
       setDraftPayload(null);
       setDraftTags([]);
       draftTagsRef.current = [];
+      tagsDirtyRef.current = false;
     }
     invalidateEntityDomain(qc, 'selectionExamParticipants');
   };
@@ -342,6 +393,7 @@ export function SelectionExamDetailView({
   }
 
   const { participants } = data;
+  const activeIndex = participants.findIndex((p) => p.id === activeParticipantId);
   const templateReady = tpl?.implemented ?? false;
 
   return (
@@ -397,17 +449,76 @@ export function SelectionExamDetailView({
         />
       ) : (
       <div className={cn(
-        'grid gap-4',
-        embedded ? 'xl:grid-cols-[220px_minmax(0,1fr)]' : 'xl:grid-cols-[260px_minmax(0,1fr)]',
+        'grid gap-4 transition-[grid-template-columns] duration-200',
+        listCollapsed
+          ? 'xl:grid-cols-[52px_minmax(0,1fr)]'
+          : embedded
+            ? 'xl:grid-cols-[220px_minmax(0,1fr)]'
+            : 'xl:grid-cols-[260px_minmax(0,1fr)]',
       )}>
+        {listCollapsed ? (
+          <Card className="flex flex-col items-center gap-2 overflow-hidden p-2">
+            <button
+              type="button"
+              onClick={() => setListCollapsed(false)}
+              className="rounded-md p-2 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
+              title="Mở danh sách VĐV"
+              aria-label="Mở danh sách VĐV"
+            >
+              <PanelLeftOpen size={18} />
+            </button>
+            <button
+              type="button"
+              disabled={activeIndex <= 0}
+              onClick={() => activeIndex > 0 && openParticipant(participants[activeIndex - 1])}
+              className="rounded-md p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-30"
+              title="VĐV trước"
+            >
+              <ChevronUp size={16} />
+            </button>
+            {activeParticipant ? (
+              <Avatar name={activeParticipant.full_name} src={activeParticipant.avatar_path} size={36} />
+            ) : null}
+            <button
+              type="button"
+              disabled={activeIndex < 0 || activeIndex >= participants.length - 1}
+              onClick={() => {
+                if (activeIndex >= 0 && activeIndex < participants.length - 1) {
+                  openParticipant(participants[activeIndex + 1]);
+                }
+              }}
+              className="rounded-md p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-30"
+              title="VĐV sau"
+            >
+              <ChevronDown size={16} />
+            </button>
+            <span
+              className="mt-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]"
+              style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
+            >
+              {participants.length} VĐV
+            </span>
+          </Card>
+        ) : (
         <Card className={cn('overflow-hidden p-0', !embedded && 'xl:max-h-[calc(100vh-12rem)]')}>
-          <div className="flex items-center justify-between border-b border-[var(--border)] px-4 py-3">
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] px-3 py-2.5">
             <span className="text-sm font-semibold">Danh sách VĐV ({participants.length})</span>
-            {!readOnly && (
-              <Button className="px-2 py-1.5 text-xs" onClick={() => setAddOpen(true)}>
-                <UserPlus size={14} />
-              </Button>
-            )}
+            <div className="flex items-center gap-1">
+              {!readOnly && (
+                <Button className="px-2 py-1.5 text-xs" onClick={() => setAddOpen(true)}>
+                  <UserPlus size={14} />
+                </Button>
+              )}
+              <button
+                type="button"
+                onClick={() => setListCollapsed(true)}
+                className="rounded-md p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
+                title="Thu gọn danh sách — form chấm rộng hơn"
+                aria-label="Thu gọn danh sách VĐV"
+              >
+                <PanelLeftClose size={16} />
+              </button>
+            </div>
           </div>
           <ul className="max-h-[520px] overflow-y-auto">
             {participants.length === 0 ? (
@@ -454,6 +565,7 @@ export function SelectionExamDetailView({
             )}
           </ul>
         </Card>
+        )}
 
         <Card className="min-w-0 overflow-x-auto p-4">
           {!activeParticipant ? (
@@ -461,10 +573,25 @@ export function SelectionExamDetailView({
           ) : (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
+                <div className="flex min-w-0 items-center gap-3">
                   <Avatar name={activeParticipant.full_name} src={activeParticipant.avatar_path} size={48} />
-                  <div>
-                    <h2 className="font-semibold">{activeParticipant.full_name}</h2>
+                  <div className="min-w-0">
+                    {listCollapsed && participants.length > 1 ? (
+                      <Select
+                        className="max-w-[260px] font-semibold"
+                        value={activeParticipant.id}
+                        onChange={(e) => {
+                          const next = participants.find((p) => p.id === Number(e.target.value));
+                          if (next) openParticipant(next);
+                        }}
+                      >
+                        {participants.map((p) => (
+                          <option key={p.id} value={p.id}>{p.full_name}</option>
+                        ))}
+                      </Select>
+                    ) : (
+                      <h2 className="font-semibold">{activeParticipant.full_name}</h2>
+                    )}
                     <p className="text-xs text-[var(--text-muted)]">
                       {activeParticipant.athlete_code ?? `VĐV-${activeParticipant.athlete_id}`}
                       {activeParticipant.rank != null && ` · Hạng ${activeParticipant.rank}`}
@@ -539,13 +666,17 @@ export function SelectionExamDetailView({
                   </div>
 
                   {!readOnly && (
-                    <div className="flex justify-end">
+                    <div className="flex items-center justify-end gap-2">
+                      <span className="text-xs text-[var(--text-muted)]">
+                        {saving ? 'Đang lưu...' : dirty ? 'Chưa lưu — sẽ tự lưu' : 'Đã tự lưu'}
+                      </span>
                       <Button
                         variant={dirty ? 'primary' : 'ghost'}
                         onClick={() => void saveScore()}
                         disabled={saving || !dirty}
+                        title="Lưu ngay (không bắt buộc — hệ thống tự lưu)"
                       >
-                        <Save size={16} /> {saving ? 'Đang lưu...' : dirty ? 'Lưu phiếu điểm' : 'Đã lưu'}
+                        <Save size={16} /> {saving ? 'Đang lưu...' : dirty ? 'Lưu ngay' : 'Đã lưu'}
                       </Button>
                     </div>
                   )}

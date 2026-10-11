@@ -4,6 +4,7 @@ import {
   getSimulatedTarget,
   defaultTargetForTemplate,
   TARGET_AP10,
+  SIMULATED_TARGETS,
   type SimulatedTargetDef,
 } from './selection-scoring/simulated-targets';
 
@@ -107,4 +108,15 @@ export function displayNameForTarget(
 ): string {
   const custom = names?.[target.id]?.trim();
   return custom || target.nameVi;
+}
+
+/** Targets available in pickers; keepId stays listed even when soft-hidden (đang chọn / lịch sử). */
+export function targetsForPicker(
+  hiddenIds?: ReadonlyArray<string> | ReadonlySet<string> | null,
+  keepId?: string | null,
+): SimulatedTargetDef[] {
+  if (!hiddenIds) return SIMULATED_TARGETS;
+  const hidden = hiddenIds instanceof Set ? hiddenIds : new Set(hiddenIds);
+  if (hidden.size === 0) return SIMULATED_TARGETS;
+  return SIMULATED_TARGETS.filter((t) => !hidden.has(t.id) || t.id === keepId);
 }

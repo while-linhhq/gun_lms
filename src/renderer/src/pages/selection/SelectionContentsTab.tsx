@@ -11,12 +11,12 @@ import { DEFAULT_APM_CONFIG } from '@shared/selection-scoring/templates/apm';
 import { DEFAULT_SPP_CONFIG } from '@shared/selection-scoring/templates/spp';
 import { DEFAULT_STP_CONFIG } from '@shared/selection-scoring/templates/stp';
 import { DEFAULT_RFP_CONFIG } from '@shared/selection-scoring/templates/rfp';
-import { SIMULATED_TARGETS } from '@shared/selection-scoring/simulated-targets';
 import {
   DEFAULT_TARGET_ASSIGNMENTS,
   SIM_TARGETS_CONFIG_KEY,
 } from '@shared/selection-target-assignments';
 import { TARGET_PICKER_LABEL, targetKeysForTemplate } from '@/lib/selection-target-keys';
+import { usePickerTargets } from '@/lib/sim-target-assignment';
 import { genderDisplay } from '@/lib/gender';
 import { buildSelectionSearch, useSelectionNav } from './selection-context';
 import {
@@ -47,6 +47,7 @@ export function SelectionContentsTab({ embedded }: { embedded?: boolean } = {}) 
   const [err, setErr] = useState<string | null>(null);
 
   const targetKeys = targetKeysForTemplate(template);
+  const pickerTargets = usePickerTargets();
 
   const templates = TEMPLATE_IDS.filter((id) => SCORING_TEMPLATES[id].implemented);
 
@@ -236,7 +237,7 @@ export function SelectionContentsTab({ embedded }: { embedded?: boolean } = {}) 
                     value={target[key] ?? DEFAULT_TARGET_ASSIGNMENTS[key]}
                     onChange={(e) => setTarget((t) => ({ ...t, [key]: e.target.value }))}
                   >
-                    {SIMULATED_TARGETS.map((t) => (
+                    {pickerTargets.map((t) => (
                       <option key={t.id} value={t.id}>{t.nameVi}</option>
                     ))}
                   </Select>

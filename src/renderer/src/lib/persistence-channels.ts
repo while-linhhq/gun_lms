@@ -33,6 +33,7 @@ const SPECIAL_MUTATING_CHANNELS = new Set([
   'selectionTargets:set',
   'selectionTargets:setDisplayName',
   'selectionTargets:clearDisplayName',
+  'selectionTargets:setHidden',
   'selectionContents:setTarget',
   'selectionForms:setDisplayName',
   'selectionForms:clearDisplayName',

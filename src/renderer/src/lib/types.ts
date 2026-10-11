@@ -300,6 +300,8 @@ export interface AthleteTargetResult {
   total_score: number;
   inner_tens: number;
   notes: string | null;
+  /** JSON array or legacy single path — ảnh chụp bia thật (tối đa 3). */
+  photo_path: string | null;
 }
 
 /** @deprecated Legacy single-resource ammo row */

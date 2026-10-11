@@ -352,11 +352,11 @@ export function AthletesPage() {
                 </div>
                 <div>
                   <Label>Ngày sinh</Label>
-                  <DatePicker value={form.dob} onChange={(dob) => setForm({...form, dob})} />
+                  <DatePicker format="short" value={form.dob} onChange={(dob) => setForm({...form, dob})} />
                 </div>
                 <div>
                   <Label>Ngày vào đội</Label>
-                  <DatePicker value={form.join_date} onChange={(join_date) => setForm({...form, join_date})} />
+                  <DatePicker format="short" value={form.join_date} onChange={(join_date) => setForm({...form, join_date})} />
                 </div>
                 <div>
                   <Label>Số điện thoại</Label>
@@ -368,7 +368,7 @@ export function AthletesPage() {
                 </div>
                 <div>
                   <Label>Ngày cấp CMND/CCCD</Label>
-                  <DatePicker value={form.id_card_issue_date} onChange={(id_card_issue_date) => setForm({...form, id_card_issue_date})} />
+                  <DatePicker format="short" value={form.id_card_issue_date} onChange={(id_card_issue_date) => setForm({...form, id_card_issue_date})} />
                 </div>
                 <div>
                   <Label>Nơi cấp CMND/CCCD</Label>

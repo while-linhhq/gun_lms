@@ -1,9 +1,9 @@
 import { useMemo } from 'react';
 import type { StpScorePayload, StpSeriesInput } from '@shared/selection-scoring/types';
 import type { TargetAssignmentMap } from '@shared/selection-target-assignments';
-import { parseStpConfig } from '@shared/selection-scoring/templates/stp';
+import { parseStpConfig, STP_SHOTS_PER_SERIES } from '@shared/selection-scoring/templates/stp';
 import { formatDurationSeconds } from '@shared/selection-scoring/format-time';
-import { mergeSimShotsForOverview } from '@shared/selection-scoring/simulated-targets';
+import { clampInnerTensInput, mergeSimShotsForOverview } from '@shared/selection-scoring/simulated-targets';
 import { SimTargetCell } from '@/components/selection/SimTargetCell';
 import { SimOverviewTargetCell } from '@/components/selection/SimOverviewTargetCell';
 import {
@@ -167,9 +167,7 @@ export function StpScoreForm({ payload, configJson, computed, onChange, readOnly
               <ScoreSheetRowLabel>10x / loạt</ScoreSheetRowLabel>
               <ScoreSheetCell className="!px-1"><span className="text-xs text-[var(--text-faint)]">—</span></ScoreSheetCell>
               {PHASE_META.flatMap(({ key }) =>
-                payload[key].map((s, i) => {
-                  const fromSim = !!(s.sim_shots?.length);
-                  return (
+                payload[key].map((s, i) => (
                     <ScoreSheetCell key={`${key}-x-${i}`} className="!px-1">
                       <Input
                         type="number"
@@ -178,16 +176,16 @@ export function StpScoreForm({ payload, configJson, computed, onChange, readOnly
                         placeholder="0"
                         className={numInputCls}
                         value={s.inner_tens ?? ''}
-                        disabled={readOnly || fromSim}
-                        title={fromSim ? 'Tự sinh từ bia giả lập' : 'Số viên 10x; để trống = 0'}
+                        disabled={readOnly}
+                        title="Số viên 10x — nhập tay; để trống = 0 (có thể khác bia giả lập)"
                         onChange={(e) => {
-                          const v = e.target.value;
-                          updatePhase(key, i, { inner_tens: v === '' ? null : Number(v) });
+                          updatePhase(key, i, {
+                            inner_tens: clampInnerTensInput(e.target.value, STP_SHOTS_PER_SERIES),
+                          });
                         }}
                       />
                     </ScoreSheetCell>
-                  );
-                }),
+                )),
               )}
               <ScoreSheetCell><span className="text-xs text-[var(--text-faint)]">—</span></ScoreSheetCell>
               <ScoreSheetCell colSpan={3}><span className="text-xs text-[var(--text-faint)]">Tự tính từ các ô trên</span></ScoreSheetCell>
@@ -230,7 +228,7 @@ export function StpScoreForm({ payload, configJson, computed, onChange, readOnly
                       onChange={(sim_shots, derived) => updatePhase(key, i, {
                         sim_shots,
                         score: derived.score,
-                        inner_tens: derived.innerTens,
+                        ...(s.inner_tens == null ? { inner_tens: derived.innerTens } : {}),
                       })}
                     />
                   </ScoreSheetCell>

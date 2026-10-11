@@ -5,6 +5,7 @@ import type { ApmEventConfig, ApmScorePayload } from '@shared/selection-scoring/
 import type { TargetAssignmentMap } from '@shared/selection-target-assignments';
 
 import { parseApmConfig } from '@shared/selection-scoring/templates/apm';
+import { clampInnerTensInput } from '@shared/selection-scoring/simulated-targets';
 
 import { formatDurationSeconds, formatRemainingSeconds } from '@shared/selection-scoring/format-time';
 
@@ -212,11 +213,7 @@ export function ApmScoreForm({
 
               <ScoreSheetCell><span className="text-xs text-[var(--text-faint)]">—</span></ScoreSheetCell>
 
-              {payload.series.map((s, i) => {
-
-                const fromSim = !!(s.sim_shots && s.sim_shots.length);
-
-                return (
+              {payload.series.map((s, i) => (
 
                   <ScoreSheetCell key={i}>
 
@@ -228,9 +225,9 @@ export function ApmScoreForm({
 
                       max={10}
 
-                      disabled={readOnly || fromSim}
+                      disabled={readOnly}
 
-                      title={fromSim ? 'Tự sinh từ bia giả lập (chạm hồng tâm = 10x)' : 'Số viên 10x trong loạt; để trống = 0'}
+                      title="Số viên 10x trong loạt — nhập tay; để trống = 0 (có thể khác bia giả lập)"
 
                       placeholder="0"
 
@@ -240,9 +237,7 @@ export function ApmScoreForm({
 
                       onChange={(e) => {
 
-                        const v = e.target.value;
-
-                        updateSeries(i, { inner_tens: v === '' ? null : Number(v) });
+                        updateSeries(i, { inner_tens: clampInnerTensInput(e.target.value, 10) });
 
                       }}
 
@@ -250,9 +245,7 @@ export function ApmScoreForm({
 
                   </ScoreSheetCell>
 
-                );
-
-              })}
+              ))}
 
               <ScoreSheetCell><span className="text-xs text-[var(--text-faint)]">—</span></ScoreSheetCell>
 
@@ -338,7 +331,8 @@ export function ApmScoreForm({
 
                       score: derived.score,
 
-                      inner_tens: derived.innerTens,
+                      // Giữ 10x HLV đã nhập; chỉ gợi ý từ bia khi ô còn trống.
+                      ...(s.inner_tens == null ? { inner_tens: derived.innerTens } : {}),
 
                       target_image: null,
 

@@ -1,12 +1,12 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { DayPicker } from 'react-day-picker';
 import { vi } from 'date-fns/locale';
-import { ChevronLeft, ChevronRight, CalendarDays } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, CalendarDays } from 'lucide-react';
 import { Input, Button, cn } from '@/components/ui';
-import { formatDisplayDate, WEEKDAY_SHORT } from '@shared/date-utils';
+import { formatDisplayDate, formatShortDate, WEEKDAY_SHORT } from '@shared/date-utils';
 
-const POPOVER_W = 288;
+const POPOVER_W = 300;
 const POPOVER_PAD = 8;
 
 const isoToDate = (iso?: string | null) => (iso ? new Date(`${iso}T00:00:00`) : undefined);
@@ -22,6 +22,8 @@ export function DatePicker({
   disabled,
   id,
   className,
+  /** `short` = dd/mm/yyyy (no weekday) — dùng cho ngày cấp CCCD / form hẹp. */
+  format = 'display',
 }: {
   value?: string | null;
   onChange: (iso: string) => void;
@@ -31,6 +33,7 @@ export function DatePicker({
   disabled?: boolean;
   id?: string;
   className?: string;
+  format?: 'display' | 'short';
 }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
@@ -39,6 +42,20 @@ export function DatePicker({
 
   const selected = isoToDate(value);
   const todayIso = dateToIso(new Date());
+  const currentYear = new Date().getFullYear();
+
+  const yearBounds = useMemo(() => {
+    const from = min ? Number(min.slice(0, 4)) : currentYear - 90;
+    const to = max ? Number(max.slice(0, 4)) : currentYear + 10;
+    return {
+      fromYear: Number.isFinite(from) ? from : currentYear - 90,
+      toYear: Number.isFinite(to) ? to : currentYear + 10,
+    };
+  }, [min, max, currentYear]);
+
+  const displayValue = value
+    ? (format === 'short' ? formatShortDate(value) : formatDisplayDate(value))
+    : '';
 
   const openAt = () => {
     const el = triggerRef.current;
@@ -46,7 +63,7 @@ export function DatePicker({
     const rect = el.getBoundingClientRect();
     const left = Math.min(rect.left, window.innerWidth - POPOVER_W - POPOVER_PAD);
     let top = rect.bottom + 4;
-    const popH = 330;
+    const popH = 360;
     if (top + popH > window.innerHeight - POPOVER_PAD) top = Math.max(POPOVER_PAD, rect.top - popH - 4);
     setPos({ left: Math.max(POPOVER_PAD, left), top });
     setOpen(true);
@@ -83,7 +100,7 @@ export function DatePicker({
         id={id}
         readOnly
         disabled={disabled}
-        value={value ? formatDisplayDate(value) : ''}
+        value={displayValue}
         placeholder={placeholder}
         onClick={openAt}
         onKeyDown={(e) => {
@@ -116,6 +133,10 @@ export function DatePicker({
             onSelect={pick}
             locale={vi}
             weekStartsOn={1}
+            captionLayout="dropdown"
+            fromYear={yearBounds.fromYear}
+            toYear={yearBounds.toYear}
+            reverseYears
             disabled={(d) => {
               const iso = dateToIso(d);
               return !!((min && iso < min) || (max && iso > max));
@@ -126,18 +147,27 @@ export function DatePicker({
               month_grid: 'w-full border-collapse',
               weekday: 'py-1 text-[10px] font-semibold uppercase text-[var(--text-muted)]',
               day: 'p-0',
-              nav: 'flex items-center justify-between',
-              button_previous: 'flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]',
-              button_next: 'flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]',
-              caption_label: 'text-sm font-bold text-[var(--text)]',
+              nav: 'flex items-center justify-between gap-1',
+              button_previous: 'flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]',
+              button_next: 'flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]',
+              // DayPicker overlays a transparent <select> on caption_label — only the label is visible.
+              dropdowns: 'relative z-10 flex flex-1 items-center justify-center gap-1.5',
+              dropdown_root: 'relative inline-flex items-center rounded-md border border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--bg-hover)]',
+              dropdown: 'absolute inset-0 z-10 m-0 h-full w-full cursor-pointer opacity-0',
+              caption_label: 'inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-[var(--text)]',
+              months_dropdown: '',
+              years_dropdown: '',
+              chevron: 'opacity-60',
             }}
             formatters={{
-              // compact weekday header ("T2".."T7", "CN") — vi locale's "Th 2" is too wide for 7 cols
               formatWeekdayName: (date) => WEEKDAY_SHORT[date.getDay()],
             }}
             components={{
-              Chevron: ({ orientation }) =>
-                orientation === 'left' ? <ChevronLeft size={16} /> : <ChevronRight size={16} />,
+              Chevron: ({ orientation, className, size = 16 }) => {
+                if (orientation === 'left') return <ChevronLeft size={size} className={className} />;
+                if (orientation === 'down') return <ChevronDown size={size} className={className} />;
+                return <ChevronRight size={size} className={className} />;
+              },
               DayButton: ({ className, modifiers, ...rest }) => {
                 const { selected, today, disabled: isDisabled, outside } = modifiers;
                 return (

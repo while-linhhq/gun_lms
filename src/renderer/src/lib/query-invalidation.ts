@@ -59,6 +59,7 @@ export const ENTITY_DOMAIN_KEYS: Record<string, readonly string[]> = {
   athleteScores: ['athleteScores', 'scoreForms', 'analytics'],
   athleteTags: ['athleteTags', 'athletes', 'analytics', 'selectionExams'],
   resources: ['resources', 'sessions'],
+  coachJournal: ['coachJournal'],
   resourceTxn: ['resourceTxn', 'resources'],
 
   // Thi tuyển
