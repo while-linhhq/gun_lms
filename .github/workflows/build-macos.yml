@@ -3,6 +3,8 @@ name: Build macOS Installers
 on:
   workflow_dispatch:
   push:
+    branches:
+      - 'feature/coach-feedback'
     tags:
       - 'v*'
 
