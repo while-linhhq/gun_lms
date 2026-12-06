@@ -1,6 +1,6 @@
 {
   "name": "gun-lms",
-  "version": "1.0.0",
+  "version": "1.0.5-beta",
   "description": "Gun LMS - Phần mềm quản lý huấn luyện bắn súng (offline desktop)",
   "author": "Gun LMS",
   "main": "./out/main/index.js",

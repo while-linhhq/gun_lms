@@ -68,8 +68,8 @@ jobs:
             console.log("Electron better-sqlite3 smoke test: PASS");
           '
 
-      - name: Require signing secrets for tagged releases
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Require signing secrets for stable tagged releases
+        if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-beta')
         env:
           CSC_LINK: ${{ secrets.MACOS_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.MACOS_CSC_KEY_PASSWORD }}
@@ -91,7 +91,7 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
+          if [[ "$GITHUB_REF" != refs/tags/v* || "$GITHUB_REF_NAME" == *-beta* ]]; then
             unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
             export CSC_IDENTITY_AUTO_DISCOVERY=false
           fi
@@ -129,7 +129,7 @@ jobs:
           trap - EXIT
 
       - name: Verify signed and notarized release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-beta')
         run: |
           APP_PATH="release/${{ matrix.app_dir }}/GunLMS.app"
           codesign --verify --deep --strict --verbose=2 "$APP_PATH"
@@ -187,6 +187,12 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          prerelease: ${{ contains(github.ref_name, '-beta') }}
+          name: GunLMS ${{ github.ref_name }}
+          body: |
+            Bản beta dành cho kiểm thử trên máy Mac Intel và Apple Silicon.
+
+            CẢNH BÁO: DMG beta này chưa được ký Developer ID và chưa Apple notarize. macOS Gatekeeper có thể chặn khi mở. Không sử dụng làm bản phát hành production.
           files: |
             release-assets/*.dmg
             release-assets/*.dmg.sha256
