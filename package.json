@@ -17,7 +17,10 @@
     "rebuild:native": "electron-rebuild -f -w better-sqlite3",
     "pack:win": "electron-vite build && electron-builder --win --x64",
     "pack:linux": "electron-vite build && electron-builder --linux AppImage --x64",
+    "pack:mac:arm64": "electron-vite build && electron-builder --mac dmg --arm64 --publish never",
+    "pack:mac:x64": "electron-vite build && electron-builder --mac dmg --x64 --publish never",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "check:macos": "node --experimental-strip-types scripts/check-macos-readiness.mjs",
     "check:coach-analytics": "node scripts/check-coach-athlete-analytics.mjs",
     "check:athlete-tags": "node scripts/check-athlete-tags.mjs",
     "check:target-calendar": "node scripts/check-target-calendar.mjs"
@@ -107,6 +110,27 @@
         "AppImage"
       ],
       "category": "Education"
+    },
+    "mac": {
+      "icon": "build/icon.png",
+      "category": "public.app-category.education",
+      "hardenedRuntime": true,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.inherit.plist",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "GunLMS-${version}-${arch}.${ext}"
+    },
+    "dmg": {
+      "title": "GunLMS ${version}",
+      "artifactName": "GunLMS-${version}-${arch}.${ext}"
     }
   }
 }

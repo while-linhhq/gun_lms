@@ -1,4 +1,4 @@
-import { app, shell, BrowserWindow, ipcMain, dialog } from 'electron';
+import { app, shell, BrowserWindow, ipcMain, dialog, Menu } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
 import { getDb, rawDb } from './db';
@@ -15,6 +15,49 @@ import {
 // App icon (packaged builds embed it via electron-builder; this covers the
 // dev window and the Linux AppImage taskbar entry).
 const ICON_PATH = path.join(__dirname, '../../build/icon.png');
+
+function installApplicationMenu(): void {
+  if (process.platform !== 'darwin') return;
+
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    {
+      label: app.name,
+      submenu: [
+        { role: 'about' },
+        { type: 'separator' },
+        { role: 'services' },
+        { type: 'separator' },
+        { role: 'hide' },
+        { role: 'hideOthers' },
+        { role: 'unhide' },
+        { type: 'separator' },
+        { role: 'quit' },
+      ],
+    },
+    {
+      label: 'Edit',
+      submenu: [
+        { role: 'undo' },
+        { role: 'redo' },
+        { type: 'separator' },
+        { role: 'cut' },
+        { role: 'copy' },
+        { role: 'paste' },
+        { role: 'selectAll' },
+      ],
+    },
+    {
+      label: 'Window',
+      submenu: [
+        { role: 'minimize' },
+        { role: 'zoom' },
+        { type: 'separator' },
+        { role: 'front' },
+        { role: 'close' },
+      ],
+    },
+  ]));
+}
 
 function createWindow(): void {
   const mainWindow = new BrowserWindow({
@@ -106,6 +149,8 @@ document.getElementById('import').onclick = async () => {
 }
 
 app.whenReady().then(() => {
+  installApplicationMenu();
+
   if (licenseEnforced()) {
     const id = machineId();
     const errors = licenseErrors(loadImportedLicenseText(), id);

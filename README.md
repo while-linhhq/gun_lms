@@ -14,6 +14,7 @@ Dữ liệu lưu offline trong máy người dùng (không cần internet, khôn
 
 - DB SQLite: `%APPDATA%\GunLMS\gun_lms.db` (Windows) — tự tạo + tự seed dữ liệu mẫu lần chạy đầu.
 - Ảnh: `%APPDATA%\GunLMS\media\{avatars,sessions\<ngày>,documents}\` — DB chỉ lưu đường dẫn.
+- macOS: `~/Library/Application Support/GunLMS/` chứa database, license và thư mục media.
 
 ---
 
@@ -43,6 +44,27 @@ Người dùng chỉ cần chạy `GunLMS-Setup-1.0.0.exe`, cài xong có shortc
 pnpm run pack:linux
 # => release/GunLMS-1.0.0.AppImage  (chạy: chmod +x rồi double-click)
 ```
+
+### macOS (.dmg) — BẮT BUỘC build trên macOS
+
+GunLMS phát hành riêng cho hai kiến trúc vì `better-sqlite3` là native module:
+
+```bash
+pnpm install --frozen-lockfile
+pnpm run check:macos
+pnpm run typecheck
+pnpm run pack:mac:arm64 # Apple Silicon
+pnpm run pack:mac:x64   # Intel
+```
+
+Artifact tương ứng:
+
+```text
+release/GunLMS-1.0.0-arm64.dmg
+release/GunLMS-1.0.0-x64.dmg
+```
+
+Build thủ công không có certificate chỉ dùng để kiểm tra nội bộ. Bản phân phối cho người dùng phải được ký bằng Developer ID Application và notarize.
 
 ---
 

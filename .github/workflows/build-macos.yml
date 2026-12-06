@@ -1,0 +1,189 @@
+name: Build macOS Installers
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-macos:
+    name: Build macOS (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: macos-15-intel
+            app_dir: mac
+            native_arch: x86_64
+          - arch: arm64
+            runner: macos-15
+            app_dir: mac-arm64
+            native_arch: arm64
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check macOS readiness
+        run: pnpm run check:macos
+
+      - name: Typecheck
+        run: pnpm run typecheck
+
+      - name: Build app bundle
+        run: pnpm run build
+
+      - name: Rebuild native modules for Electron
+        run: pnpm exec electron-builder install-app-deps --arch=${{ matrix.arch }}
+
+      - name: Smoke-test SQLite with Electron runtime
+        run: |
+          ELECTRON_RUN_AS_NODE=1 ./node_modules/electron/dist/Electron.app/Contents/MacOS/Electron -e '
+            const Database = require("better-sqlite3");
+            const db = new Database(":memory:");
+            db.exec("CREATE TABLE smoke (value TEXT NOT NULL)");
+            db.prepare("INSERT INTO smoke (value) VALUES (?)").run("PASS");
+            const row = db.prepare("SELECT value FROM smoke").get();
+            db.close();
+            if (row.value !== "PASS") process.exit(1);
+            console.log("Electron better-sqlite3 smoke test: PASS");
+          '
+
+      - name: Require signing secrets for tagged releases
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          CSC_LINK: ${{ secrets.MACOS_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MACOS_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          test -n "$CSC_LINK"
+          test -n "$CSC_KEY_PASSWORD"
+          test -n "$APPLE_ID"
+          test -n "$APPLE_APP_SPECIFIC_PASSWORD"
+          test -n "$APPLE_TEAM_ID"
+
+      - name: Package DMG
+        env:
+          CSC_LINK: ${{ secrets.MACOS_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MACOS_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: pnpm exec electron-builder --mac dmg --${{ matrix.arch }} --publish never
+
+      - name: Verify packaged native architecture
+        run: |
+          APP_PATH="release/${{ matrix.app_dir }}/GunLMS.app"
+          NATIVE=$(find "$APP_PATH/Contents/Resources/app.asar.unpacked" -name better_sqlite3.node -print -quit)
+          test -n "$NATIVE"
+          file "$NATIVE" | tee native-architecture.txt
+          grep -q "${{ matrix.native_arch }}" native-architecture.txt
+
+      - name: Smoke-test packaged app startup
+        run: |
+          APP_BIN="release/${{ matrix.app_dir }}/GunLMS.app/Contents/MacOS/GunLMS"
+          test -x "$APP_BIN"
+          "$APP_BIN" > packaged-startup.log 2>&1 &
+          APP_PID=$!
+          cleanup() {
+            kill -TERM "$APP_PID" >/dev/null 2>&1 || true
+            wait "$APP_PID" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          for attempt in $(seq 1 15); do
+            if ! kill -0 "$APP_PID" >/dev/null 2>&1; then
+              echo "GunLMS exited during packaged startup smoke test"
+              cat packaged-startup.log
+              exit 1
+            fi
+            sleep 1
+          done
+          echo "Packaged GunLMS stayed alive for 15 seconds: PASS"
+          cleanup
+          trap - EXIT
+
+      - name: Verify signed and notarized release
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          APP_PATH="release/${{ matrix.app_dir }}/GunLMS.app"
+          codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+          spctl --assess --type execute --verbose=2 "$APP_PATH"
+          xcrun stapler validate "$APP_PATH"
+
+      - name: Mount-test DMG
+        run: |
+          FILE=$(find release -maxdepth 1 -name "GunLMS-*-${{ matrix.arch }}.dmg" -print -quit)
+          test -n "$FILE"
+          MOUNT_DIR=$(mktemp -d)
+          trap 'hdiutil detach "$MOUNT_DIR" >/dev/null 2>&1 || true; rmdir "$MOUNT_DIR" >/dev/null 2>&1 || true' EXIT
+          hdiutil attach "$FILE" -nobrowse -readonly -mountpoint "$MOUNT_DIR"
+          test -d "$MOUNT_DIR/GunLMS.app"
+          hdiutil detach "$MOUNT_DIR"
+          rmdir "$MOUNT_DIR"
+          trap - EXIT
+          shasum -a 256 "$FILE" > "$FILE.sha256"
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GunLMS-macOS-${{ matrix.arch }}
+          path: |
+            release/GunLMS-*-${{ matrix.arch }}.dmg
+            release/GunLMS-*-${{ matrix.arch }}.dmg.sha256
+          if-no-files-found: error
+
+      - name: Upload startup log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GunLMS-macOS-${{ matrix.arch }}-diagnostics
+          path: |
+            packaged-startup.log
+            native-architecture.txt
+          if-no-files-found: ignore
+
+  publish-release:
+    name: Publish macOS release assets
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build-macos
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download macOS artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: GunLMS-macOS-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release-assets/*.dmg
+            release-assets/*.dmg.sha256
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

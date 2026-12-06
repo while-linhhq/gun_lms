@@ -8,11 +8,12 @@
 // so a user only ever runs the single .exe and never handles a .lic file
 // sitting beside it.
 import crypto from 'node:crypto';
-import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
-import { execFileSync } from 'node:child_process';
 import { app } from 'electron';
+import { machineId, type MachineFingerprint } from './license-machine';
+
+export { machineId, type MachineFingerprint } from './license-machine';
 
 // === SELLER-SPECIFIC — replace before first signed build ===
 // Public part of the RSA keypair used by `license-tool.mjs` (kept private).
@@ -35,76 +36,8 @@ export interface LicensePayload {
   issuedAt: string;
 }
 
-export interface MachineFingerprint {
-  hostname: string;
-  cpu: string;
-  mac: string;
-  disk: string;
-}
-
 export function licensePath(): string {
   return path.join(app.getPath('userData'), 'license.lic');
-}
-
-function firstMac(): string {
-  try {
-    const ifaces = os.networkInterfaces();
-    for (const list of Object.values(ifaces)) {
-      for (const it of list ?? []) {
-        if (!it.internal && it.mac && it.mac !== '00:00:00:00:00:00') return it.mac;
-      }
-    }
-  } catch {
-    /* ignore */
-  }
-  return 'unknown';
-}
-
-function diskSerial(): string {
-  const candidates: Array<() => string> = [
-    // Linux: machine-id from systemd (present on all modern distros).
-    () => {
-      try {
-        return execFileSync('cat', ['/etc/machine-id'], { encoding: 'utf8' }).trim();
-      } catch {
-        return '';
-      }
-    },
-    () => {
-      try {
-        return execFileSync('blkid', ['-s', 'UUID'], { encoding: 'utf8' }).trim();
-      } catch {
-        return '';
-      }
-    },
-    // Windows: machine-id from registry via powershell.
-    () => {
-      try {
-        return execFileSync('powershell', ['-NoProfile', '-Command', '(Get-ItemProperty "HKLM:\\SOFTWARE\\Microsoft\\Cryptography").MachineGuid'], { encoding: 'utf8' }).trim();
-      } catch {
-        return '';
-      }
-    },
-  ];
-  for (const probe of candidates) {
-    const value = probe();
-    if (value && value !== 'unknown') return value;
-  }
-  return 'unknown';
-}
-
-export function machineFingerprint(): MachineFingerprint {
-  return {
-    hostname: os.hostname(),
-    cpu: os.cpus()[0]?.model ?? 'unknown',
-    mac: firstMac(),
-    disk: diskSerial(),
-  };
-}
-
-export function machineId(fingerprint = machineFingerprint()): string {
-  const raw = [fingerprint.hostname, fingerprint.cpu, fingerprint.mac, fingerprint.disk].join('|');
-  return crypto.createHash('sha256').update(raw).digest('hex');
 }
 
 export function formatMachineId(id: string): string {
